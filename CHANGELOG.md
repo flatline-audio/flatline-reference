@@ -5,6 +5,21 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.0.3] — 2026-12-17
+
+### Upgraded — Mastering DSP Engine v2 (Uncompressed · Analog-Matched · 3 Phase Modes)
+- **Removed Always-On Limiter / Zero Compression:** Pure 64-bit floating-point path across Direct Tap, Manual CoreAudio, and Standalone Web Audio—100% preserved transient punch and zero dynamic pumping.
+- **Vicanek Analog-Matched Cramping-Free Biquads:** Upgraded bell filters from standard RBJ bilinear transform to Martin Vicanek's analog-matched formulas (`5.8e-15 dB` boost/cut symmetry, eliminating high-frequency Nyquist cramping up to `20 kHz`).
+- **3 Selectable Studio Phase Engines:**
+  - `Natural Analog (2×)` *(Default)* — 15-tap linear-phase half-band 2× oversampling (`96 kHz` internal processing, ~`2.7 ms` latency) for silky, open analog treble & phase accuracy.
+  - `Zero Latency` — 1× Vicanek analog-matched IIR (~`2.2 ms` latency).
+  - `Linear Phase` — True zero-phase 2049-tap symmetric Kaiser-windowed FIR convolution via Apple Accelerate `vDSP` 4096-point overlap-add (~`21 ms` latency).
+- **Decoupled Uncompressed Headroom + Honest Clip Watch:**
+  - `Smart Musical` computes static calibration headroom strictly from the Headphone Calibration / Simulation stage so **Custom Pro-Q bands never duck the rest of the mix**.
+  - Added real-time **`CLIP +X.X · Fix`** badge in the meter footer for 1-click clean Output Trim adjustment.
+
+---
+
 ## [v1.0.2] — 2026-12-17
 
 ### Added

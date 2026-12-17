@@ -221,8 +221,31 @@
             <span id="stage-subtitle" class="stage-subtitle"></span>
           </div>
 
-          <!-- Compact FabFilter-Style Analyzer & Layers Controls -->
+          <!-- Compact FabFilter-Style Phase, Analyzer & Layers Controls -->
           <div class="stage-tools">
+            <!-- Studio Phase Engine Popover -->
+            <div class="popover-anchor">
+              <button id="phase-menu-btn" class="btn btn-ghost"
+                data-help-title="Studio Phase Engine"
+                data-help="Choose between Natural Analog (2× oversampled 96 kHz cramping-free IIR), Zero Latency (1× Vicanek analog-matched IIR), or Linear Phase (2049-tap zero-phase mastering FIR)."
+                data-help-tip="Double-click to reset to Natural 2×">
+                <span id="phase-btn-label">Natural 2× ▾</span>
+              </button>
+              <div id="phase-popover" class="popover-menu hidden" style="min-width:225px;">
+                <div class="popover-title">Mastering Phase Engine</div>
+                <button class="popover-item phase-opt" data-phase="natural">
+                  <span><strong>Natural Analog (2×)</strong><br><span style="font-size:10.5px; color:var(--text-muted)">96 kHz oversampled · ~2.7 ms</span></span>
+                  <span style="color:var(--accent)">●</span>
+                </button>
+                <button class="popover-item phase-opt" data-phase="zero">
+                  <span><strong>Zero Latency</strong><br><span style="font-size:10.5px; color:var(--text-muted)">1× Vicanek matched · ~2.2 ms</span></span>
+                </button>
+                <button class="popover-item phase-opt" data-phase="linear">
+                  <span><strong>Linear Phase</strong><br><span style="font-size:10.5px; color:var(--text-muted)">Zero phase shift FIR · ~21 ms</span></span>
+                </button>
+              </div>
+            </div>
+
             <!-- Curve Layers Popover -->
             <div class="popover-anchor">
               <button id="layers-btn" class="btn btn-ghost"
@@ -525,23 +548,23 @@
         </button>
 
         <div class="knob-group"
-          data-help-title="Loudness & Gain Mode"
-          data-help="Auto-Loud matches bypass volume with a transparent -0.5 dBFS peak limiter. Safe Peak uses strict negative headroom with zero limiting."
-          data-help-tip="Double-click to reset to Auto-Loud">
+          data-help-title="Uncompressed Headroom Mode"
+          data-help="Zero compression! Smart Musical computes static calibration headroom for real music peaks (custom Pro-Q bands never duck the mix). Strict Peak protects 0 dBFS pure sines. Manual sets 0 dB."
+          data-help-tip="Double-click to reset to Smart Musical">
           <div class="knob-header">
-            <span>Gain Mode</span>
+            <span>Headroom</span>
             <span id="headroom-val" class="mono knob-val">0.0 dB</span>
           </div>
           <select id="loudness-mode-select" class="select-clean" style="padding:3px 6px; font-size:11px;">
-            <option value="loud" selected>Auto-Loud</option>
-            <option value="safe">Safe Peak</option>
-            <option value="off">Unity (0 dB)</option>
+            <option value="smart" selected>Smart Musical</option>
+            <option value="safe">Strict Peak</option>
+            <option value="manual">Manual (0 dB)</option>
           </select>
         </div>
 
         <div class="knob-group"
           data-help-title="Output Trim"
-          data-help="Fine-tune final output volume (-12 dB to +12 dB) before the transparent brickwall safety limiter."
+          data-help="Fine-tune pure uncompressed output gain (-12 dB to +12 dB). No hidden limiter or compression."
           data-help-tip="Double-click to reset to 0.0 dB">
           <div class="knob-header">
             <span>Trim</span>
@@ -553,10 +576,10 @@
 
       <div class="dock-vdiv"></div>
 
-      <!-- RIGHT: Flat Borderless Stereo Peak Meter -->
+      <!-- RIGHT: Flat Borderless Stereo Peak Meter + Honest Clip Watch -->
       <div class="meter-box"
-        data-help-title="Stereo Output Peak Meters"
-        data-help="Real-time Left/Right output peak levels in dBFS. Shows live limiter gain reduction (LIM) whenever hot transients are transparently caught.">
+        data-help-title="Stereo True-Peak Meters (Uncompressed)"
+        data-help="Real-time Left/Right peak levels with zero hidden compression. If manual boosts exceed 0 dBFS, click the red CLIP badge to trim cleanly.">
         <div class="meter-row">
           <span class="mono" style="color:var(--text-muted)">L</span>
           <div class="meter-track"><div id="meter-l" class="meter-fill"></div></div>
@@ -569,6 +592,9 @@
         </div>
         <div class="meter-footer mono">
           <span id="engine-sr">48.0 kHz</span>
+          <button id="clip-fix-btn" class="clip-pill hidden"
+            data-help-title="Peak Exceeded 0 dBFS — Click to Clean Trim"
+            data-help="Automatically reduces Output Trim by the exact overshoot so your music stays 100% uncompressed and clip-free.">CLIP · Fix</button>
           <span id="engine-state">IDLE</span>
         </div>
       </div>
@@ -704,6 +730,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=8"></script>
+  <script type="module" src="/static/app.js?v=9"></script>
 </body>
 </html>

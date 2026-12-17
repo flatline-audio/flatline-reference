@@ -11,10 +11,20 @@ export const PLOT_FREQS = (() => {
   return arr;
 })();
 
-const MUSIC_WEIGHTS = (() => {
-  const w = PLOT_FREQS.map((f) => (1 / (1 + Math.pow(45 / f, 2))) * (1 / (1 + Math.pow(f / 5500, 2))));
-  const sum = w.reduce((a, b) => a + b, 0);
-  return w.map((v) => v / sum);
+// Spectral peak envelope of real mastered music (dB relative to bass/low-mid peaks)
+const MUSIC_PEAK_ENV_DB = (() => {
+  const bpF = [20, 35, 60, 250, 600, 1500, 3500, 6000, 9000, 14000, 20000].map((v) => Math.log10(v));
+  const bpD = [-3.5, -1.0, 0.0, 0.0, -1.5, -3.5, -6.5, -9.0, -11.5, -14.5, -18.0];
+  return PLOT_FREQS.map((f) => {
+    const lf = Math.log10(f);
+    for (let i = 0; i < bpF.length - 1; i++) {
+      if (lf <= bpF[i + 1]) {
+        const t = (lf - bpF[i]) / (bpF[i + 1] - bpF[i]);
+        return bpD[i] + t * (bpD[i + 1] - bpD[i]);
+      }
+    }
+    return bpD[bpD.length - 1];
+  });
 })();
 
 export const TARGET_PRESETS = {
@@ -30,6 +40,43 @@ export const TARGET_PRESETS = {
     { type: 'tilt', freq: 1000, gain: 2.0, q: 0.6, enabled: true, slope: 12 },
   ],
 };
+
+function vicanekBellBoost(fc, gainDb, qVal, fs) {
+  const w0 = (2 * Math.PI * fc) / fs;
+  const G = Math.pow(10, gainDb / 20);
+  const sqrtG = Math.sqrt(G);
+  const qp = 1 / (2 * qVal * sqrtG);
+  const a2 = Math.exp(-2 * qp * w0);
+  const a1 =
+    qp <= 1
+      ? -2 * Math.exp(-qp * w0) * Math.cos(w0 * Math.sqrt(Math.max(0, 1 - qp * qp)))
+      : -2 * Math.exp(-qp * w0) * Math.cosh(w0 * Math.sqrt(Math.max(0, qp * qp - 1)));
+
+  const uNyq = Math.PI / Math.max(w0, 1e-9);
+  const u2 = 1 - uNyq * uNyq;
+  const gNyqSq = (u2 * u2 + Math.pow((uNyq * sqrtG) / qVal, 2)) / Math.max(u2 * u2 + Math.pow(uNyq / (qVal * sqrtG), 2), 1e-18);
+
+  const sinH = Math.sin(0.5 * w0);
+  const phi1 = sinH * sinH;
+  const phi0 = 1 - phi1;
+  const phi2 = 4 * phi0 * phi1;
+
+  const A0 = Math.pow(1 + a1 + a2, 2);
+  const A1 = Math.pow(1 - a1 + a2, 2);
+  const A2 = -4 * a2;
+
+  const B0 = A0;
+  const B1 = A1 * gNyqSq;
+  const B2 = (G * G * (A0 * phi0 + A1 * phi1 + A2 * phi2) - B0 * phi0 - B1 * phi1) / Math.max(phi2, 1e-18);
+
+  const sB0 = Math.sqrt(Math.max(B0, 0));
+  const sB1 = Math.sqrt(Math.max(B1, 0));
+  const W = 0.5 * (sB0 + sB1);
+  const b0 = 0.5 * (W + Math.sqrt(Math.max(0, W * W + B2)));
+  const b1 = 0.5 * (sB0 - sB1);
+  const b2 = Math.abs(b0) > 1e-12 ? -B2 / (4 * b0) : 0;
+  return { b0, b1, b2, a1, a2 };
+}
 
 export function designBiquadSections(type, freq, gainDb, q, fs = 48000, slope = 12) {
   const fc = Math.max(10, Math.min(freq, fs * 0.48));
@@ -51,14 +98,11 @@ export function designBiquadSections(type, freq, gainDb, q, fs = 48000, slope = 
 
   if (t === 'bell' || t === 'pk') {
     if (Math.abs(gainDb) < 1e-5) return [];
-    const A = Math.pow(10, gainDb / 40);
-    const b0 = 1 + alpha * A;
-    const b1 = -2 * cosW0;
-    const b2 = 1 - alpha * A;
-    const a0 = 1 + alpha / A;
-    const a1 = -2 * cosW0;
-    const a2 = 1 - alpha / A;
-    return [{ b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }];
+    // Vicanek analog-matched cramping-free peaking EQ
+    if (gainDb > 0) return [vicanekBellBoost(fc, gainDb, qVal, fs)];
+    const b = vicanekBellBoost(fc, -gainDb, qVal, fs);
+    if (Math.abs(b.b0) < 1e-12) return [];
+    return [{ b0: 1 / b.b0, b1: b.a1 / b.b0, b2: b.a2 / b.b0, a1: b.b1 / b.b0, a2: b.b2 / b.b0 }];
   }
 
   if (t === 'low_shelf' || t === 'lsc') {
@@ -185,61 +229,64 @@ export function filtersToSections(filters, gainScale = 1.0, fs = 48000) {
 
 export function computeAllCurves(state, fs = 48000) {
   const wet = state.calibrationEnabled ? state.dryWet / 100 : 0;
+  const designFs = state.phaseMode === 'zero' ? fs : fs * 2;
 
   // Source headphone raw response = inverse of its flattening AutoEq filters
-  const rawSec = filtersToSections(state.sourceFilters, -1.0, fs);
-  const rawDb = sectionsMagnitudeDb(rawSec, PLOT_FREQS, fs);
+  const rawSec = filtersToSections(state.sourceFilters, -1.0, designFs);
+  const rawDb = sectionsMagnitudeDb(rawSec, PLOT_FREQS, designFs);
 
   // Target / Simulated headphone signature
   let simDb = new Float64Array(PLOT_FREQS.length);
   let targetSec = [];
   if (state.targetMode === 'simulate' && state.simFilters.length > 0) {
-    targetSec = filtersToSections(state.simFilters, -1.0, fs);
-    simDb = sectionsMagnitudeDb(targetSec, PLOT_FREQS, fs);
+    targetSec = filtersToSections(state.simFilters, -1.0, designFs);
+    simDb = sectionsMagnitudeDb(targetSec, PLOT_FREQS, designFs);
   } else if (TARGET_PRESETS[state.targetMode]) {
-    targetSec = filtersToSections(TARGET_PRESETS[state.targetMode], 1.0, fs);
-    simDb = sectionsMagnitudeDb(targetSec, PLOT_FREQS, fs);
+    targetSec = filtersToSections(TARGET_PRESETS[state.targetMode], 1.0, designFs);
+    simDb = sectionsMagnitudeDb(targetSec, PLOT_FREQS, designFs);
   }
 
   // Calibration + Simulation EQ transfer curve
   const calSections = [];
   if (wet > 0.001) {
-    calSections.push(...filtersToSections(state.sourceFilters, wet, fs));
+    calSections.push(...filtersToSections(state.sourceFilters, wet, designFs));
     if (state.targetMode === 'simulate' && state.simFilters.length > 0) {
-      calSections.push(...filtersToSections(state.simFilters, -wet, fs));
+      calSections.push(...filtersToSections(state.simFilters, -wet, designFs));
     } else if (TARGET_PRESETS[state.targetMode]) {
-      calSections.push(...filtersToSections(TARGET_PRESETS[state.targetMode], wet, fs));
+      calSections.push(...filtersToSections(TARGET_PRESETS[state.targetMode], wet, designFs));
     }
   }
-  const calDb = sectionsMagnitudeDb(calSections, PLOT_FREQS, fs);
+  const calDb = sectionsMagnitudeDb(calSections, PLOT_FREQS, designFs);
 
   // Custom Pro-Q4 EQ curve
-  const customSections = state.customEqEnabled ? filtersToSections(state.customBands, 1.0, fs) : [];
-  const customDb = sectionsMagnitudeDb(customSections, PLOT_FREQS, fs);
+  const customSections = state.customEqEnabled ? filtersToSections(state.customBands, 1.0, designFs) : [];
+  const customDb = sectionsMagnitudeDb(customSections, PLOT_FREQS, designFs);
 
   // Combined applied EQ & resulting acoustic output
   const appliedEqDb = new Float64Array(PLOT_FREQS.length);
   const outputDb = new Float64Array(PLOT_FREQS.length);
   let maxBoost = 0;
+  let calEffectivePeak = -99;
 
-  let weightedLinSum = 0;
   for (let i = 0; i < PLOT_FREQS.length; i++) {
     const eqVal = state.masterBypass ? 0 : calDb[i] + customDb[i];
     appliedEqDb[i] = eqVal;
     outputDb[i] = rawDb[i] + eqVal;
     if (eqVal > maxBoost) maxBoost = eqVal;
-    const clampedEq = Math.max(-24, Math.min(24, eqVal));
-    weightedLinSum += MUSIC_WEIGHTS[i] * Math.pow(10, clampedEq / 10);
+    const eff = calDb[i] + MUSIC_PEAK_ENV_DB[i];
+    if (eff > calEffectivePeak) calEffectivePeak = eff;
   }
 
-  const mode = state.loudnessMode || (state.safeHeadroom ? 'loud' : 'off');
+  // Decoupled uncompressed headroom:
+  // 'smart' computes static headroom ONLY from Calibration/Simulation (Custom Pro-Q bands never duck the mix!)
+  const rawMode = state.loudnessMode || 'smart';
+  const mode = rawMode === 'loud' ? 'smart' : rawMode === 'off' ? 'manual' : rawMode;
   let headroomDb = 0;
-  if (!state.masterBypass && (calSections.length > 0 || customSections.length > 0)) {
-    if (mode === 'safe') {
+  if (!state.masterBypass) {
+    if (mode === 'safe' && (calSections.length > 0 || customSections.length > 0)) {
       headroomDb = maxBoost > 0.05 ? -(maxBoost + 0.3) : 0;
-    } else if (mode === 'loud') {
-      const weightedEqDb = 10 * Math.log10(Math.max(weightedLinSum, 1e-6));
-      headroomDb = Math.max(-9.0, Math.min(6.0, -weightedEqDb - 1.0));
+    } else if (mode === 'smart' && calSections.length > 0) {
+      headroomDb = calEffectivePeak > 0.05 ? Math.max(-8.5, -(calEffectivePeak + 0.4)) : 0;
     }
   }
 
@@ -312,12 +359,7 @@ export class WebAudioEngine {
       this.setFftSpeed(this.fftSpeed);
 
       this.preampNode = this.ctx.createGain();
-      this.limiter = this.ctx.createDynamicsCompressor();
-      this.limiter.threshold.value = -0.8;
-      this.limiter.knee.value = 3;
-      this.limiter.ratio.value = 18;
-      this.limiter.attack.value = 0.002;
-      this.limiter.release.value = 0.06;
+      this.clipOverDb = 0;
 
       this.splitter = this.ctx.createChannelSplitter(2);
       this.analyserL = this.ctx.createAnalyser();
@@ -325,9 +367,9 @@ export class WebAudioEngine {
       this.analyserL.fftSize = 256;
       this.analyserR.fftSize = 256;
 
+      // Pure uncompressed floating-point chain (NO DynamicsCompressor limiter!)
       this.inputNode.connect(this.preAnalyser);
-      this.preampNode.connect(this.limiter);
-      this.limiter.connect(this.postAnalyser);
+      this.preampNode.connect(this.postAnalyser);
       this.postAnalyser.connect(this.ctx.destination);
       this.postAnalyser.connect(this.splitter);
       this.splitter.connect(this.analyserL, 0);
@@ -343,51 +385,20 @@ export class WebAudioEngine {
     }
   }
 
+  clearClip() {
+    this.clipOverDb = 0;
+  }
+
   _buildWebAudioFilter(f, gainScale = 1.0) {
-    const nodes = [];
-    const t = (f.type || 'bell').toLowerCase();
-    const fc = Math.max(15, Math.min(f.freq || 1000, this.ctx.sampleRate * 0.47));
-    const gain = (f.gain || 0) * gainScale;
-    const q = Math.max(0.05, Math.min(f.q || 1.0, 24));
-
-    if (t === 'tilt') {
-      const half = gain * 0.5;
-      const tq = Math.max(0.35, Math.min(q, 1.2));
-      const lo = this.ctx.createBiquadFilter();
-      lo.type = 'lowshelf';
-      lo.frequency.value = fc;
-      lo.gain.value = -half;
-      const hi = this.ctx.createBiquadFilter();
-      hi.type = 'highshelf';
-      hi.frequency.value = fc;
-      hi.gain.value = half;
-      return [lo, hi];
-    }
-
-    if (t === 'low_cut' || t === 'high_cut') {
-      const stages = Math.max(1, Math.min(4, Math.round((f.slope || 12) / 12)));
-      for (let i = 0; i < stages; i++) {
-        const bq = this.ctx.createBiquadFilter();
-        bq.type = t === 'low_cut' ? 'highpass' : 'lowpass';
-        bq.frequency.value = fc;
-        bq.Q.value = i === 0 ? q : 0.7071;
-        nodes.push(bq);
-      }
-      return nodes;
-    }
-
-    const bq = this.ctx.createBiquadFilter();
-    if (t === 'bell' || t === 'pk') bq.type = 'peaking';
-    else if (t === 'low_shelf' || t === 'lsc') bq.type = 'lowshelf';
-    else if (t === 'high_shelf' || t === 'hsc') bq.type = 'highshelf';
-    else if (t === 'notch') bq.type = 'notch';
-    else if (t === 'band_pass') bq.type = 'bandpass';
-    else bq.type = 'peaking';
-
-    bq.frequency.value = fc;
-    bq.Q.value = q;
-    bq.gain.value = gain;
-    return [bq];
+    const secs = designBiquadSections(
+      f.type,
+      f.freq || 1000,
+      (f.gain || 0) * gainScale,
+      f.q || 1.0,
+      this.ctx.sampleRate,
+      f.slope || 12
+    );
+    return secs.map((c) => this.ctx.createIIRFilter([c.b0, c.b1, c.b2], [1, c.a1, c.a2]));
   }
 
   applyDspConfig(state) {
@@ -702,11 +713,17 @@ export class WebAudioEngine {
       if (al > peakL) peakL = al;
       if (ar > peakR) peakR = ar;
     }
+    const maxPk = Math.max(peakL, peakR);
+    if (maxPk > 0.989) {
+      const ov = 20 * Math.log10(maxPk / 0.989);
+      if (ov > (this.clipOverDb || 0)) this.clipOverDb = ov;
+    }
 
     return {
       active: true,
       outL: 20 * Math.log10(peakL),
       outR: 20 * Math.log10(peakR),
+      clipOverDb: this.clipOverDb || 0,
       preSpectrum: this._fftBufPre,
       postSpectrum: this._fftBufPost,
       sampleRate: this.ctx.sampleRate,

@@ -59,8 +59,10 @@ const state = {
   customEqEnabled: true,
   masterBypass: false,
   safeHeadroom: true,
-  loudnessMode: 'loud', // 'loud' (Perceptual Match + Limiter) | 'safe' (Strict Peak Headroom) | 'off' (Unity 0 dB)
+  loudnessMode: 'smart', // 'smart' (Decoupled Musical Uncompressed) | 'safe' (Strict Peak) | 'manual' (0 dB)
+  phaseMode: localStorage.getItem('flatline_phase_mode') || 'natural', // 'natural' (2x) | 'zero' (1x Vicanek) | 'linear' (FIR)
   outputGainDb: 0,
+  lastClipOverDb: 0,
 
   customBands: [],
   selectedBandId: null,
@@ -307,7 +309,7 @@ function scheduleSidebarHide() {
 // ============================================================
 // Popover Manager & FabFilter-Style ? Interactive Hover Help
 // ============================================================
-const POPOVER_IDS = ['studio-menu-popover', 'layers-popover', 'fft-popover', 'scale-popover'];
+const POPOVER_IDS = ['studio-menu-popover', 'phase-popover', 'layers-popover', 'fft-popover', 'scale-popover'];
 
 function closeAllPopovers(exceptId = null) {
   POPOVER_IDS.forEach((id) => {
@@ -446,6 +448,7 @@ function buildDspPayload() {
     master_bypass: state.masterBypass,
     safe_headroom: state.safeHeadroom,
     loudness_mode: state.loudnessMode,
+    phase_mode: state.phaseMode,
     output_gain_db: state.outputGainDb,
   };
 }
@@ -807,7 +810,9 @@ async function applyPreset(presetId) {
   state.calibrationEnabled = p.calibration_enabled !== false;
   state.customEqEnabled = p.custom_eq_enabled !== false;
   state.safeHeadroom = p.safe_headroom !== false;
-  state.loudnessMode = p.loudness_mode || (state.safeHeadroom ? 'loud' : 'off');
+  const loadedMode = p.loudness_mode || (state.safeHeadroom ? 'smart' : 'manual');
+  state.loudnessMode = loadedMode === 'loud' ? 'smart' : loadedMode === 'off' ? 'manual' : loadedMode;
+  if (p.phase_mode) state.phaseMode = p.phase_mode;
   state.outputGainDb = p.output_gain_db ?? 0;
   state.customBands = JSON.parse(JSON.stringify(p.custom_bands || [])).map((b, i) => ({
     ...b,
@@ -868,6 +873,7 @@ async function confirmSavePreset() {
     custom_eq_enabled: state.customEqEnabled,
     safe_headroom: state.safeHeadroom,
     loudness_mode: state.loudnessMode,
+    phase_mode: state.phaseMode,
     output_gain_db: state.outputGainDb,
     custom_bands: state.customBands.map(({ solo, ...rest }) => rest),
   };
@@ -1040,7 +1046,7 @@ function syncControlsToState() {
 
   $('cal-toggle').classList.toggle('on', state.calibrationEnabled);
   $('eq-toggle').classList.toggle('on', state.customEqEnabled);
-  $('loudness-mode-select').value = state.loudnessMode || 'loud';
+  $('loudness-mode-select').value = state.loudnessMode || 'smart';
 
   const mb = $('master-bypass-btn');
   mb.classList.toggle('active', !state.masterBypass);
@@ -1074,10 +1080,14 @@ function bindAllEvents() {
     if (!$('sidebar').matches(':hover')) scheduleSidebarHide();
   });
 
-  // Studio Menu, Layers, FFT, and Scale Popovers
+  // Studio Menu, Phase Engine, Layers, FFT, and Scale Popovers
   $('studio-menu-btn').addEventListener('click', (e) => {
     e.stopPropagation();
     togglePopover('studio-menu-popover');
+  });
+  $('phase-menu-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePopover('phase-popover');
   });
   $('layers-btn').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1284,6 +1294,61 @@ function bindAllEvents() {
       btn.addEventListener('click', () => applyFftSpeed(btn.dataset.speed, true));
     });
 
+  // Studio Phase Mode selector (Natural 2x | Zero Latency | Linear Phase)
+  const applyPhaseMode = (mode, announce = false) => {
+    state.phaseMode = mode;
+    localStorage.setItem('flatline_phase_mode', mode);
+    const shortLabels = { natural: 'Natural 2× ▾', zero: 'Zero Lat ▾', linear: 'Linear Phase ▾' };
+    $('phase-btn-label').textContent = shortLabels[mode] || 'Natural 2× ▾';
+    document.querySelectorAll('.phase-opt').forEach((btn) => {
+      const active = btn.dataset.phase === mode;
+      const existingDot = btn.querySelector('.phase-dot');
+      if (existingDot) existingDot.remove();
+      const spans = btn.querySelectorAll(':scope > span');
+      if (spans.length > 1) spans[1].remove();
+      if (active) {
+        const dot = document.createElement('span');
+        dot.className = 'phase-dot';
+        dot.style.color = 'var(--accent)';
+        dot.textContent = '●';
+        btn.appendChild(dot);
+      }
+    });
+    syncDspAll();
+    if (announce) {
+      const names = {
+        natural: 'Natural Analog (2× Oversampled 96 kHz · Uncompressed)',
+        zero: 'Zero Latency (1× Vicanek Analog-Matched · Uncompressed)',
+        linear: 'Linear Phase (2049-Tap Zero-Phase Mastering FIR)',
+      };
+      showToast(`Phase Engine: ${names[mode]}`);
+    }
+  };
+  applyPhaseMode(state.phaseMode, false);
+  document.querySelectorAll('.phase-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyPhaseMode(btn.dataset.phase, true);
+      closeAllPopovers();
+    });
+  });
+  bindResetDblClick([$('phase-menu-btn')], () => {
+    applyPhaseMode('natural', true);
+  });
+
+  // Honest 1-Click Clean Trim Clip Fix
+  $('clip-fix-btn').addEventListener('click', () => {
+    const over = state.lastClipOverDb || 0.5;
+    const stepDown = Math.ceil(over * 2) / 2 + 0.5;
+    state.outputGainDb = Math.max(-12, Math.round((state.outputGainDb - stepDown) * 2) / 2);
+    state.lastClipOverDb = 0;
+    webAudio.clearClip();
+    apiPost('/api/dsp/clear-clip', {}).catch(() => {});
+    $('clip-fix-btn').classList.add('hidden');
+    syncControlsToState();
+    syncDspAll();
+    showToast(`Trimmed to ${state.outputGainDb.toFixed(1)} dB — 100% clean uncompressed headroom`);
+  });
+
   // dB Scale popover options
   const applyDbScale = (scale, announce = false) => {
     proqCanvas.setDbRange(scale);
@@ -1409,11 +1474,11 @@ function bindAllEvents() {
   });
 
   bindResetDblClick([$('loudness-mode-select'), $('loudness-mode-select')?.closest('.knob-group')], () => {
-    state.loudnessMode = 'loud';
+    state.loudnessMode = 'smart';
     state.safeHeadroom = true;
     syncControlsToState();
     syncDspAll();
-    showToast('Gain Mode reset to Auto-Loud (Matched)');
+    showToast('Headroom reset to Smart Musical (Uncompressed)');
   });
 
   bindResetDblClick([$('track-seek')], () => {
@@ -1502,13 +1567,16 @@ function bindAllEvents() {
   $('loudness-mode-select').addEventListener('change', (e) => {
     const next = e.target.value;
     state.loudnessMode = next;
-    state.safeHeadroom = next !== 'off';
+    state.safeHeadroom = next !== 'manual';
+    state.lastClipOverDb = 0;
+    webAudio.clearClip();
+    apiPost('/api/dsp/clear-clip', {}).catch(() => {});
     syncControlsToState();
     syncDspAll();
     const msgs = {
-      loud: 'Auto-Loud: Loudness-matched + transparent brickwall limiter',
-      safe: 'Safe Peak: Strict worst-case negative preamp (zero limiting)',
-      off: 'Unity: 0 dB preamp (transparent peak limiter still active)',
+      smart: 'Smart Musical: Uncompressed calibration headroom (custom EQ never ducks)',
+      safe: 'Strict Peak: Worst-case negative preamp (0 dBFS pure-sine safe)',
+      manual: 'Manual (0 dB): Pure unity preamp — zero compression',
     };
     showToast(msgs[next]);
   });
@@ -1640,15 +1708,27 @@ function updateMeters(lDb, rDb, activeLabel, srLabel) {
   $('engine-sr').textContent = srLabel;
 }
 
+function updateClipBadge(overDb) {
+  const btn = $('clip-fix-btn');
+  if (overDb > 0.05) {
+    state.lastClipOverDb = overDb;
+    btn.textContent = `CLIP +${overDb.toFixed(1)} · Fix`;
+    btn.classList.remove('hidden');
+  } else {
+    btn.classList.add('hidden');
+  }
+}
+
 function tickFrame() {
   let telemetry = null;
   if (state.engineMode === 'standalone') {
     const t = webAudio.getLiveTelemetry();
     telemetry = { mode: 'standalone', ...t };
+    updateClipBadge(t.clipOverDb || 0);
     updateMeters(
       t.outL,
       t.outR,
-      t.active ? (state.masterBypass ? 'BYPASSED' : 'LIVE DSP') : 'IDLE',
+      t.active ? (state.masterBypass ? 'BYPASSED' : 'PURE DSP') : 'IDLE',
       `${(t.sampleRate / 1000).toFixed(1)} kHz · WebAudio`
     );
 
@@ -1660,12 +1740,13 @@ function tickFrame() {
   } else {
     const st = state.systemTelemetry;
     telemetry = { mode: 'system', ...st };
-    const grTxt = st.running && st.gr_db < -0.2 ? ` · LIM ${st.gr_db.toFixed(1)}dB` : '';
+    updateClipBadge(st.clip_over_db || 0);
+    const modeTag = { natural: '2× ANALOG', zero: 'ZERO LAT', linear: 'LIN PHASE' }[state.phaseMode] || 'PURE 64-BIT';
     updateMeters(
       st.out_l,
       st.out_r,
-      st.running ? (state.masterBypass ? 'BYPASSED' : `COREAUDIO${grTxt}`) : 'STOPPED',
-      '48.0 kHz · 64-bit SOS'
+      st.running ? (state.masterBypass ? 'BYPASSED' : modeTag) : 'STOPPED',
+      state.phaseMode === 'natural' ? '96 kHz (2×) · 64-bit' : '48.0 kHz · 64-bit'
     );
   }
 

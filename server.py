@@ -58,7 +58,8 @@ class DspUpdateRequest(BaseModel):
     custom_eq_enabled: bool = True
     master_bypass: bool = False
     safe_headroom: bool = True
-    loudness_mode: str = "loud"
+    loudness_mode: str = "smart"
+    phase_mode: str = "natural"
     output_gain_db: float = 0.0
 
 
@@ -85,7 +86,8 @@ class PresetSaveRequest(BaseModel):
     calibration_enabled: bool = True
     custom_eq_enabled: bool = True
     safe_headroom: bool = True
-    loudness_mode: str = "loud"
+    loudness_mode: str = "smart"
+    phase_mode: str = "natural"
     output_gain_db: float = 0.0
     custom_bands: List[Dict[str, Any]] = []
 
@@ -135,6 +137,13 @@ def update_dsp(req: DspUpdateRequest) -> Dict[str, Any]:
         if native_tap.running:
             res = tap_res
     return res
+
+
+@app.post("/api/dsp/clear-clip")
+def clear_clip() -> Dict[str, Any]:
+    native_tap.clear_clip()
+    audio_engine.clear_clip()
+    return {"cleared": True}
 
 
 @app.post("/api/dsp/export-apo", response_class=PlainTextResponse)

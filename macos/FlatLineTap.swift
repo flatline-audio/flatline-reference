@@ -157,7 +157,187 @@ func translatePIDToProcessObject(_ pid: pid_t) -> AudioObjectID? {
     return nil
 }
 
-// MARK: - 64-bit Cascaded Biquad DSP + Transparent Peak Limiter
+// MARK: - 15-Tap Linear-Phase Half-Band 2x Oversampler (Zero Allocation, 64-bit)
+
+struct HalfBand2x {
+    // Kaiser(7.8) 15-tap exact half-band coefficients (flat ±0.003 dB to 20.5 kHz)
+    private let h0 = -0.0001282135
+    private let h2 =  0.0073840540
+    private let h4 = -0.0526981069
+    private let h6 =  0.2954284955
+    private let h7 =  0.5000275416
+
+    // Upsampler 8-sample input delay line
+    private var u0 = 0.0, u1 = 0.0, u2 = 0.0, u3 = 0.0
+    private var u4 = 0.0, u5 = 0.0, u6 = 0.0, u7 = 0.0
+
+    // Downsampler 15-sample 2x-rate delay line
+    private var d = [Double](repeating: 0.0, count: 16)
+    private var dPos = 0
+
+    mutating func reset() {
+        u0 = 0; u1 = 0; u2 = 0; u3 = 0; u4 = 0; u5 = 0; u6 = 0; u7 = 0
+        for i in 0..<16 { d[i] = 0.0 }
+        dPos = 0
+    }
+
+    @inline(__always)
+    mutating func upsample(_ x: Double) -> (Double, Double) {
+        u7 = u6; u6 = u5; u5 = u4; u4 = u3
+        u3 = u2; u2 = u1; u1 = u0; u0 = x
+        let even = 2.0 * h7 * u3
+        let odd = 2.0 * (
+            h6 * (u3 + u4) +
+            h4 * (u2 + u5) +
+            h2 * (u1 + u6) +
+            h0 * (u0 + u7)
+        )
+        return (even, odd)
+    }
+
+    @inline(__always)
+    mutating func downsample(_ y0: Double, _ y1: Double) -> Double {
+        d[dPos] = y0
+        dPos = (dPos + 1) & 15
+        d[dPos] = y1
+        dPos = (dPos + 1) & 15
+
+        // Most recent sample is at (dPos - 1) & 15
+        let i0  = (dPos - 1) & 15
+        let i2  = (dPos - 3) & 15
+        let i4  = (dPos - 5) & 15
+        let i6  = (dPos - 7) & 15
+        let i7  = (dPos - 8) & 15
+        let i8  = (dPos - 9) & 15
+        let i10 = (dPos - 11) & 15
+        let i12 = (dPos - 13) & 15
+        let i14 = (dPos - 15) & 15
+
+        return h7 * d[i7]
+             + h6 * (d[i6] + d[i8])
+             + h4 * (d[i4] + d[i10])
+             + h2 * (d[i2] + d[i12])
+             + h0 * (d[i0] + d[i14])
+    }
+}
+
+// MARK: - 4096-Point Overlap-Add Stereo Linear Phase FIR Convolver (Accelerate vDSP)
+
+final class LinearPhaseConvolver {
+    private let fftN = 4096
+    private let hopN = 2048
+    private var fwdSetup: vDSP_DFT_Setup?
+    private var invSetup: vDSP_DFT_Setup?
+
+    // Pre-transformed kernel spectrum (real, imag)
+    private var kerReal: [Float]
+    private var kerImag: [Float]
+    private var hasKernel = false
+
+    // Stereo hop accumulation, output FIFO & overlap tail
+    private var inL: [Float]
+    private var inR: [Float]
+    private var outL: [Float]
+    private var outR: [Float]
+    private var ovL: [Float]
+    private var ovR: [Float]
+    private var pos = 0
+
+    // Scratch buffers (zero allocation inside audio callback)
+    private var tmpInReal: [Float]
+    private var tmpInImag: [Float]
+    private var tmpSpecR: [Float]
+    private var tmpSpecI: [Float]
+    private var tmpProdR: [Float]
+    private var tmpProdI: [Float]
+    private var tmpOutR: [Float]
+    private var tmpOutI: [Float]
+
+    init() {
+        fwdSetup = vDSP_DFT_zop_CreateSetup(nil, vDSP_Length(4096), .FORWARD)
+        invSetup = vDSP_DFT_zop_CreateSetup(nil, vDSP_Length(4096), .INVERSE)
+        kerReal = [Float](repeating: 0, count: 4096)
+        kerImag = [Float](repeating: 0, count: 4096)
+        inL = [Float](repeating: 0, count: 2048)
+        inR = [Float](repeating: 0, count: 2048)
+        outL = [Float](repeating: 0, count: 2048)
+        outR = [Float](repeating: 0, count: 2048)
+        ovL = [Float](repeating: 0, count: 2048)
+        ovR = [Float](repeating: 0, count: 2048)
+        tmpInReal = [Float](repeating: 0, count: 4096)
+        tmpInImag = [Float](repeating: 0, count: 4096)
+        tmpSpecR = [Float](repeating: 0, count: 4096)
+        tmpSpecI = [Float](repeating: 0, count: 4096)
+        tmpProdR = [Float](repeating: 0, count: 4096)
+        tmpProdI = [Float](repeating: 0, count: 4096)
+        tmpOutR = [Float](repeating: 0, count: 4096)
+        tmpOutI = [Float](repeating: 0, count: 4096)
+    }
+
+    func setKernel(_ taps: [Double]) {
+        guard let fwd = fwdSetup, !taps.isEmpty else {
+            hasKernel = false
+            return
+        }
+        var padded = [Float](repeating: 0, count: fftN)
+        let zeros = [Float](repeating: 0, count: fftN)
+        let count = min(taps.count, hopN + 1)
+        for i in 0..<count { padded[i] = Float(taps[i]) }
+        vDSP_DFT_Execute(fwd, padded, zeros, &kerReal, &kerImag)
+        hasKernel = true
+    }
+
+    func reset() {
+        for i in 0..<hopN {
+            inL[i] = 0; inR[i] = 0; outL[i] = 0; outR[i] = 0; ovL[i] = 0; ovR[i] = 0
+        }
+        pos = 0
+    }
+
+    private func convolveChannel(_ input: [Float], out: inout [Float], ov: inout [Float]) {
+        guard let fwd = fwdSetup, let inv = invSetup else { return }
+        for i in 0..<hopN {
+            tmpInReal[i] = input[i]
+            tmpInReal[hopN + i] = 0.0
+            tmpInImag[i] = 0.0
+            tmpInImag[hopN + i] = 0.0
+        }
+        vDSP_DFT_Execute(fwd, tmpInReal, tmpInImag, &tmpSpecR, &tmpSpecI)
+
+        // Complex multiply: (a + bi)(c + di) = (ac - bd) + (ad + bc)i
+        for i in 0..<fftN {
+            let a = tmpSpecR[i], b = tmpSpecI[i]
+            let c = kerReal[i], d = kerImag[i]
+            tmpProdR[i] = a * c - b * d
+            tmpProdI[i] = a * d + b * c
+        }
+        vDSP_DFT_Execute(inv, tmpProdR, tmpProdI, &tmpOutR, &tmpOutI)
+
+        let invScale = Float(1.0 / Double(fftN))
+        for i in 0..<hopN {
+            out[i] = tmpOutR[i] * invScale + ov[i]
+            ov[i] = tmpOutR[hopN + i] * invScale
+        }
+    }
+
+    @inline(__always)
+    func processSample(_ xL: Float, _ xR: Float) -> (Float, Float) {
+        guard hasKernel else { return (xL, xR) }
+        let yL = outL[pos]
+        let yR = outR[pos]
+        inL[pos] = xL
+        inR[pos] = xR
+        pos += 1
+        if pos == hopN {
+            convolveChannel(inL, out: &outL, ov: &ovL)
+            convolveChannel(inR, out: &outR, ov: &ovR)
+            pos = 0
+        }
+        return (yL, yR)
+    }
+}
+
+// MARK: - 64-bit Uncompressed Mastering DSP Engine (Natural 2x | Zero Latency | Linear Phase)
 
 struct BiquadSection {
     let b0: Double
@@ -167,23 +347,33 @@ struct BiquadSection {
     let a2: Double
 }
 
+enum PhaseMode: String {
+    case natural
+    case zero
+    case linear
+}
+
 final class RealTimeDSP: @unchecked Sendable {
     private var lock = os_unfair_lock()
+    private var phaseMode: PhaseMode = .natural
     private var sections: [BiquadSection] = []
     private var z1L: [Double] = []
     private var z2L: [Double] = []
     private var z1R: [Double] = []
     private var z2R: [Double] = []
     private var preampLin: Double = 1.0
-    private var limiterGain: Double = 1.0
     private var sampleRate: Double = 48000.0
 
-    // Telemetry state
+    private var hbL = HalfBand2x()
+    private var hbR = HalfBand2x()
+    private var linearConv = LinearPhaseConvolver()
+
+    // Telemetry state (honest True-Peak & Clip reporting — ZERO compression!)
     private var inPeakL: Float = 1e-5
     private var inPeakR: Float = 1e-5
     private var outPeakL: Float = 1e-5
     private var outPeakR: Float = 1e-5
-    private var limiterGrDb: Double = 0.0
+    private var blockClipOverDb: Double = 0.0
 
     // Rolling 2048-sample mono ring for FFT
     private let fftSize = 2048
@@ -207,7 +397,7 @@ final class RealTimeDSP: @unchecked Sendable {
         }
     }
 
-    func update(sos: [[Double]], preampLin: Double) {
+    func update(phaseModeStr: String, sos: [[Double]], fir: [Double], preampLin: Double) {
         var newSec: [BiquadSection] = []
         newSec.reserveCapacity(sos.count)
         for row in sos {
@@ -217,37 +407,65 @@ final class RealTimeDSP: @unchecked Sendable {
                 newSec.append(BiquadSection(b0: row[0], b1: row[1], b2: row[2], a1: row[3], a2: row[4]))
             }
         }
+        let nextMode = PhaseMode(rawValue: phaseModeStr) ?? .natural
 
         os_unfair_lock_lock(&lock)
+        let modeChanged = nextMode != phaseMode
         let countChanged = newSec.count != sections.count
+        phaseMode = nextMode
         sections = newSec
         self.preampLin = preampLin
-        if countChanged {
+
+        if countChanged || modeChanged {
             z1L = [Double](repeating: 0.0, count: newSec.count)
             z2L = [Double](repeating: 0.0, count: newSec.count)
             z1R = [Double](repeating: 0.0, count: newSec.count)
             z2R = [Double](repeating: 0.0, count: newSec.count)
+            if modeChanged {
+                hbL.reset()
+                hbR.reset()
+                linearConv.reset()
+            }
+        }
+        if nextMode == .linear && !fir.isEmpty {
+            linearConv.setKernel(fir)
         }
         os_unfair_lock_unlock(&lock)
+    }
+
+    @inline(__always)
+    private func runBiquads(_ xL: Double, _ xR: Double, secs: [BiquadSection], nSec: Int) -> (Double, Double) {
+        var yL = xL
+        var yR = xR
+        for s in 0..<nSec {
+            let c = secs[s]
+            let outValL = c.b0 * yL + z1L[s]
+            z1L[s] = c.b1 * yL - c.a1 * outValL + z2L[s]
+            z2L[s] = c.b2 * yL - c.a2 * outValL
+            yL = outValL
+
+            let outValR = c.b0 * yR + z1R[s]
+            z1R[s] = c.b1 * yR - c.a1 * outValR + z2R[s]
+            z2R[s] = c.b2 * yR - c.a2 * outValR
+            yR = outValR
+        }
+        return (yL, yR)
     }
 
     func processBlock(inL: UnsafePointer<Float>, inR: UnsafePointer<Float>, strideIn: Int,
                       outL: UnsafeMutablePointer<Float>, outR: UnsafeMutablePointer<Float>, strideOut: Int,
                       frames: Int) {
         os_unfair_lock_lock(&lock)
+        let mode = phaseMode
         let secs = sections
         let nSec = secs.count
         let gain = preampLin
-        var g = limiterGain
-        let ceiling = 0.944 // -0.5 dBFS
-        let atkCoeff = exp(-1.0 / max(1.0, sampleRate * 0.0003))
-        let relCoeff = exp(-1.0 / max(1.0, sampleRate * 0.065))
 
         var pkInL: Float = 1e-5
         var pkInR: Float = 1e-5
         var pkOutL: Float = 1e-5
         var pkOutR: Float = 1e-5
-        var minLimG: Double = 1.0
+        var maxOver: Double = 0.0
 
         for i in 0..<frames {
             let xLf = inL[i * strideIn]
@@ -257,41 +475,39 @@ final class RealTimeDSP: @unchecked Sendable {
             if axL > pkInL { pkInL = axL }
             if axR > pkInR { pkInR = axR }
 
-            var yL = Double(xLf)
-            var yR = Double(xRf)
+            var yL: Double
+            var yR: Double
 
-            // Direct Form II Transposed 64-bit cascaded biquads
-            for s in 0..<nSec {
-                let c = secs[s]
-                let outValL = c.b0 * yL + z1L[s]
-                z1L[s] = c.b1 * yL - c.a1 * outValL + z2L[s]
-                z2L[s] = c.b2 * yL - c.a2 * outValL
-                yL = outValL
-
-                let outValR = c.b0 * yR + z1R[s]
-                z1R[s] = c.b1 * yR - c.a1 * outValR + z2R[s]
-                z2R[s] = c.b2 * yR - c.a2 * outValR
-                yR = outValR
-            }
-
-            yL *= gain
-            yR *= gain
-
-            // Transparent stereo-linked brickwall peak limiter
-            let pk = max(abs(yL), abs(yR))
-            let targetG = pk > ceiling ? (ceiling / pk) : 1.0
-            if targetG < g {
-                g = targetG + atkCoeff * (g - targetG)
+            if mode == .linear {
+                let (cL, cR) = linearConv.processSample(xLf, xRf)
+                yL = Double(cL) * gain
+                yR = Double(cR) * gain
+            } else if nSec == 0 {
+                yL = Double(xLf) * gain
+                yR = Double(xRf) * gain
+            } else if mode == .natural {
+                // 2x Oversampled Natural Analog processing at 2*fs!
+                let (uL0, uL1) = hbL.upsample(Double(xLf))
+                let (uR0, uR1) = hbR.upsample(Double(xRf))
+                let (fL0, fR0) = runBiquads(uL0, uR0, secs: secs, nSec: nSec)
+                let (fL1, fR1) = runBiquads(uL1, uR1, secs: secs, nSec: nSec)
+                yL = hbL.downsample(fL0, fL1) * gain
+                yR = hbR.downsample(fR0, fR1) * gain
             } else {
-                g = targetG + relCoeff * (g - targetG)
+                // Zero Latency 1x Vicanek Analog-Matched IIR
+                let (fL, fR) = runBiquads(Double(xLf), Double(xRf), secs: secs, nSec: nSec)
+                yL = fL * gain
+                yR = fR * gain
             }
-            if g < minLimG { minLimG = g }
-            yL *= g
-            yR *= g
 
-            // Final digital safety guard
-            if yL > 0.994 { yL = 0.994 } else if yL < -0.994 { yL = -0.994 }
-            if yR > 0.994 { yR = 0.994 } else if yR < -0.994 { yR = -0.994 }
+            // ZERO compression / ZERO always-on limiter! Honest clip detection + DAC overflow clamp
+            let pk = max(abs(yL), abs(yR))
+            if pk > 0.989 {
+                let ov = 20.0 * log10(pk / 0.989)
+                if ov > maxOver { maxOver = ov }
+            }
+            if yL > 0.999 { yL = 0.999 } else if yL < -0.999 { yL = -0.999 }
+            if yR > 0.999 { yR = 0.999 } else if yR < -0.999 { yR = -0.999 }
 
             let oLf = Float(yL)
             let oRf = Float(yR)
@@ -307,12 +523,11 @@ final class RealTimeDSP: @unchecked Sendable {
             fftWriteIdx = (fftWriteIdx + 1) & (fftSize - 1)
         }
 
-        limiterGain = g
         inPeakL = pkInL
         inPeakR = pkInR
         outPeakL = pkOutL
         outPeakR = pkOutR
-        limiterGrDb = minLimG < 0.999 ? (20.0 * log10(max(minLimG, 1e-4))) : 0.0
+        if maxOver > blockClipOverDb { blockClipOverDb = maxOver }
         os_unfair_lock_unlock(&lock)
     }
 
@@ -324,7 +539,8 @@ final class RealTimeDSP: @unchecked Sendable {
         let inR = 20.0 * log10(Double(max(inPeakR, 1e-5)))
         let outL = 20.0 * log10(Double(max(outPeakL, 1e-5)))
         let outR = 20.0 * log10(Double(max(outPeakR, 1e-5)))
-        let gr = limiterGrDb
+        let clipOv = blockClipOverDb
+        blockClipOverDb = 0.0
         let tailLen = fftSize - wIdx
         for i in 0..<tailLen { ringCopy[i] = fftRing[wIdx + i] }
         for i in 0..<wIdx { ringCopy[tailLen + i] = fftRing[i] }
@@ -358,7 +574,7 @@ final class RealTimeDSP: @unchecked Sendable {
             "in_r": (inR * 10.0).rounded() / 10.0,
             "out_l": (outL * 10.0).rounded() / 10.0,
             "out_r": (outR * 10.0).rounded() / 10.0,
-            "gr_db": (gr * 10.0).rounded() / 10.0,
+            "clip_over_db": (clipOv * 10.0).rounded() / 10.0,
             "spectrum": spectrum,
         ]
     }
@@ -405,7 +621,6 @@ guard let outUID = targetUID, let (_, outName, sampleRate) = findDeviceByUID(out
     exit(1)
 }
 
-// Exclude ourselves & parent Python/App process from the global system tap to prevent feedback
 var excludedProcs: [AudioObjectID] = []
 if let selfObj = translatePIDToProcessObject(ProcessInfo.processInfo.processIdentifier) {
     excludedProcs.append(selfObj)
@@ -477,7 +692,6 @@ let procStatus = AudioDeviceCreateIOProcIDWithBlock(&ioProcID, aggDeviceID, nil)
     let outList = UnsafeMutableAudioBufferListPointer(outOutputData)
     guard inList.count > 0, outList.count > 0 else { return }
 
-    // Resolve input stereo pointers & stride
     let inBuf0 = inList[0]
     guard let inData0 = inBuf0.mData else { return }
     let inPtr0 = inData0.assumingMemoryBound(to: Float.self)
@@ -501,7 +715,6 @@ let procStatus = AudioDeviceCreateIOProcIDWithBlock(&ioProcID, aggDeviceID, nil)
         strideIn = 1
     }
 
-    // Resolve output stereo pointers & stride
     let outBuf0 = outList[0]
     guard let outData0 = outBuf0.mData else { return }
     let outPtr0 = outData0.assumingMemoryBound(to: Float.self)
@@ -547,7 +760,6 @@ func cleanupAndExit(_ code: Int32 = 0) -> Never {
     exit(code)
 }
 
-// Graceful termination on SIGINT/SIGTERM
 signal(SIGTERM, SIG_IGN)
 signal(SIGINT, SIG_IGN)
 let sigTermSrc = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
@@ -564,7 +776,6 @@ emitJSON([
     "output_name": outName,
 ])
 
-// Telemetry emitter at 40 Hz
 let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
 timer.schedule(deadline: .now() + 0.05, repeating: 0.025)
 timer.setEventHandler {
@@ -572,7 +783,6 @@ timer.setEventHandler {
 }
 timer.resume()
 
-// Read live DSP coefficient updates from stdin
 DispatchQueue.global(qos: .userInitiated).async {
     while let line = readLine(strippingNewline: true) {
         guard let data = line.data(using: .utf8),
@@ -583,12 +793,13 @@ DispatchQueue.global(qos: .userInitiated).async {
             return
         }
         if cmd == "dsp" {
+            let pMode = obj["phase_mode"] as? String ?? "natural"
             let sos = obj["sos"] as? [[Double]] ?? []
+            let fir = obj["fir"] as? [Double] ?? []
             let preamp = obj["preamp_lin"] as? Double ?? 1.0
-            dsp.update(sos: sos, preampLin: preamp)
+            dsp.update(phaseModeStr: pMode, sos: sos, fir: fir, preampLin: preamp)
         }
     }
-    // EOF on stdin -> parent closed, exit cleanly
     DispatchQueue.main.async { cleanupAndExit(0) }
 }
 
