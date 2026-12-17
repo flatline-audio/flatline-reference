@@ -1,26 +1,48 @@
 # FlatLine Reference
 
-A Sonarworks SoundID Reference & FabFilter Pro-Q4 inspired **headphone calibration, reference simulation, and unlimited parametric EQ studio** for macOS.
+A **cross-platform (macOS & Windows)** studio headphone calibration, reference simulation, and unlimited Pro-Q parametric EQ app—inspired by Sonarworks SoundID Reference & FabFilter Pro-Q4.
+
+**Official Download Page:** https://flatline-audio.github.io/
+
+---
 
 ## Features
-- **8,850+ AutoEq Headphone & IEM Profiles** — Searchable catalog (`oratory1990`, `crinacle`, `Rtings`, `Innerfidelity`, etc.) with offline caching.
-- **Native Zero-Driver System Audio (macOS 14.2+)** — Uses Apple's CoreAudio Process Tap (`AudioHardwareCreateProcessTap`) to calibrate Spotify, Apple Music, YouTube, and all Mac apps straight into any headphones, Bluetooth IEMs, USB DAC, or studio interface—no BlackHole required.
-- **Headphone-to-Headphone Simulation** — Flatten your worn earphones/headphones and simulate another model's tuning (e.g., Shure SE215 → Audeze LCD-2).
-- **Unlimited Pro-Q4 Parametric EQ** — Double-click to add bands, drag Freq/Gain, scroll wheel for Q, 8 filter shapes (`Bell`, `Low Shelf`, `High Shelf`, `Low Cut`, `High Cut`, `Notch`, `Band Pass`, `Tilt`), `12–48 dB/oct` slopes, Band Solo, and double-click-to-reset on every control.
-- **Perceptual `Auto-Loud` + Transparent Limiter** — Matches bypass loudness with a clean `-0.5 dBFS` stereo-linked brickwall peak limiter.
+- **8,850+ AutoEq Headphone & IEM Profiles** — Searchable catalog (`oratory1990`, `crinacle`, `Rtings`, `Innerfidelity`, etc.) with local offline caching.
+- **Zero-Driver System Audio Calibration** — Calibrate Spotify, Apple Music, YouTube, and DAWs directly into any headphones, Bluetooth IEMs, USB DAC, or studio interface (native **CoreAudio Process Tap** on macOS 14.2+, **WASAPI / EqualizerAPO** on Windows 10/11).
+- **Headphone-to-Headphone Simulation** — Flatten your worn earphones/headphones and imprint another model's exact acoustic signature (e.g., Shure SE215 → Audeze LCD-2).
+- **Unlimited Pro-Q Parametric EQ** — Double-click to add bands, drag Freq/Gain, scroll wheel for Q, 8 filter shapes (`Bell`, `Low Shelf`, `High Shelf`, `Low Cut`, `High Cut`, `Notch`, `Band Pass`, `Tilt`), `12–48 dB/oct` slopes, Band Solo, and double-click-to-reset on every control.
+- **Perceptual `Auto-Loud` + Transparent Limiter** — Matches bypass loudness with a bit-transparent `-0.5 dBFS` stereo-linked brickwall peak limiter (`Auto-Loud`, `Safe Peak`, and `Unity 0 dB` modes).
 - **Live FFT Spectrum with History Peaks** — `Slow / Normal / Fast` response speeds + `Auto Decay` and `Max Hold ∞` peak history.
-- **6 Studio Themes** — `Obsidian Dark`, `macOS Light`, `Black (OLED)`, `Warm Taupe`, `Direct (Metering)`, and `Custom…` with automatic WCAG font contrast and correlated curve colors.
-- **Focus Mode & `?` Interactive Help Hints** — Press `S` for a full-width graph with left-edge hover sidebar reveal, and toggle `?` for contextual hover cards.
+- **6 Studio Themes** — `Obsidian Dark`, `macOS Light`, `Black (OLED)`, `Warm Taupe`, `Direct (Metering)`, and `Custom…` with automatic WCAG font contrast and correlated curve saturation.
+- **Focus Mode & `?` Interactive Help Hints** — Press `S` for a full-width graph with left-edge hover sidebar reveal, and toggle `?` for contextual hover help cards.
 
-## Download & Install (macOS Apple Silicon, macOS 14.2+)
-1. Download **`FlatLine-Reference-v1.0.0.pkg`** from the **Releases** page.
-2. Double-click the `.pkg` to install **`FlatLine Reference.app`** into `/Applications`.
-3. Open **FlatLine Reference** from Applications or Spotlight.
-4. For system-wide Mac audio: switch to **System macOS → Direct Tap**, select your headphones/DAC, click **Start DSP**, and allow **System Audio Recording** when prompted by macOS.
+---
 
-## Building & Updating Releases
-```bash
-# Build FlatLine Reference.app, install to /Applications, and package .pkg + .zip archives:
-./build_app.sh 1.0.0
+## Download & Install
+
+### macOS (Apple Silicon, macOS 14.2+)
+1. Download the latest **`FlatLine-Reference-v*.pkg`** from [flatline-audio.github.io](https://flatline-audio.github.io/) or the [Releases](https://github.com/flatline-audio/flatline-reference/releases) page.
+2. Open the `.pkg` *(right-click → Open if Gatekeeper prompts)* to install **`FlatLine Reference.app`** into `/Applications`.
+3. Launch **FlatLine Reference** from Applications or Spotlight.
+4. For system-wide Mac audio: switch to **System macOS → Direct Tap**, pick your headphones or DAC, click **Start DSP**, and allow **System Audio Recording** when prompted.
+
+### Windows (Windows 10 / 11)
+The DSP engine, 8,850+ AutoEq catalog, Pro-Q studio UI, and EqualizerAPO `.txt` export are cross-platform:
+```powershell
+git clone https://github.com/flatline-audio/flatline-reference.git
+cd flatline-reference
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -r requirements.txt
+python -m uvicorn server:app --host 127.0.0.1 --port 8765
 ```
-Saved presets and cached AutoEq profiles live in `~/Library/Application Support/FlatLineReference/` so upgrades never erase your data. See [CHANGELOG.md](CHANGELOG.md) for release history.
+Open **`http://127.0.0.1:8765`** in Edge/Chrome, or export your calibrated + custom Pro-Q curve directly into **EqualizerAPO** (`⚙ → Export ParametricEQ (.txt)`). *(A standalone Windows `.exe` installer is planned for upcoming releases.)*
+
+---
+
+## Building & Archiving Releases
+```bash
+# Build FlatLine Reference.app, update /Applications, and archive .pkg + .zip in releases/:
+./build_app.sh 1.1.0
+```
+Saved presets and cached AutoEq profiles live outside the app bundle so upgrades never erase your data. See [CHANGELOG.md](CHANGELOG.md) for the full version archive.
