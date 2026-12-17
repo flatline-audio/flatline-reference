@@ -1068,6 +1068,17 @@ function setEngineMode(mode) {
 }
 
 function bindAllEvents() {
+  // Hoisted helper: double-click any control (or its label/group) to reset to base/default point
+  function bindResetDblClick(elements, onReset) {
+    elements.filter(Boolean).forEach((el) => {
+      el.addEventListener('dblclick', (e) => {
+        if (e.target.tagName === 'INPUT' && e.target.type === 'number') return;
+        e.preventDefault();
+        onReset();
+      });
+    });
+  }
+
   // Sidebar Auto-Hide / Focus Mode + Left-Edge Hover Reveal
   $('sidebar-toggle-btn').addEventListener('click', () => {
     applySidebarMode(!state.sidebarAutoHide, true);
@@ -1420,17 +1431,6 @@ function bindAllEvents() {
   $('insp-delete-btn').addEventListener('click', () => {
     if (state.selectedBandId) deleteBand(state.selectedBandId);
   });
-
-  // Helper: double-click any control (or its label/group) to reset to base/default point
-  const bindResetDblClick = (elements, onReset) => {
-    elements.filter(Boolean).forEach((el) => {
-      el.addEventListener('dblclick', (e) => {
-        if (e.target.tagName === 'INPUT' && e.target.type === 'number') return;
-        e.preventDefault();
-        onReset();
-      });
-    });
-  };
 
   // Inspector sliders & labels double-click reset
   bindResetDblClick([$('insp-gain-slider'), $('insp-gain-group')], () => {
