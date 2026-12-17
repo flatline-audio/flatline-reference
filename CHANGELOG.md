@@ -5,6 +5,14 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.0.5] — 2026-12-17
+
+### Added
+- **Minimal Launch Introduction Screen:** Greets the user on app startup with a 1-sentence studio introduction and **`by DHI`** signature before smoothly fading into the EQ console (click or press any key to enter immediately).
+- **Native macOS Menu Bar `Settings…` (`⌘,`):** Added **`FlatLine Reference → Settings… (⌘,)`** right beside the Apple (``) logo in the native macOS menu bar to toggle the 5-tab Settings window from anywhere in the app.
+
+---
+
 ## [v1.0.4] — 2026-12-17
 
 ### Added & Upgraded — Liquid Glass macOS Window · Auto-Hide Chrome · 5-Tab Settings · Unified SF Pro

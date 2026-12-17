@@ -381,6 +381,41 @@ function openSettingsModal(tab = 'audio') {
   switchSettingsTab(tab);
 }
 
+function toggleSettingsModal(tab = 'audio') {
+  const modal = $('settings-modal');
+  if (!modal) return;
+  if (modal.classList.contains('hidden')) {
+    openSettingsModal(tab);
+  } else {
+    closeSettingsModal();
+  }
+}
+
+window.__toggleSettingsModal = toggleSettingsModal;
+
+function initLaunchIntro() {
+  const el = $('launch-intro');
+  if (!el) return;
+  let dismissed = false;
+  const dismiss = () => {
+    if (dismissed) return;
+    dismissed = true;
+    clearTimeout(autoTimer);
+    el.classList.add('is-hiding');
+    setTimeout(() => {
+      el.classList.add('is-done');
+      proqCanvas && proqCanvas.resize();
+    }, 430);
+  };
+  const autoTimer = setTimeout(dismiss, 2400);
+  el.addEventListener('click', dismiss, { once: true });
+  const onKey = () => {
+    dismiss();
+    document.removeEventListener('keydown', onKey);
+  };
+  document.addEventListener('keydown', onKey);
+}
+
 function closeSettingsModal() {
   $('settings-modal').classList.add('hidden');
 }
@@ -1273,7 +1308,7 @@ function bindAllEvents() {
       closeSettingsModal();
     } else if ((e.metaKey || e.ctrlKey) && e.key === ',') {
       e.preventDefault();
-      openSettingsModal('audio');
+      toggleSettingsModal('audio');
     }
   });
 
@@ -1917,6 +1952,7 @@ async function init() {
   applyTheme(state.theme);
   applyGlassMode(state.glassEnabled, false);
   applyAutoHideTopChrome(state.autoHideTopChrome, false);
+  initLaunchIntro();
 
   proqCanvas = new ProQCanvas($('eq-canvas'), {
     onAddBand: (opts) => addBand(opts),

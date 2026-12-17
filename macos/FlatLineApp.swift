@@ -49,7 +49,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
     private var webView: WKWebView!
     private var serverProcess: Process?
     private var port: Int = 8765
-    private var appVersion: String = "1.0.4"
+    private var appVersion: String = "1.0.5"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
     private var autoHideTopChrome: Bool = false
@@ -119,6 +119,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About FlatLine Reference", action: #selector(showAbout), keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(toggleSettings), keyEquivalent: ",")
+        settingsItem.keyEquivalentModifierMask = .command
+        appMenu.addItem(settingsItem)
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Hide FlatLine Reference", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(NSMenuItem.separator())
@@ -229,10 +233,13 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
 
         let splash = """
         <!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;
-        background:transparent;color:#94a3b8;font-family:-apple-system,'SF Pro Text',sans-serif;font-size:13px;">
-        <div style="text-align:center;">
-          <div style="color:#f1f5f9;font-size:16px;font-weight:700;margin-bottom:6px;">FlatLine Reference</div>
-          <div>Starting Calibration &amp; CoreAudio DSP Engine…</div>
+        background:transparent;color:#94a3b8;font-family:-apple-system,'SF Pro Text','SF Pro Display',sans-serif;-webkit-font-smoothing:antialiased;">
+        <div style="text-align:center;max-width:520px;padding:0 28px;">
+          <div style="color:#f8fafc;font-size:20px;font-weight:700;letter-spacing:-0.025em;margin-bottom:14px;">FlatLine Reference</div>
+          <div style="color:#cbd5e1;font-size:14.5px;line-height:1.55;font-weight:400;margin-bottom:14px;">
+            “Flatten any headphone, simulate any reference, and sculpt every frequency with uncompressed studio precision.”
+          </div>
+          <div style="color:#64748b;font-size:11.5px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;">by DHI</div>
         </div></body></html>
         """
         webView.loadHTMLString(splash, baseURL: nil)
@@ -378,10 +385,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         webView.reload()
     }
 
+    @objc private func toggleSettings() {
+        webView.evaluateJavaScript("window.__toggleSettingsModal && window.__toggleSettingsModal('audio');", completionHandler: nil)
+    }
+
     @objc private func showAbout() {
         let alert = NSAlert()
         alert.messageText = "FlatLine Reference v\(appVersion)"
-        alert.informativeText = "Headphone Calibration, Reference Simulation & Unlimited Pro-Q Parametric EQ Studio.\n\nPowered by 8,850+ AutoEq profiles and 64-bit native macOS CoreAudio Process Tap DSP."
+        alert.informativeText = "Flatten any headphone, simulate any reference, and sculpt every frequency with uncompressed studio precision.\n\nby DHI"
         alert.addButton(withTitle: "OK")
         alert.runModal()
     }
