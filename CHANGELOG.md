@@ -5,6 +5,18 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.0.2] — 2026-12-17
+
+### Added
+- **Moondrop NiceBuds Studio Calibration Profiles (3 Measured Variants):**
+  - `Moondrop NiceBuds (with foam)` (0.10 dB RMS fit error 50 Hz–10 kHz)
+  - `Moondrop NiceBuds (no foam)` (0.12 dB RMS fit error 50 Hz–10 kHz)
+  - `Moondrop NiceBuds (sealed fit)` (0.16 dB RMS fit error 50 Hz–10 kHz)
+  - Fitted via 10-band Parametric EQ optimization from UnheardLab's coupler measurements against neutral Harman OE Linear reference, with AutoEq treble smoothing and safe sub-bass excursion protection for 15.4mm open flathead drivers.
+- **Extensible Custom Profiles Architecture (`data/custom_profiles.json` + `~/Library/Application Support/FlatLineReference/custom_profiles.json`):** Allows adding newly measured earphones & headphones outside the core AutoEq index cleanly.
+
+---
+
 ## [v1.0.1] — 2026-12-17
 
 ### Changed

@@ -20,10 +20,13 @@ USER_DATA_DIR = Path(
 )
 CACHE_DIR = USER_DATA_DIR / "autoeq_cache"
 LEGACY_CACHE_DIR = DATA_DIR / "autoeq_cache"
+CUSTOM_PROFILES_BUNDLED = DATA_DIR / "custom_profiles.json"
+CUSTOM_PROFILES_USER = USER_DATA_DIR / "custom_profiles.json"
 RAW_BASE = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results"
 
 # Preferred measurement sources for ranking search results cleanly
 SOURCE_PRIORITY = {
+    "unheardlab (flatline fit)": 115,
     "oratory1990": 100,
     "crinacle": 90,
     "rtings": 75,
@@ -35,6 +38,8 @@ SOURCE_PRIORITY = {
 
 # Pre-featured iconic models so users see rich options immediately
 FEATURED_QUERIES = [
+    ("Moondrop NiceBuds (with foam)", "UnheardLab"),
+    ("Moondrop NiceBuds (no foam)", "UnheardLab"),
     ("Shure SE215", "oratory1990"),
     ("Audeze LCD-2", "oratory1990"),
     ("Audeze LCD-2 Classic", "oratory1990"),
@@ -87,13 +92,55 @@ class AutoEqCatalog:
                         pass
         self.entries: List[Dict[str, Any]] = []
         self.by_id: Dict[str, Dict[str, Any]] = {}
+        self.custom_profiles: Dict[str, Dict[str, Any]] = {}
+        self._load_custom_profiles()
         self._load_index()
+
+    def _load_custom_profiles(self) -> None:
+        for path in (CUSTOM_PROFILES_BUNDLED, CUSTOM_PROFILES_USER):
+            if not path.exists():
+                continue
+            try:
+                items = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if not isinstance(items, list):
+                continue
+            for p in items:
+                pid = p.get("id")
+                name = p.get("name")
+                if not pid or not name:
+                    continue
+                source = p.get("source", "Custom")
+                form = p.get("form", "earbud")
+                # Include space/no-space aliases in search_key (e.g. NiceBuds & Nice Buds)
+                extra_alias = "moondrop nice buds nicebuds" if "nicebuds" in name.lower() else ""
+                entry = {
+                    "id": pid,
+                    "name": name,
+                    "source": source,
+                    "source_desc": p.get("source_desc", source),
+                    "form": form,
+                    "rel_path": "",
+                    "decoded_path": f"custom/{form}/{name}",
+                    "search_key": f"{name} {source} {form} {extra_alias}".lower(),
+                    "priority": SOURCE_PRIORITY.get(source.lower(), 110),
+                }
+                if pid not in self.by_id:
+                    self.entries.append(entry)
+                self.by_id[pid] = entry
+                self.custom_profiles[pid] = {
+                    **self._public_entry(entry),
+                    "cached": True,
+                    "preamp": float(p.get("preamp", 0.0)),
+                    "filters": p.get("filters", []),
+                }
 
     def _load_index(self) -> None:
         if not INDEX_PATH.exists():
             return
 
-        seen_ids = set()
+        seen_ids = set(self.by_id.keys())
         with INDEX_PATH.open("r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
@@ -193,10 +240,12 @@ class AutoEqCatalog:
             "source": e["source"],
             "source_desc": e["source_desc"],
             "form": e["form"],
-            "cached": (CACHE_DIR / f"{e['id']}.json").exists(),
+            "cached": (e["id"] in self.custom_profiles) or (CACHE_DIR / f"{e['id']}.json").exists(),
         }
 
     def get_profile(self, entry_id: str) -> Optional[Dict[str, Any]]:
+        if entry_id in self.custom_profiles:
+            return self.custom_profiles[entry_id]
         entry = self.by_id.get(entry_id)
         if not entry:
             return None

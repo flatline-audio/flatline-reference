@@ -62,6 +62,9 @@ cp "$ROOT_DIR/server.py" "$ROOT_DIR/dsp.py" "$ROOT_DIR/autoeq.py" "$ROOT_DIR/pre
   "$APP_BUNDLE/Contents/Resources/backend/"
 cp -R "$ROOT_DIR/static/" "$APP_BUNDLE/Contents/Resources/backend/static/"
 cp "$ROOT_DIR/data/INDEX.md" "$APP_BUNDLE/Contents/Resources/backend/data/INDEX.md"
+if [ -f "$ROOT_DIR/data/custom_profiles.json" ]; then
+  cp "$ROOT_DIR/data/custom_profiles.json" "$APP_BUNDLE/Contents/Resources/backend/data/custom_profiles.json"
+fi
 if [ -d "$ROOT_DIR/data/autoeq_cache" ]; then
   mkdir -p "$APP_BUNDLE/Contents/Resources/backend/data/autoeq_cache"
   cp -R "$ROOT_DIR/data/autoeq_cache/" "$APP_BUNDLE/Contents/Resources/backend/data/autoeq_cache/" 2>/dev/null || true
