@@ -1,0 +1,1726 @@
+import { WebAudioEngine, computeAllCurves } from './dsp-web.js';
+import { BAND_COLORS, ProQCanvas, formatFreq } from './proq-canvas.js';
+
+const TYPE_LABELS = {
+  bell: 'Bell',
+  low_shelf: 'Low Shelf',
+  high_shelf: 'High Shelf',
+  low_cut: 'Low Cut',
+  high_cut: 'High Cut',
+  notch: 'Notch',
+  band_pass: 'Band Pass',
+  tilt: 'Tilt',
+};
+
+const TARGET_NAMES = {
+  flat: 'Flat Reference (0 dB)',
+  harman: 'Harman Target',
+  warm: 'Warm Tilt (-1 dB/oct)',
+  bright: 'Bright Check (+1 dB/oct)',
+};
+
+const CUSTOM_VAR_NAMES = [
+  '--bg-shell', '--bg-panel', '--bg-elevated', '--bg-hover', '--bg-graph', '--bg-input',
+  '--border', '--border-strong', '--grid-line', '--grid-zero',
+  '--text', '--text-secondary', '--text-muted',
+  '--accent', '--accent-soft', '--accent-glow', '--accent-text',
+  '--color-raw', '--color-sim', '--color-cal', '--color-custom',
+  '--spectrum-pre', '--spectrum-post',
+];
+
+function loadSavedCustomTheme() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('flatline_custom_theme') || '{}');
+    return {
+      bg: parsed.bg || '#14161f',
+      accent: parsed.accent || '#ff6b35',
+      satScale: typeof parsed.satScale === 'number' ? parsed.satScale : 100,
+    };
+  } catch {
+    return { bg: '#14161f', accent: '#ff6b35', satScale: 100 };
+  }
+}
+
+const state = {
+  theme: localStorage.getItem('flatline_theme') || 'obsidian',
+  customTheme: loadSavedCustomTheme(),
+  sidebarAutoHide: localStorage.getItem('flatline_sidebar_autohide') === 'true',
+  helpHintsEnabled: localStorage.getItem('flatline_help_hints') !== 'false',
+  engineMode: 'standalone', // 'standalone' | 'system'
+
+  sourceProfile: null,
+  sourceFilters: [],
+  simProfile: null,
+  simFilters: [],
+
+  targetMode: 'flat', // 'flat' | 'harman' | 'warm' | 'bright' | 'simulate'
+  dryWet: 100,
+  calibrationEnabled: true,
+  customEqEnabled: true,
+  masterBypass: false,
+  safeHeadroom: true,
+  loudnessMode: 'loud', // 'loud' (Perceptual Match + Limiter) | 'safe' (Strict Peak Headroom) | 'off' (Unity 0 dB)
+  outputGainDb: 0,
+
+  customBands: [],
+  selectedBandId: null,
+  activePresetId: null,
+
+  layers: {
+    raw: true,
+    sim: true,
+    cal: true,
+    custom: true,
+    output: true,
+    spectrum: true,
+    peakHold: localStorage.getItem('flatline_fft_peak_hold') !== 'false',
+  },
+  fftSpeed: localStorage.getItem('flatline_fft_speed') || 'normal',
+  fftPeakMode: localStorage.getItem('flatline_fft_peak_mode') || 'decay', // 'decay' | 'infinite'
+
+  sourceFormFilter: 'all',
+  simFormFilter: 'all',
+  presets: [],
+
+  systemDevices: null,
+  systemCaptureMode: 'tap', // 'tap' (Direct Native CoreAudio Tap) | 'manual' (BlackHole / Manual IN->OUT)
+  systemRunning: false,
+  systemTelemetry: { running: false, in_l: -90, in_r: -90, out_l: -90, out_r: -90, spectrum: [] },
+};
+
+const webAudio = new WebAudioEngine();
+let proqCanvas = null;
+let dspSyncTimer = null;
+let toastTimer = null;
+let ws = null;
+
+// DOM helpers
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function formatTime(sec) {
+  if (!sec || !isFinite(sec)) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+// ============================================================
+// Color Math & Correlated Custom Theme Engine (WCAG Contrast)
+// ============================================================
+function hexToRgb(hex) {
+  const clean = (hex || '#14161f').replace('#', '');
+  const n = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  return { h: h * 360, s: s * 100, l: l * 100 };
+}
+
+function hslStr(h, s, l, a = 1) {
+  const hh = ((h % 360) + 360) % 360;
+  const ss = Math.max(0, Math.min(100, s));
+  const ll = Math.max(0, Math.min(100, l));
+  return a < 1 ? `hsla(${hh.toFixed(1)}, ${ss.toFixed(1)}%, ${ll.toFixed(1)}%, ${a})` : `hsl(${hh.toFixed(1)}, ${ss.toFixed(1)}%, ${ll.toFixed(1)}%)`;
+}
+
+function relativeLuminance(r, g, b) {
+  const f = (c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+function clearCustomCssVars() {
+  const root = document.documentElement.style;
+  CUSTOM_VAR_NAMES.forEach((v) => root.removeProperty(v));
+}
+
+function applyCustomThemeVars(cfg) {
+  const root = document.documentElement.style;
+  const bgRgb = hexToRgb(cfg.bg);
+  const bgHsl = rgbToHsl(bgRgb.r, bgRgb.g, bgRgb.b);
+  const bgLum = relativeLuminance(bgRgb.r, bgRgb.g, bgRgb.b);
+  const isLight = bgLum > 0.36;
+
+  const accRgb = hexToRgb(cfg.accent);
+  const accHsl = rgbToHsl(accRgb.r, accRgb.g, accRgb.b);
+  const accLum = relativeLuminance(accRgb.r, accRgb.g, accRgb.b);
+
+  // Surface elevation ladder preserving chosen surface hue & subtle saturation
+  const sBg = Math.min(bgHsl.s, 42);
+  const L = bgHsl.l;
+
+  const vars = isLight
+    ? {
+        '--bg-shell': hslStr(bgHsl.h, sBg, Math.max(82, Math.min(94, L))),
+        '--bg-panel': hslStr(bgHsl.h, sBg * 0.85, Math.min(97, L + 4)),
+        '--bg-elevated': hslStr(bgHsl.h, sBg * 0.65, Math.min(99, L + 7)),
+        '--bg-hover': hslStr(bgHsl.h, sBg, Math.max(76, L - 4)),
+        '--bg-graph': hslStr(bgHsl.h, sBg * 0.45, Math.min(99.5, L + 8)),
+        '--bg-input': hslStr(bgHsl.h, sBg * 0.55, Math.min(99, L + 7)),
+        '--border': hslStr(bgHsl.h, sBg * 0.8, Math.max(66, L - 13)),
+        '--border-strong': hslStr(bgHsl.h, sBg * 0.8, Math.max(54, L - 23)),
+        '--grid-line': hslStr(bgHsl.h, sBg * 0.6, Math.max(80, L - 2)),
+        '--grid-zero': hslStr(bgHsl.h, sBg * 0.6, Math.max(46, L - 32)),
+        '--text': hslStr(bgHsl.h, Math.min(24, sBg * 0.7), 12),
+        '--text-secondary': hslStr(bgHsl.h, Math.min(20, sBg * 0.6), 28),
+        '--text-muted': hslStr(bgHsl.h, Math.min(18, sBg * 0.5), 42),
+      }
+    : {
+        '--bg-shell': hslStr(bgHsl.h, sBg, Math.max(4, Math.min(16, L))),
+        '--bg-panel': hslStr(bgHsl.h, sBg, Math.min(22, L + 4)),
+        '--bg-elevated': hslStr(bgHsl.h, sBg, Math.min(28, L + 8)),
+        '--bg-hover': hslStr(bgHsl.h, sBg, Math.min(33, L + 12)),
+        '--bg-graph': hslStr(bgHsl.h, sBg * 0.9, Math.max(2, L - 2.5)),
+        '--bg-input': hslStr(bgHsl.h, sBg, Math.max(3, L + 1.5)),
+        '--border': hslStr(bgHsl.h, sBg * 0.9, Math.min(34, L + 13)),
+        '--border-strong': hslStr(bgHsl.h, sBg * 0.9, Math.min(44, L + 21)),
+        '--grid-line': hslStr(bgHsl.h, sBg * 0.8, Math.min(24, L + 5)),
+        '--grid-zero': hslStr(bgHsl.h, sBg * 0.7, Math.min(46, L + 24)),
+        '--text': hslStr(bgHsl.h, Math.min(22, sBg * 0.5), 95),
+        '--text-secondary': hslStr(bgHsl.h, Math.min(20, sBg * 0.45), 76),
+        '--text-muted': hslStr(bgHsl.h, Math.min(18, sBg * 0.4), 56),
+      };
+
+  // Correlated accent & harmonic reference curve colors derived from chosen accent's hue & saturation
+  const satFactor = (cfg.satScale ?? 100) / 100;
+  const baseSat = Math.max(18, Math.min(96, accHsl.s * satFactor));
+  const curveL = isLight ? 42 : 62;
+  const accentL = isLight ? Math.min(48, Math.max(34, accHsl.l)) : Math.max(54, Math.min(72, accHsl.l));
+
+  vars['--accent'] = hslStr(accHsl.h, Math.max(15, accHsl.s), accentL);
+  vars['--accent-soft'] = hslStr(accHsl.h, Math.max(15, accHsl.s), accentL, 0.15);
+  vars['--accent-glow'] = hslStr(accHsl.h, Math.max(15, accHsl.s), accentL, 0.28);
+  vars['--accent-text'] = accLum > 0.34 ? '#0a0c10' : '#ffffff';
+
+  // Correlated reference lines: harmonic hue offsets with correlated saturation
+  vars['--color-raw'] = hslStr(accHsl.h + 150, baseSat * 0.95, curveL);
+  vars['--color-sim'] = hslStr(accHsl.h + 42, baseSat * 0.92, isLight ? 44 : 60);
+  vars['--color-cal'] = hslStr(accHsl.h - 68, baseSat * 0.82, isLight ? 46 : 66);
+  vars['--color-custom'] = hslStr(accHsl.h - 140, baseSat * 0.95, isLight ? 38 : 62);
+
+  vars['--spectrum-pre'] = isLight
+    ? hslStr(bgHsl.h, sBg * 0.5, 42, 0.13)
+    : hslStr(bgHsl.h, sBg * 0.4, 70, 0.15);
+  vars['--spectrum-post'] = hslStr(accHsl.h, baseSat, accentL, isLight ? 0.16 : 0.22);
+
+  Object.entries(vars).forEach(([k, v]) => root.setProperty(k, v));
+}
+
+function applyTheme(theme) {
+  state.theme = theme;
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('flatline_theme', theme);
+
+  if (theme === 'custom') {
+    applyCustomThemeVars(state.customTheme);
+  } else {
+    clearCustomCssVars();
+  }
+
+  const sel = $('theme-select');
+  if (sel) sel.value = theme;
+  const editBtn = $('edit-custom-theme-btn');
+  if (editBtn) editBtn.classList.toggle('hidden', theme !== 'custom');
+}
+
+function openCustomThemeModal() {
+  $('custom-bg-picker').value = state.customTheme.bg;
+  $('custom-bg-hex').textContent = state.customTheme.bg.toUpperCase();
+  $('custom-accent-picker').value = state.customTheme.accent;
+  $('custom-accent-hex').textContent = state.customTheme.accent.toUpperCase();
+  $('custom-sat-slider').value = String(state.customTheme.satScale);
+  $('custom-sat-val').textContent = `${state.customTheme.satScale}%`;
+  $('custom-theme-modal').classList.remove('hidden');
+}
+
+function updateCustomTheme(patch) {
+  Object.assign(state.customTheme, patch);
+  localStorage.setItem('flatline_custom_theme', JSON.stringify(state.customTheme));
+  $('custom-bg-picker').value = state.customTheme.bg;
+  $('custom-bg-hex').textContent = state.customTheme.bg.toUpperCase();
+  $('custom-accent-picker').value = state.customTheme.accent;
+  $('custom-accent-hex').textContent = state.customTheme.accent.toUpperCase();
+  $('custom-sat-slider').value = String(state.customTheme.satScale);
+  $('custom-sat-val').textContent = `${state.customTheme.satScale}%`;
+  applyTheme('custom');
+}
+
+let sidebarCloseTimer = null;
+
+function applySidebarMode(autoHide, announce = false) {
+  state.sidebarAutoHide = !!autoHide;
+  localStorage.setItem('flatline_sidebar_autohide', String(state.sidebarAutoHide));
+  const wsEl = $('workspace');
+  const btn = $('sidebar-toggle-btn');
+  wsEl.classList.toggle('sidebar-autohide', state.sidebarAutoHide);
+  wsEl.classList.remove('sidebar-peek');
+  btn.classList.toggle('active-tool', state.sidebarAutoHide);
+
+  // Resize high-DPI EQ canvas cleanly for the new width
+  requestAnimationFrame(() => proqCanvas && proqCanvas.resize());
+  setTimeout(() => proqCanvas && proqCanvas.resize(), 220);
+
+  if (announce) {
+    showToast(state.sidebarAutoHide ? 'Focus Mode: Hover left edge to reveal sidebar' : 'Sidebar docked');
+  }
+}
+
+function showSidebarPeek() {
+  if (!state.sidebarAutoHide) return;
+  clearTimeout(sidebarCloseTimer);
+  $('workspace').classList.add('sidebar-peek');
+}
+
+function scheduleSidebarHide() {
+  if (!state.sidebarAutoHide) return;
+  clearTimeout(sidebarCloseTimer);
+  sidebarCloseTimer = setTimeout(() => {
+    // Keep open if user is actively typing inside a sidebar search input
+    const active = document.activeElement;
+    if (active && $('sidebar').contains(active) && active.tagName === 'INPUT') return;
+    $('workspace').classList.remove('sidebar-peek');
+  }, 220);
+}
+
+// ============================================================
+// Popover Manager & FabFilter-Style ? Interactive Hover Help
+// ============================================================
+const POPOVER_IDS = ['studio-menu-popover', 'layers-popover', 'fft-popover', 'scale-popover'];
+
+function closeAllPopovers(exceptId = null) {
+  POPOVER_IDS.forEach((id) => {
+    if (id !== exceptId) $(id)?.classList.add('hidden');
+  });
+}
+
+function togglePopover(popoverId) {
+  const el = $(popoverId);
+  if (!el) return;
+  const willOpen = el.classList.contains('hidden');
+  closeAllPopovers(willOpen ? popoverId : null);
+  el.classList.toggle('hidden', !willOpen);
+}
+
+let helpHoverTimer = null;
+let currentHelpTarget = null;
+
+function hideHelpTooltip() {
+  clearTimeout(helpHoverTimer);
+  currentHelpTarget = null;
+  const tip = $('help-tooltip');
+  if (tip) tip.classList.remove('visible');
+}
+
+function positionHelpTooltip(anchorEl) {
+  const tip = $('help-tooltip');
+  if (!tip || !anchorEl) return;
+  const rect = anchorEl.getBoundingClientRect();
+  const tw = tip.offsetWidth || 260;
+  const th = tip.offsetHeight || 72;
+  const pad = 10;
+
+  // Prefer placing below; flip above if near bottom edge
+  let top = rect.bottom + 8;
+  if (top + th + pad > window.innerHeight) {
+    top = rect.top - th - 8;
+  }
+  top = Math.max(pad, Math.min(window.innerHeight - th - pad, top));
+
+  let left = rect.left + rect.width / 2 - tw / 2;
+  left = Math.max(pad, Math.min(window.innerWidth - tw - pad, left));
+
+  tip.style.top = `${Math.round(top)}px`;
+  tip.style.left = `${Math.round(left)}px`;
+}
+
+function showHelpTooltipFor(targetEl) {
+  if (!state.helpHintsEnabled || !targetEl) return;
+  const title = targetEl.getAttribute('data-help-title');
+  const body = targetEl.getAttribute('data-help');
+  const extra = targetEl.getAttribute('data-help-tip');
+  if (!title && !body) return;
+
+  $('help-tooltip-title').textContent = title || '';
+  $('help-tooltip-body').textContent = body || '';
+  const tipEl = $('help-tooltip-tip');
+  if (extra) {
+    tipEl.textContent = extra;
+    tipEl.classList.remove('hidden');
+  } else {
+    tipEl.classList.add('hidden');
+  }
+
+  const tip = $('help-tooltip');
+  positionHelpTooltip(targetEl);
+  tip.classList.add('visible');
+}
+
+function initHelpSystem() {
+  const btn = $('help-toggle-btn');
+  const syncBtn = () => btn.classList.toggle('active-tool', state.helpHintsEnabled);
+  syncBtn();
+
+  btn.addEventListener('click', () => {
+    state.helpHintsEnabled = !state.helpHintsEnabled;
+    localStorage.setItem('flatline_help_hints', String(state.helpHintsEnabled));
+    syncBtn();
+    if (!state.helpHintsEnabled) hideHelpTooltip();
+    showToast(state.helpHintsEnabled ? 'Interactive Help Hints (?) ON' : 'Interactive Help Hints (?) OFF');
+  });
+
+  document.addEventListener('pointerover', (e) => {
+    if (!state.helpHintsEnabled) return;
+    const target = e.target.closest?.('[data-help]');
+    if (!target) {
+      if (currentHelpTarget) hideHelpTooltip();
+      return;
+    }
+    if (target === currentHelpTarget) return;
+    clearTimeout(helpHoverTimer);
+    currentHelpTarget = target;
+    helpHoverTimer = setTimeout(() => {
+      if (currentHelpTarget === target) showHelpTooltipFor(target);
+    }, 260);
+  });
+
+  document.addEventListener('pointerdown', hideHelpTooltip);
+  window.addEventListener('blur', hideHelpTooltip);
+}
+
+// ============================================================
+// API Calls
+// ============================================================
+async function apiGet(url) {
+  const res = await fetch(url);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || res.statusText);
+  }
+  return res.json();
+}
+
+async function apiPost(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || res.statusText);
+  }
+  return res.json();
+}
+
+function buildDspPayload() {
+  return {
+    source_filters: state.sourceFilters,
+    sim_filters: state.simFilters,
+    custom_bands: state.customBands,
+    target_mode: state.targetMode,
+    dry_wet: state.dryWet / 100,
+    calibration_enabled: state.calibrationEnabled,
+    custom_eq_enabled: state.customEqEnabled,
+    master_bypass: state.masterBypass,
+    safe_headroom: state.safeHeadroom,
+    loudness_mode: state.loudnessMode,
+    output_gain_db: state.outputGainDb,
+  };
+}
+
+function syncDspAll() {
+  // Update Web Audio immediately
+  webAudio.applyDspConfig(state);
+
+  // Update computed headroom readout
+  const curves = computeAllCurves(state, 48000);
+  const sign = curves.headroomDb > 0.04 ? '+' : '';
+  $('headroom-val').textContent = `${sign}${curves.headroomDb.toFixed(1)} dB`;
+
+  // Sync Python System-Wide CoreAudio DSP (debounced lightly during rapid dragging)
+  clearTimeout(dspSyncTimer);
+  dspSyncTimer = setTimeout(() => {
+    apiPost('/api/dsp/update', buildDspPayload()).catch(() => {});
+  }, 35);
+}
+
+// ============================================================
+// AutoEq Catalog Search & Profile Loading
+// ============================================================
+async function searchAutoEq(query, form, containerId, mode) {
+  const container = $(containerId);
+  try {
+    const data = await apiGet(
+      `/api/autoeq/search?q=${encodeURIComponent(query)}&form=${encodeURIComponent(form)}&limit=70`
+    );
+
+    if (!data.items.length) {
+      container.innerHTML = `<div class="pane-hint" style="padding:14px 8px; text-align:center;">No matching models found. Try another brand or model name.</div>`;
+      return;
+    }
+
+    const activeId = mode === 'source' ? state.sourceProfile?.id : state.simProfile?.id;
+    const selectedClass = mode === 'source' ? 'selected' : 'selected-sim';
+    const formLabel = { 'over-ear': 'Over-Ear', 'in-ear': 'In-Ear', earbud: 'Earbud' };
+
+    container.innerHTML = data.items
+      .map(
+        (item) => `
+      <button class="hp-card ${item.id === activeId ? selectedClass : ''}" data-id="${item.id}">
+        <div class="hp-card-top">
+          <span class="hp-name">${item.name}</span>
+          ${item.cached ? '<span class="cached-dot"></span>' : ''}
+        </div>
+        <div class="hp-meta">
+          <span>${item.source} · ${formLabel[item.form] || item.form}</span>
+        </div>
+      </button>
+    `
+      )
+      .join('');
+
+    container.querySelectorAll('.hp-card').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (mode === 'source') selectSourceProfile(btn.dataset.id);
+        else selectSimProfile(btn.dataset.id);
+      });
+    });
+  } catch (err) {
+    container.innerHTML = `<div class="pane-hint" style="padding:12px; color:var(--color-danger);">Search failed: ${err.message}</div>`;
+  }
+}
+
+async function selectSourceProfile(id, silent = false) {
+  try {
+    const profile = await apiGet(`/api/autoeq/profile/${id}`);
+    state.sourceProfile = profile;
+    state.sourceFilters = profile.filters || [];
+    updateHeaderAndChain();
+    syncDspAll();
+    highlightListSelection('source-list', id, 'selected');
+    if (!silent) showToast(`Calibrating: ${profile.name} (${profile.source})`);
+  } catch (err) {
+    showToast(`Failed to load profile: ${err.message}`);
+  }
+}
+
+async function selectSimProfile(id, activateSim = true, silent = false) {
+  try {
+    const profile = await apiGet(`/api/autoeq/profile/${id}`);
+    state.simProfile = profile;
+    state.simFilters = profile.filters || [];
+    if (activateSim) {
+      setTargetMode('simulate', true);
+    }
+    $('sim-active-label').textContent = `Simulating: ${profile.name} (${profile.source})`;
+    updateHeaderAndChain();
+    syncDspAll();
+    highlightListSelection('sim-list', id, 'selected-sim');
+    if (!silent) showToast(`Simulating target: ${profile.name}`);
+  } catch (err) {
+    showToast(`Failed to load simulated profile: ${err.message}`);
+  }
+}
+
+function highlightListSelection(listId, activeId, cls) {
+  $(listId)
+    .querySelectorAll('.hp-card')
+    .forEach((el) => {
+      el.classList.toggle(cls, el.dataset.id === activeId);
+    });
+}
+
+function setTargetMode(mode, skipToast = false) {
+  state.targetMode = mode;
+  document.querySelectorAll('#target-mode-grid .target-mode-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.target === mode);
+  });
+  updateHeaderAndChain();
+  syncDspAll();
+  if (!skipToast && mode !== 'simulate') {
+    showToast(`Target set to ${TARGET_NAMES[mode]}`);
+  }
+}
+
+function updateHeaderAndChain() {
+  const srcName = state.sourceProfile ? state.sourceProfile.name : 'No Headphone';
+  $('chain-source').textContent = srcName;
+
+  const targetDot = $('chain-target-dot');
+  if (state.targetMode === 'simulate') {
+    const simName = state.simProfile ? `Sim: ${state.simProfile.name}` : 'Pick Target HP';
+    $('chain-target').textContent = simName;
+    targetDot.style.background = 'var(--color-sim)';
+  } else {
+    $('chain-target').textContent = TARGET_NAMES[state.targetMode] || 'Flat (0 dB)';
+    targetDot.style.background = 'var(--accent)';
+  }
+
+  const activeCount = state.customBands.filter((b) => b.enabled !== false).length;
+  $('chain-eq').textContent = `${activeCount} Custom Band${activeCount === 1 ? '' : 's'}`;
+
+  // Stage Title
+  if (state.targetMode === 'simulate' && state.simProfile) {
+    $('stage-title').textContent = `${srcName} → ${state.simProfile.name}`;
+    $('stage-subtitle').textContent = `Headphone Simulation · AutoEq 10-Band Inverse + Target Imprint`;
+  } else {
+    $('stage-title').textContent = srcName;
+    const srcBy = state.sourceProfile ? `${state.sourceProfile.source} · ${state.sourceProfile.form}` : 'Select a model';
+    $('stage-subtitle').textContent = `${srcBy} · ${TARGET_NAMES[state.targetMode]}`;
+  }
+}
+
+// ============================================================
+// Unlimited Pro-Q4 Custom Bands Management
+// ============================================================
+function addBand(opts = {}) {
+  const id = `band-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const band = {
+    id,
+    type: opts.type || 'bell',
+    freq: opts.freq ?? 1000,
+    gain: opts.gain ?? 0,
+    q: opts.q ?? 1.2,
+    slope: opts.slope ?? 12,
+    enabled: opts.enabled !== false,
+    solo: false,
+  };
+  state.customBands.push(band);
+  state.selectedBandId = id;
+  renderBandsStrip();
+  renderBandInspector();
+  updateHeaderAndChain();
+  syncDspAll();
+  return band;
+}
+
+function updateBand(id, patch, toastMsg = null) {
+  const band = state.customBands.find((b) => b.id === id);
+  if (!band) return;
+
+  // Only one band can be soloed at once
+  if (patch.solo === true) {
+    state.customBands.forEach((b) => {
+      if (b.id !== id) b.solo = false;
+    });
+  }
+
+  Object.assign(band, patch);
+  renderBandsStrip();
+  if (state.selectedBandId === id) {
+    renderBandInspector();
+  }
+  updateHeaderAndChain();
+  syncDspAll();
+  if (toastMsg) showToast(toastMsg);
+}
+
+function deleteBand(id) {
+  state.customBands = state.customBands.filter((b) => b.id !== id);
+  if (state.selectedBandId === id) {
+    state.selectedBandId = state.customBands.length ? state.customBands[state.customBands.length - 1].id : null;
+  }
+  renderBandsStrip();
+  renderBandInspector();
+  updateHeaderAndChain();
+  syncDspAll();
+}
+
+function selectBand(id) {
+  state.selectedBandId = id;
+  renderBandsStrip();
+  renderBandInspector();
+}
+
+function renderBandsStrip() {
+  const el = $('bands-pills');
+  const emptyHint = $('graph-empty-hint');
+  if (emptyHint) {
+    emptyHint.classList.toggle('hidden', state.customBands.length > 0);
+  }
+  if (!state.customBands.length) {
+    el.innerHTML = '';
+    return;
+  }
+
+  el.innerHTML = state.customBands
+    .map((b, idx) => {
+      const color = BAND_COLORS[idx % BAND_COLORS.length];
+      const noGain = ['low_cut', 'high_cut', 'notch', 'band_pass'].includes(b.type);
+      const valTxt = noGain ? `${b.slope || 12}dB` : `${b.gain >= 0 ? '+' : ''}${b.gain.toFixed(1)}dB`;
+      return `
+        <button class="band-pill ${b.id === state.selectedBandId ? 'selected' : ''} ${b.enabled ? '' : 'disabled'}" data-id="${b.id}">
+          <span class="chain-dot" style="background:${color}"></span>
+          <span class="mono">#${idx + 1}</span>
+          <span>${TYPE_LABELS[b.type] || b.type}</span>
+          <span class="mono" style="color:var(--text-muted)">${formatFreq(b.freq)} · ${valTxt}</span>
+        </button>
+      `;
+    })
+    .join('');
+
+  el.querySelectorAll('.band-pill').forEach((pill) => {
+    pill.addEventListener('click', () => selectBand(pill.dataset.id));
+  });
+}
+
+function renderBandInspector() {
+  const panel = $('band-inspector');
+  const idx = state.customBands.findIndex((b) => b.id === state.selectedBandId);
+  if (idx < 0) {
+    panel.classList.add('hidden');
+    return;
+  }
+
+  const band = state.customBands[idx];
+  const color = BAND_COLORS[idx % BAND_COLORS.length];
+  panel.classList.remove('hidden');
+
+  $('insp-dot').style.background = color;
+  $('insp-title').textContent = `Band ${idx + 1}`;
+
+  $('insp-types')
+    .querySelectorAll('.type-icon-btn')
+    .forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.type === band.type);
+    });
+
+  $('insp-freq-num').value = Math.round(band.freq * 10) / 10;
+  $('insp-gain-slider').value = band.gain;
+  $('insp-gain-num').value = band.gain.toFixed(1);
+  $('insp-q-slider').value = band.q;
+  $('insp-q-num').value = band.q.toFixed(2);
+
+  const hasGain = !['low_cut', 'high_cut', 'notch', 'band_pass'].includes(band.type);
+  $('insp-gain-group').classList.toggle('hidden', !hasGain);
+
+  const hasSlope = ['low_cut', 'high_cut'].includes(band.type);
+  $('insp-slope-group').classList.toggle('hidden', !hasSlope);
+  $('insp-slope-select').value = String(band.slope || 12);
+
+  const soloBtn = $('insp-solo-btn');
+  soloBtn.classList.toggle('active', !!band.solo);
+  soloBtn.textContent = band.solo ? 'Solo ON' : 'Solo';
+
+  const powerBtn = $('insp-power-btn');
+  powerBtn.classList.toggle('off', !band.enabled);
+  powerBtn.textContent = band.enabled ? 'On' : 'Off';
+}
+
+// ============================================================
+// Presets Memory
+// ============================================================
+async function loadPresets() {
+  try {
+    const data = await apiGet('/api/presets');
+    state.presets = data.presets || [];
+    renderPresetsList();
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function renderPresetsList() {
+  const el = $('presets-list');
+  if (!state.presets.length) {
+    el.innerHTML = `<div class="pane-hint" style="padding:14px 8px; text-align:center;">No saved presets yet.</div>`;
+    return;
+  }
+
+  el.innerHTML = state.presets
+    .map((p) => {
+      const bandCount = (p.custom_bands || []).length;
+      const targetTag = p.target_mode === 'simulate' ? `Sim: ${p.sim_name || 'Headphone'}` : TARGET_NAMES[p.target_mode] || 'Flat';
+      return `
+      <div class="preset-card ${p.id === state.activePresetId ? 'active' : ''}" data-id="${p.id}">
+        <div class="preset-header">
+          <span class="preset-title">${p.name}</span>
+          <button class="icon-btn danger delete-preset-btn" data-id="${p.id}" title="Delete preset">✕</button>
+        </div>
+        ${p.description ? `<div class="preset-desc">${p.description}</div>` : ''}
+        <div class="preset-tags">
+          ${p.source_name && p.source_name !== 'Current Headphone' ? `<span class="tag">${p.source_name}</span>` : ''}
+          <span class="tag">${targetTag}</span>
+          <span class="tag mono">${bandCount} band${bandCount === 1 ? '' : 's'}</span>
+        </div>
+      </div>
+    `;
+    })
+    .join('');
+
+  el.querySelectorAll('.preset-card').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.delete-preset-btn')) return;
+      applyPreset(card.dataset.id);
+    });
+  });
+
+  el.querySelectorAll('.delete-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const pid = btn.dataset.id;
+      await fetch(`/api/presets/${pid}`, { method: 'DELETE' });
+      if (state.activePresetId === pid) state.activePresetId = null;
+      await loadPresets();
+      showToast('Preset deleted');
+    });
+  });
+}
+
+async function applyPreset(presetId) {
+  const p = state.presets.find((item) => item.id === presetId);
+  if (!p) return;
+
+  state.activePresetId = p.id;
+  if (p.source_id) {
+    await selectSourceProfile(p.source_id, true);
+  }
+  if (p.target_mode === 'simulate' && p.sim_id) {
+    await selectSimProfile(p.sim_id, true, true);
+  } else {
+    setTargetMode(p.target_mode || 'flat', true);
+  }
+
+  state.dryWet = p.dry_wet ?? 100;
+  state.calibrationEnabled = p.calibration_enabled !== false;
+  state.customEqEnabled = p.custom_eq_enabled !== false;
+  state.safeHeadroom = p.safe_headroom !== false;
+  state.loudnessMode = p.loudness_mode || (state.safeHeadroom ? 'loud' : 'off');
+  state.outputGainDb = p.output_gain_db ?? 0;
+  state.customBands = JSON.parse(JSON.stringify(p.custom_bands || [])).map((b, i) => ({
+    ...b,
+    id: b.id || `band-p-${i}-${Date.now()}`,
+    solo: false,
+  }));
+  state.selectedBandId = state.customBands.length ? state.customBands[0].id : null;
+
+  syncControlsToState();
+  renderBandsStrip();
+  renderBandInspector();
+  renderPresetsList();
+  updateHeaderAndChain();
+  syncDspAll();
+  showToast(`Loaded preset: ${p.name}`);
+}
+
+function openSavePresetModal() {
+  const modal = $('preset-modal');
+  const srcName = state.sourceProfile?.name || 'Any Headphone';
+  const targetTxt =
+    state.targetMode === 'simulate' && state.simProfile
+      ? `Simulating ${state.simProfile.name}`
+      : TARGET_NAMES[state.targetMode];
+  const bandsSummary = state.customBands.length
+    ? state.customBands
+        .map((b) => `${TYPE_LABELS[b.type]} ${formatFreq(b.freq)} ${b.gain >= 0 ? '+' : ''}${b.gain.toFixed(1)}dB`)
+        .join(' · ')
+    : 'Pure calibration base (0 custom bands)';
+
+  $('preset-name-input').value =
+    state.targetMode === 'simulate' && state.simProfile
+      ? `${srcName} → ${state.simProfile.name}`
+      : `Flat + ${state.customBands.length ? `${state.customBands.length} Custom Bands` : srcName}`;
+  $('preset-desc-input').value = '';
+  $('preset-summary-box').textContent = `Source: ${srcName} | Target: ${targetTxt} | EQ: ${bandsSummary}`;
+  modal.classList.remove('hidden');
+  $('preset-name-input').focus();
+  $('preset-name-input').select();
+}
+
+async function confirmSavePreset() {
+  const name = $('preset-name-input').value.trim();
+  if (!name) {
+    showToast('Please enter a preset name');
+    return;
+  }
+  const payload = {
+    name,
+    description: $('preset-desc-input').value.trim(),
+    source_id: state.sourceProfile?.id || null,
+    source_name: state.sourceProfile?.name || 'Current Headphone',
+    target_mode: state.targetMode,
+    sim_id: state.simProfile?.id || null,
+    sim_name: state.simProfile?.name || null,
+    dry_wet: state.dryWet,
+    calibration_enabled: state.calibrationEnabled,
+    custom_eq_enabled: state.customEqEnabled,
+    safe_headroom: state.safeHeadroom,
+    loudness_mode: state.loudnessMode,
+    output_gain_db: state.outputGainDb,
+    custom_bands: state.customBands.map(({ solo, ...rest }) => rest),
+  };
+
+  try {
+    const saved = await apiPost('/api/presets', payload);
+    state.activePresetId = saved.id;
+    $('preset-modal').classList.add('hidden');
+    await loadPresets();
+    showToast(`Saved preset "${saved.name}"`);
+  } catch (err) {
+    showToast(`Could not save preset: ${err.message}`);
+  }
+}
+
+// ============================================================
+// System-Wide macOS Audio Devices & Telemetry
+// ============================================================
+async function refreshAudioDevices() {
+  try {
+    const data = await apiGet('/api/audio/devices');
+    state.systemDevices = data;
+
+    const tapAvail = !!data.tap_available;
+    const captureSel = $('sys-capture-mode');
+    if (!tapAvail && state.systemCaptureMode === 'tap') {
+      state.systemCaptureMode = 'manual';
+    }
+    captureSel.value = state.systemCaptureMode;
+
+    // Populate Direct Tap hardware outputs (prioritizing physical interfaces over virtual BlackHole)
+    const tapOutSel = $('sys-tap-out-select');
+    const tapOuts = data.tap_outputs || [];
+    tapOutSel.innerHTML = tapOuts
+      .map((d) => `<option value="${d.uid}">${d.name}${d.is_virtual ? ' (Virtual)' : ''}</option>`)
+      .join('');
+    const bestPhysical =
+      tapOuts.find((d) => !d.is_virtual && d.name.toLowerCase().includes('headphone')) ||
+      tapOuts.find((d) => !d.is_virtual && d.is_default) ||
+      tapOuts.find((d) => !d.is_virtual) ||
+      tapOuts[0];
+    if (bestPhysical) tapOutSel.value = bestPhysical.uid;
+
+    // Populate Manual / BlackHole IN -> OUT selects
+    const inSel = $('sys-in-select');
+    const outSel = $('sys-out-select');
+    inSel.innerHTML = (data.inputs || [])
+      .map(
+        (d) =>
+          `<option value="${d.id}" ${d.name.toLowerCase().includes('blackhole') ? 'selected' : ''}>IN: ${d.name}</option>`
+      )
+      .join('');
+    outSel.innerHTML = (data.outputs || [])
+      .map(
+        (d) =>
+          `<option value="${d.id}" ${
+            d.name.toLowerCase().includes('headphone') || d.is_default ? 'selected' : ''
+          }>OUT: ${d.name}</option>`
+      )
+      .join('');
+    const bh = (data.inputs || []).find((d) => d.name.toLowerCase().includes('blackhole'));
+    if (bh) inSel.value = String(bh.id);
+    const hpOut = (data.outputs || []).find((d) => d.name.toLowerCase().includes('headphone'));
+    if (hpOut) outSel.value = String(hpOut.id);
+
+    syncSystemCaptureUI();
+    const activeStatus = data.tap_status?.running ? data.tap_status : data.status;
+    updateSystemStatusUI(activeStatus, data.blackhole_detected, data.default_output_name);
+  } catch (err) {
+    $('sys-status-text').textContent = `CoreAudio error: ${err.message}`;
+  }
+}
+
+function syncSystemCaptureUI() {
+  const isTap = state.systemCaptureMode === 'tap';
+  $('sys-tap-out-select').classList.toggle('hidden', !isTap);
+  $('sys-in-select').classList.toggle('hidden', isTap);
+  $('sys-manual-arrow').classList.toggle('hidden', isTap);
+  $('sys-out-select').classList.toggle('hidden', isTap);
+}
+
+function updateSystemStatusUI(status, hasBlackhole = true, defaultOutName = null) {
+  state.systemRunning = !!status?.running;
+  const btn = $('sys-toggle-btn');
+  const dot = $('sys-dot');
+  const isTap = status?.mode === 'tap' || state.systemCaptureMode === 'tap';
+  const outIsBlackhole = (defaultOutName || '').toLowerCase().includes('blackhole');
+
+  if (state.systemRunning) {
+    btn.textContent = 'Stop DSP';
+    btn.classList.remove('btn-primary');
+    btn.classList.add('btn-danger');
+    dot.style.background = 'var(--color-success)';
+    if (status?.mode === 'tap') {
+      $('sys-status-text').textContent = `DIRECT TAP LIVE · ${status.output_name || 'Output'} · ${(status.sample_rate / 1000).toFixed(1)} kHz`;
+    } else if (defaultOutName && !outIsBlackhole) {
+      $('sys-status-text').textContent = `LIVE · Switch macOS Output to BlackHole 2ch (currently ${defaultOutName})`;
+    } else {
+      $('sys-status-text').textContent = `LIVE · ${(status.sample_rate / 1000).toFixed(1)} kHz · ${status.latency_ms} ms`;
+    }
+  } else {
+    btn.textContent = 'Start DSP';
+    btn.classList.add('btn-primary');
+    btn.classList.remove('btn-danger');
+    dot.style.background = 'var(--text-muted)';
+    if (isTap && state.systemDevices?.tap_available) {
+      $('sys-status-text').textContent = 'Direct CoreAudio Tap ready · Pick your headphones/DAC & press Start DSP';
+    } else if (!hasBlackhole) {
+      $('sys-status-text').textContent = 'Tip: Use Direct Tap (no driver) or install BlackHole 2ch';
+    } else if (defaultOutName && !outIsBlackhole) {
+      $('sys-status-text').textContent = `macOS Output is "${defaultOutName}" — switch Output to BlackHole 2ch`;
+    } else {
+      $('sys-status-text').textContent = 'BlackHole 2ch active as macOS Output · Ready to Start DSP';
+    }
+  }
+}
+
+async function toggleSystemAudio() {
+  if (state.systemRunning) {
+    const status = await apiPost('/api/audio/stop', {});
+    updateSystemStatusUI(status, state.systemDevices?.blackhole_detected, state.systemDevices?.default_output_name);
+    showToast('System-wide CoreAudio DSP stopped');
+    return;
+  }
+
+  try {
+    await apiPost('/api/dsp/update', buildDspPayload());
+    if (state.systemCaptureMode === 'tap' && state.systemDevices?.tap_available) {
+      const uid = $('sys-tap-out-select').value;
+      const status = await apiPost('/api/audio/tap/start', { output_uid: uid });
+      updateSystemStatusUI(status, state.systemDevices?.blackhole_detected, state.systemDevices?.default_output_name);
+      showToast(`Direct Tap LIVE → ${status.output_name || 'Output'}`);
+    } else {
+      const inId = Number($('sys-in-select').value);
+      const outId = Number($('sys-out-select').value);
+      const status = await apiPost('/api/audio/start', {
+        input_device: inId,
+        output_device: outId,
+        block_size: 256,
+      });
+      updateSystemStatusUI(status, state.systemDevices?.blackhole_detected, state.systemDevices?.default_output_name);
+      showToast('System-wide CoreAudio DSP running!');
+    }
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function connectTelemetryWS() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/ws/telemetry`);
+  ws.onmessage = (evt) => {
+    try {
+      state.systemTelemetry = JSON.parse(evt.data);
+    } catch {}
+  };
+  ws.onclose = () => {
+    setTimeout(connectTelemetryWS, 2000);
+  };
+}
+
+// ============================================================
+// UI Sync & Event Binding
+// ============================================================
+function syncControlsToState() {
+  $('drywet-slider').value = state.dryWet;
+  $('drywet-val').textContent = `${state.dryWet}%`;
+  $('trim-slider').value = state.outputGainDb;
+  $('trim-val').textContent = `${state.outputGainDb >= 0 ? '+' : ''}${state.outputGainDb.toFixed(1)} dB`;
+
+  $('cal-toggle').classList.toggle('on', state.calibrationEnabled);
+  $('eq-toggle').classList.toggle('on', state.customEqEnabled);
+  $('loudness-mode-select').value = state.loudnessMode || 'loud';
+
+  const mb = $('master-bypass-btn');
+  mb.classList.toggle('active', !state.masterBypass);
+  mb.classList.toggle('bypassed', state.masterBypass);
+  mb.textContent = state.masterBypass ? 'BYPASS' : 'ACTIVE';
+}
+
+function setEngineMode(mode) {
+  state.engineMode = mode;
+  $('mode-standalone').classList.toggle('active', mode === 'standalone');
+  $('mode-system').classList.toggle('active', mode === 'system');
+  $('standalone-dock').classList.toggle('hidden', mode !== 'standalone');
+  $('system-dock').classList.toggle('hidden', mode !== 'system');
+  if (mode === 'system') {
+    webAudio.stop();
+    $('play-btn').textContent = '▶ Play';
+    refreshAudioDevices();
+  }
+}
+
+function bindAllEvents() {
+  // Sidebar Auto-Hide / Focus Mode + Left-Edge Hover Reveal
+  $('sidebar-toggle-btn').addEventListener('click', () => {
+    applySidebarMode(!state.sidebarAutoHide, true);
+  });
+  $('sidebar-hover-zone').addEventListener('mouseenter', showSidebarPeek);
+  $('sidebar-hover-zone').addEventListener('click', showSidebarPeek);
+  $('sidebar').addEventListener('mouseenter', showSidebarPeek);
+  $('sidebar').addEventListener('mouseleave', scheduleSidebarHide);
+  $('sidebar').addEventListener('focusout', () => {
+    if (!$('sidebar').matches(':hover')) scheduleSidebarHide();
+  });
+
+  // Studio Menu, Layers, FFT, and Scale Popovers
+  $('studio-menu-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePopover('studio-menu-popover');
+  });
+  $('layers-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePopover('layers-popover');
+  });
+  $('fft-menu-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePopover('fft-popover');
+  });
+  $('scale-menu-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePopover('scale-popover');
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.popover-anchor')) closeAllPopovers();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeAllPopovers();
+  });
+
+  // Theme Preset Dropdown (6 Presets + Custom Studio Modal)
+  $('theme-select').addEventListener('change', (e) => {
+    const val = e.target.value;
+    applyTheme(val);
+    if (val === 'custom') {
+      closeAllPopovers();
+      openCustomThemeModal();
+    } else {
+      const names = {
+        obsidian: 'Obsidian Dark',
+        macos: 'macOS Light',
+        black: 'Black (OLED)',
+        taupe: 'Warm Taupe',
+        direct: 'Direct (Metering UI)',
+      };
+      showToast(`Theme: ${names[val] || val}`);
+    }
+  });
+  $('edit-custom-theme-btn').addEventListener('click', () => {
+    closeAllPopovers();
+    openCustomThemeModal();
+  });
+  $('close-theme-modal').addEventListener('click', () => $('custom-theme-modal').classList.add('hidden'));
+  $('done-theme-btn').addEventListener('click', () => $('custom-theme-modal').classList.add('hidden'));
+
+  $('custom-bg-picker').addEventListener('input', (e) => updateCustomTheme({ bg: e.target.value }));
+  $('custom-accent-picker').addEventListener('input', (e) => updateCustomTheme({ accent: e.target.value }));
+  $('custom-sat-slider').addEventListener('input', (e) => updateCustomTheme({ satScale: Number(e.target.value) }));
+
+  $('bg-swatches').querySelectorAll('.mini-swatch').forEach((btn) => {
+    btn.addEventListener('click', () => updateCustomTheme({ bg: btn.dataset.bg }));
+  });
+  $('accent-swatches').querySelectorAll('.mini-swatch').forEach((btn) => {
+    btn.addEventListener('click', () => updateCustomTheme({ accent: btn.dataset.accent }));
+  });
+
+  // Engine mode switch
+  $('mode-standalone').addEventListener('click', () => setEngineMode('standalone'));
+  $('mode-system').addEventListener('click', () => setEngineMode('system'));
+
+  // Master Bypass
+  $('master-bypass-btn').addEventListener('click', () => {
+    state.masterBypass = !state.masterBypass;
+    syncControlsToState();
+    syncDspAll();
+  });
+
+  // Export EqualizerAPO .txt
+  $('export-apo-btn').addEventListener('click', async () => {
+    try {
+      const res = await fetch('/api/dsp/export-apo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildDspPayload()),
+      });
+      const txt = await res.text();
+      const blob = new Blob([txt], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      const safeName = (state.sourceProfile?.name || 'FlatLine').replace(/[^a-z0-9_-]+/gi, '_');
+      a.download = `${safeName}_FlatLine_ParametricEQ.txt`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast('Exported ParametricEQ.txt');
+    } catch (err) {
+      showToast('Export failed');
+    }
+  });
+
+  // Sidebar Tabs
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.tab;
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.sidebar-pane').forEach((p) => p.classList.toggle('active', p.id === `pane-${tab}`));
+    });
+  });
+
+  // Source search + filter pills
+  let srcTimer = null;
+  $('source-search').addEventListener('input', (e) => {
+    clearTimeout(srcTimer);
+    srcTimer = setTimeout(() => searchAutoEq(e.target.value, state.sourceFormFilter, 'source-list', 'source'), 140);
+  });
+  $('source-form-pills')
+    .querySelectorAll('.pill-btn')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.sourceFormFilter = btn.dataset.form;
+        $('source-form-pills')
+          .querySelectorAll('.pill-btn')
+          .forEach((b) => b.classList.toggle('active', b === btn));
+        searchAutoEq($('source-search').value, state.sourceFormFilter, 'source-list', 'source');
+      });
+    });
+
+  // Target Mode buttons + Sim search
+  $('target-mode-grid')
+    .querySelectorAll('.target-mode-btn')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setTargetMode(btn.dataset.target);
+      });
+    });
+
+  let simTimer = null;
+  $('sim-search').addEventListener('input', (e) => {
+    clearTimeout(simTimer);
+    simTimer = setTimeout(() => searchAutoEq(e.target.value, state.simFormFilter, 'sim-list', 'sim'), 140);
+  });
+  $('sim-form-pills')
+    .querySelectorAll('.pill-btn')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.simFormFilter = btn.dataset.form;
+        $('sim-form-pills')
+          .querySelectorAll('.pill-btn')
+          .forEach((b) => b.classList.toggle('active', b === btn));
+        searchAutoEq($('sim-search').value, state.simFormFilter, 'sim-list', 'sim');
+      });
+    });
+
+  // Layer visibility toggles (inside Layers & FFT popovers)
+  const syncFftBtnLabel = () => {
+    const spdName = { slow: 'Slow', normal: 'Normal', fast: 'Fast' }[state.fftSpeed] || 'Normal';
+    $('fft-btn-label').textContent = state.layers.spectrum ? `FFT: ${spdName} ▾` : 'FFT: Off ▾';
+  };
+
+  document.querySelectorAll('.layer-row[data-layer]').forEach((row) => {
+    const key = row.dataset.layer;
+    row.classList.toggle('on', !!state.layers[key]);
+    row.addEventListener('click', () => {
+      state.layers[key] = !state.layers[key];
+      row.classList.toggle('on', state.layers[key]);
+      if (key === 'spectrum') syncFftBtnLabel();
+      if (key === 'peakHold') {
+        localStorage.setItem('flatline_fft_peak_hold', String(state.layers.peakHold));
+        if (!state.layers.peakHold) proqCanvas.resetPeaks();
+      }
+    });
+  });
+
+  // Peak Hold behavior (Auto Decay vs Max Hold ∞) & Reset button
+  const applyPeakMode = (mode, announce = false) => {
+    state.fftPeakMode = mode;
+    localStorage.setItem('flatline_fft_peak_mode', mode);
+    $('fft-peak-mode-seg')
+      .querySelectorAll('.seg-btn')
+      .forEach((b) => b.classList.toggle('active', b.dataset.peakMode === mode));
+    if (announce) {
+      showToast(mode === 'infinite' ? 'FFT Peaks: Max Hold ∞' : 'FFT Peaks: Auto Decay');
+    }
+  };
+  applyPeakMode(state.fftPeakMode, false);
+  $('fft-peak-mode-seg')
+    .querySelectorAll('.seg-btn')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => applyPeakMode(btn.dataset.peakMode, true));
+    });
+
+  $('fft-reset-peaks-btn').addEventListener('click', () => {
+    proqCanvas.resetPeaks();
+    showToast('Cleared FFT history peaks');
+  });
+
+  // Live FFT Speed segmented buttons (Slow / Normal / Fast)
+  const applyFftSpeed = (speed, announce = false) => {
+    state.fftSpeed = speed;
+    localStorage.setItem('flatline_fft_speed', speed);
+    webAudio.setFftSpeed(speed);
+    $('fft-speed-seg')
+      .querySelectorAll('.seg-btn')
+      .forEach((b) => b.classList.toggle('active', b.dataset.speed === speed));
+    syncFftBtnLabel();
+    if (announce) {
+      const label = { slow: 'Slow (averaged)', normal: 'Normal', fast: 'Fast (transient)' }[speed];
+      showToast(`Spectrum speed: ${label}`);
+    }
+  };
+  applyFftSpeed(state.fftSpeed, false);
+  $('fft-speed-seg')
+    .querySelectorAll('.seg-btn')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => applyFftSpeed(btn.dataset.speed, true));
+    });
+
+  // dB Scale popover options
+  const applyDbScale = (scale, announce = false) => {
+    proqCanvas.setDbRange(scale);
+    $('scale-menu-btn').textContent = `±${scale} dB ▾`;
+    document.querySelectorAll('.scale-opt').forEach((opt) => {
+      const active = Number(opt.dataset.scale) === scale;
+      opt.innerHTML = `<span>±${opt.dataset.scale} dB</span>${active ? '<span style="color:var(--accent)">●</span>' : ''}`;
+    });
+    if (announce) showToast(`Graph scale: ±${scale} dB`);
+  };
+  document.querySelectorAll('.scale-opt').forEach((opt) => {
+    opt.addEventListener('click', () => {
+      applyDbScale(Number(opt.dataset.scale), true);
+      closeAllPopovers();
+    });
+  });
+
+  // Pro-Q4 Band Inspector controls (SVG curve-shape icon buttons)
+  $('insp-types')
+    .querySelectorAll('.type-icon-btn')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!state.selectedBandId) return;
+        updateBand(state.selectedBandId, { type: btn.dataset.type });
+      });
+    });
+
+  $('insp-freq-num').addEventListener('input', (e) => {
+    if (!state.selectedBandId) return;
+    const v = parseFloat(e.target.value);
+    if (isFinite(v) && v >= 20 && v <= 20000) updateBand(state.selectedBandId, { freq: v });
+  });
+
+  $('insp-gain-slider').addEventListener('input', (e) => {
+    if (!state.selectedBandId) return;
+    updateBand(state.selectedBandId, { gain: parseFloat(e.target.value) });
+  });
+  $('insp-gain-num').addEventListener('input', (e) => {
+    if (!state.selectedBandId) return;
+    const v = parseFloat(e.target.value);
+    if (isFinite(v) && v >= -24 && v <= 24) updateBand(state.selectedBandId, { gain: v });
+  });
+
+  $('insp-q-slider').addEventListener('input', (e) => {
+    if (!state.selectedBandId) return;
+    updateBand(state.selectedBandId, { q: parseFloat(e.target.value) });
+  });
+  $('insp-q-num').addEventListener('input', (e) => {
+    if (!state.selectedBandId) return;
+    const v = parseFloat(e.target.value);
+    if (isFinite(v) && v >= 0.1 && v <= 18) updateBand(state.selectedBandId, { q: v });
+  });
+
+  $('insp-slope-select').addEventListener('change', (e) => {
+    if (!state.selectedBandId) return;
+    updateBand(state.selectedBandId, { slope: Number(e.target.value) });
+  });
+
+  $('insp-solo-btn').addEventListener('click', () => {
+    const b = state.customBands.find((x) => x.id === state.selectedBandId);
+    if (b) updateBand(b.id, { solo: !b.solo });
+  });
+
+  $('insp-power-btn').addEventListener('click', () => {
+    const b = state.customBands.find((x) => x.id === state.selectedBandId);
+    if (b) updateBand(b.id, { enabled: !b.enabled });
+  });
+
+  $('insp-delete-btn').addEventListener('click', () => {
+    if (state.selectedBandId) deleteBand(state.selectedBandId);
+  });
+
+  // Helper: double-click any control (or its label/group) to reset to base/default point
+  const bindResetDblClick = (elements, onReset) => {
+    elements.filter(Boolean).forEach((el) => {
+      el.addEventListener('dblclick', (e) => {
+        if (e.target.tagName === 'INPUT' && e.target.type === 'number') return;
+        e.preventDefault();
+        onReset();
+      });
+    });
+  };
+
+  // Inspector sliders & labels double-click reset
+  bindResetDblClick([$('insp-gain-slider'), $('insp-gain-group')], () => {
+    if (!state.selectedBandId) return;
+    updateBand(state.selectedBandId, { gain: 0 }, 'Gain reset to 0.0 dB');
+  });
+
+  bindResetDblClick([$('insp-q-slider'), $('insp-q-slider')?.closest('.param-group')], () => {
+    const b = state.customBands.find((x) => x.id === state.selectedBandId);
+    if (!b) return;
+    const baseQ = ['low_shelf', 'high_shelf', 'low_cut', 'high_cut', 'tilt'].includes(b.type) ? 0.71 : 1.2;
+    updateBand(b.id, { q: baseQ }, `Q reset to ${baseQ.toFixed(2)}`);
+  });
+
+  bindResetDblClick([$('insp-freq-num')?.closest('.param-group')], () => {
+    const b = state.customBands.find((x) => x.id === state.selectedBandId);
+    if (!b) return;
+    const baseFreq =
+      b.type === 'low_shelf' || b.type === 'low_cut' ? 80 : b.type === 'high_shelf' || b.type === 'high_cut' ? 10000 : 1000;
+    updateBand(b.id, { freq: baseFreq }, `Freq reset to ${formatFreq(baseFreq)}`);
+  });
+
+  bindResetDblClick([$('insp-slope-select'), $('insp-slope-group')], () => {
+    if (!state.selectedBandId) return;
+    updateBand(state.selectedBandId, { slope: 12 }, 'Slope reset to 12 dB/oct');
+  });
+
+  // Dock sliders & selects double-click reset
+  bindResetDblClick([$('drywet-slider'), $('drywet-slider')?.closest('.knob-group')], () => {
+    state.dryWet = 100;
+    syncControlsToState();
+    syncDspAll();
+    showToast('Dry / Wet reset to 100%');
+  });
+
+  bindResetDblClick([$('trim-slider'), $('trim-slider')?.closest('.knob-group')], () => {
+    state.outputGainDb = 0;
+    syncControlsToState();
+    syncDspAll();
+    showToast('Output Trim reset to 0.0 dB');
+  });
+
+  bindResetDblClick([$('loudness-mode-select'), $('loudness-mode-select')?.closest('.knob-group')], () => {
+    state.loudnessMode = 'loud';
+    state.safeHeadroom = true;
+    syncControlsToState();
+    syncDspAll();
+    showToast('Gain Mode reset to Auto-Loud (Matched)');
+  });
+
+  bindResetDblClick([$('track-seek')], () => {
+    webAudio.seek(0);
+    $('track-seek').value = 0;
+    showToast('Track reset to 0:00');
+  });
+
+  // Graph & FFT controls double-click reset
+  bindResetDblClick([$('fft-menu-btn')], () => {
+    applyFftSpeed('normal', false);
+    showToast('Spectrum speed reset to Normal');
+  });
+
+  bindResetDblClick([$('scale-menu-btn')], () => {
+    applyDbScale(18, false);
+    showToast('Graph scale reset to ±18 dB');
+  });
+
+  // Custom theme studio controls double-click reset
+  bindResetDblClick([$('custom-sat-slider'), $('custom-sat-slider')?.closest('.field-group')], () => {
+    updateCustomTheme({ satScale: 100 });
+    showToast('Curve saturation reset to 100%');
+  });
+  bindResetDblClick([$('custom-bg-picker')?.closest('.color-row')], () => {
+    updateCustomTheme({ bg: '#14161f' });
+    showToast('Base surface reset to default');
+  });
+  bindResetDblClick([$('custom-accent-picker')?.closest('.color-row')], () => {
+    updateCustomTheme({ accent: '#ff6b35' });
+    showToast('Accent color reset to default');
+  });
+
+  // Bands Strip actions
+  $('add-band-btn').addEventListener('click', () => {
+    // Space new bands sensibly across the spectrum
+    const defaults = [
+      { type: 'low_shelf', freq: 50, gain: 3.0, q: 0.71 },
+      { type: 'bell', freq: 250, gain: -2.0, q: 1.4 },
+      { type: 'bell', freq: 1000, gain: 1.5, q: 1.2 },
+      { type: 'bell', freq: 3500, gain: 2.0, q: 1.6 },
+      { type: 'high_shelf', freq: 10000, gain: 2.0, q: 0.71 },
+    ];
+    const preset = defaults[state.customBands.length % defaults.length];
+    addBand(preset);
+  });
+
+  $('clear-bands-btn').addEventListener('click', () => {
+    state.customBands = [];
+    state.selectedBandId = null;
+    renderBandsStrip();
+    renderBandInspector();
+    updateHeaderAndChain();
+    syncDspAll();
+    showToast('Cleared custom EQ bands');
+  });
+
+  // Preset Save Modal
+  $('open-save-preset-btn').addEventListener('click', openSavePresetModal);
+  $('quick-save-btn').addEventListener('click', openSavePresetModal);
+  $('close-preset-modal').addEventListener('click', () => $('preset-modal').classList.add('hidden'));
+  $('cancel-preset-btn').addEventListener('click', () => $('preset-modal').classList.add('hidden'));
+  $('confirm-preset-btn').addEventListener('click', confirmSavePreset);
+
+  // macOS Setup Guide Modal (inside Studio Settings popover)
+  $('menu-guide-btn').addEventListener('click', () => {
+    closeAllPopovers();
+    $('guide-modal').classList.remove('hidden');
+  });
+  $('close-guide-modal').addEventListener('click', () => $('guide-modal').classList.add('hidden'));
+  $('ok-guide-btn').addEventListener('click', () => $('guide-modal').classList.add('hidden'));
+
+  // Bottom DSP Controls
+  $('cal-toggle').addEventListener('click', () => {
+    state.calibrationEnabled = !state.calibrationEnabled;
+    syncControlsToState();
+    syncDspAll();
+  });
+
+  $('eq-toggle').addEventListener('click', () => {
+    state.customEqEnabled = !state.customEqEnabled;
+    syncControlsToState();
+    syncDspAll();
+  });
+
+  $('loudness-mode-select').addEventListener('change', (e) => {
+    const next = e.target.value;
+    state.loudnessMode = next;
+    state.safeHeadroom = next !== 'off';
+    syncControlsToState();
+    syncDspAll();
+    const msgs = {
+      loud: 'Auto-Loud: Loudness-matched + transparent brickwall limiter',
+      safe: 'Safe Peak: Strict worst-case negative preamp (zero limiting)',
+      off: 'Unity: 0 dB preamp (transparent peak limiter still active)',
+    };
+    showToast(msgs[next]);
+  });
+
+  $('drywet-slider').addEventListener('input', (e) => {
+    state.dryWet = Number(e.target.value);
+    $('drywet-val').textContent = `${state.dryWet}%`;
+    syncDspAll();
+  });
+
+  $('trim-slider').addEventListener('input', (e) => {
+    state.outputGainDb = Number(e.target.value);
+    $('trim-val').textContent = `${state.outputGainDb >= 0 ? '+' : ''}${state.outputGainDb.toFixed(1)} dB`;
+    syncDspAll();
+  });
+
+  // Standalone Audio Player
+  $('play-btn').addEventListener('click', () => {
+    if (webAudio.isPlaying) {
+      webAudio.stop();
+      $('play-btn').textContent = '▶ Play';
+    } else {
+      webAudio.applyDspConfig(state);
+      webAudio.play();
+      $('play-btn').textContent = '■ Stop';
+    }
+  });
+
+  $('standalone-source-select').addEventListener('change', (e) => {
+    proqCanvas.resetPeaks();
+    webAudio.setSourceMode(e.target.value);
+  });
+
+  $('load-file-btn').addEventListener('click', () => $('file-input').click());
+  $('file-input').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (file) await handleAudioFile(file);
+  });
+
+  $('track-seek').addEventListener('input', (e) => {
+    webAudio.seek(Number(e.target.value) / 1000);
+  });
+
+  // System-wide macOS controls
+  $('sys-toggle-btn').addEventListener('click', toggleSystemAudio);
+  $('sys-refresh-btn').addEventListener('click', refreshAudioDevices);
+  $('sys-capture-mode').addEventListener('change', (e) => {
+    state.systemCaptureMode = e.target.value;
+    syncSystemCaptureUI();
+    updateSystemStatusUI(
+      state.systemRunning ? state.systemDevices?.tap_status || state.systemDevices?.status : null,
+      state.systemDevices?.blackhole_detected,
+      state.systemDevices?.default_output_name
+    );
+  });
+
+  // Drag & Drop audio anywhere on window
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    dragDepth++;
+    $('drop-overlay').classList.remove('hidden');
+  });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) $('drop-overlay').classList.add('hidden');
+  });
+  window.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    $('drop-overlay').classList.add('hidden');
+    const file = e.dataTransfer?.files?.[0];
+    if (file) await handleAudioFile(file);
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    if (e.code === 'KeyB') {
+      e.preventDefault();
+      $('master-bypass-btn').click();
+    } else if (e.code === 'KeyS') {
+      e.preventDefault();
+      applySidebarMode(!state.sidebarAutoHide, true);
+    } else if (e.code === 'Space' && state.engineMode === 'standalone') {
+      e.preventDefault();
+      $('play-btn').click();
+    } else if ((e.code === 'Backspace' || e.code === 'Delete') && state.selectedBandId) {
+      e.preventDefault();
+      deleteBand(state.selectedBandId);
+    }
+  });
+
+  window.addEventListener('resize', () => proqCanvas.resize());
+}
+
+async function handleAudioFile(file) {
+  try {
+    setEngineMode('standalone');
+    showToast(`Decoding ${file.name}…`);
+    const info = await webAudio.loadAudioFile(file);
+    $('file-opt').disabled = false;
+    $('file-opt').textContent = `Track: ${info.name}`;
+    $('standalone-source-select').value = 'file';
+    $('track-label').textContent = info.name;
+    $('play-btn').textContent = '■ Stop';
+    webAudio.applyDspConfig(state);
+    showToast(`Playing ${info.name}`);
+  } catch (err) {
+    showToast(`Could not decode audio: ${err.message}`);
+  }
+}
+
+// ============================================================
+// 60 FPS Render & Meter Loop
+// ============================================================
+function dbToMeterPct(db) {
+  if (!isFinite(db) || db <= -60) return 0;
+  return Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+}
+
+function updateMeters(lDb, rDb, activeLabel, srLabel) {
+  $('meter-l').style.width = `${dbToMeterPct(lDb)}%`;
+  $('meter-r').style.width = `${dbToMeterPct(rDb)}%`;
+  $('meter-l-db').textContent = lDb <= -60 ? '-∞' : `${lDb.toFixed(1)}`;
+  $('meter-r-db').textContent = rDb <= -60 ? '-∞' : `${rDb.toFixed(1)}`;
+  $('engine-state').textContent = activeLabel;
+  $('engine-sr').textContent = srLabel;
+}
+
+function tickFrame() {
+  let telemetry = null;
+  if (state.engineMode === 'standalone') {
+    const t = webAudio.getLiveTelemetry();
+    telemetry = { mode: 'standalone', ...t };
+    updateMeters(
+      t.outL,
+      t.outR,
+      t.active ? (state.masterBypass ? 'BYPASSED' : 'LIVE DSP') : 'IDLE',
+      `${(t.sampleRate / 1000).toFixed(1)} kHz · WebAudio`
+    );
+
+    const prog = webAudio.getProgress();
+    if (prog.duration > 0) {
+      $('track-time').textContent = `${formatTime(prog.current)} / ${formatTime(prog.duration)}`;
+      $('track-seek').value = Math.round(prog.ratio * 1000);
+    }
+  } else {
+    const st = state.systemTelemetry;
+    telemetry = { mode: 'system', ...st };
+    const grTxt = st.running && st.gr_db < -0.2 ? ` · LIM ${st.gr_db.toFixed(1)}dB` : '';
+    updateMeters(
+      st.out_l,
+      st.out_r,
+      st.running ? (state.masterBypass ? 'BYPASSED' : `COREAUDIO${grTxt}`) : 'STOPPED',
+      '48.0 kHz · 64-bit SOS'
+    );
+  }
+
+  proqCanvas.render(state, telemetry);
+  requestAnimationFrame(tickFrame);
+}
+
+// ============================================================
+// Bootstrap
+// ============================================================
+async function init() {
+  applyTheme(state.theme);
+
+  proqCanvas = new ProQCanvas($('eq-canvas'), {
+    onAddBand: (opts) => addBand(opts),
+    onUpdateBand: (id, patch, msg) => updateBand(id, patch, msg),
+    onSelectBand: (id) => selectBand(id),
+  });
+
+  applySidebarMode(state.sidebarAutoHide, false);
+
+  bindAllEvents();
+  initHelpSystem();
+  syncControlsToState();
+  renderBandsStrip();
+  connectTelemetryWS();
+
+  // Load initial AutoEq featured lists, presets, health/version, and audio devices in parallel
+  await Promise.all([
+    apiGet('/api/health')
+      .then((h) => {
+        if (h.version && $('app-version-label')) $('app-version-label').textContent = `v${h.version}`;
+      })
+      .catch(() => {}),
+    searchAutoEq('', 'all', 'source-list', 'source'),
+    searchAutoEq('', 'all', 'sim-list', 'sim'),
+    loadPresets(),
+    refreshAudioDevices(),
+  ]);
+
+  // Pre-select Shure SE215 (user's example!) and pre-load Audeze LCD-2 as ready simulation model
+  try {
+    const shureRes = await apiGet('/api/autoeq/search?q=Shure%20SE215&limit=1');
+    if (shureRes.items?.[0]) {
+      await selectSourceProfile(shureRes.items[0].id, true);
+    }
+    const audezeRes = await apiGet('/api/autoeq/search?q=Audeze%20LCD-2&limit=1');
+    if (audezeRes.items?.[0]) {
+      await selectSimProfile(audezeRes.items[0].id, false, true);
+    }
+  } catch (err) {
+    console.warn('Initial profile preload skipped:', err);
+  }
+
+  requestAnimationFrame(tickFrame);
+}
+
+init();

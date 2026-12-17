@@ -1,0 +1,32 @@
+# Changelog
+
+All notable releases of **FlatLine Reference** are archived here.  
+Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `releases/` and tagged in Git.
+
+---
+
+## [v1.0.0] — 2026-12-17
+
+### Added
+- **Standalone macOS App (`FlatLine Reference.app`) & `.pkg` Installer**
+  - Native Cocoa `WKWebView` macOS application with Obsidian Studio app icon, native menus, file open dialog, and clean background DSP lifecycle.
+  - Self-contained macOS installer package (`FlatLine-Reference-v1.0.0.pkg`) installing directly into `/Applications/FlatLine Reference.app`.
+  - Persistent user storage in `~/Library/Application Support/FlatLineReference/` so future updates never overwrite saved presets or cached AutoEq profiles.
+- **Native Zero-Driver CoreAudio Process Tap (`FlatLineTap`)**
+  - Compiled Apple Silicon Swift DSP engine using macOS 14.2+ `AudioHardwareCreateProcessTap` (`CATapDescription` with `.mutedWhenTapped`)—calibrates Spotify, Apple Music, YouTube, and all Mac audio directly into any headphones, Bluetooth IEMs, USB DAC, or studio interface without requiring BlackHole.
+  - Retains optional `Manual / BlackHole` routing mode as a fallback.
+- **Searchable 8,850+ AutoEq Database**
+  - Instant search & form-factor filtering (`Over-Ear`, `In-Ear`, `Earbud`) across 8,850+ measured headphone/IEM profiles (`oratory1990`, `crinacle`, `Rtings`, `Innerfidelity`, etc.) with local offline caching.
+- **Headphone-to-Headphone Reference Simulation**
+  - Flattens your worn headphones/IEMs and imprints any second headphone's exact acoustic signature (e.g., Shure SE215 → Audeze LCD-2), alongside `Flat (0 dB)`, `Harman`, `Warm Tilt`, and `Bright Check` targets.
+- **FabFilter Pro-Q4-Inspired Unlimited Parametric EQ & Preset Memory**
+  - Double-click graph to add unlimited bands; drag for Freq/Gain; scroll wheel on node for Q; right-click to bypass; double-click any control or node to reset to its base point.
+  - Compact SVG curve-shape icon Band Inspector supporting `Bell`, `Low Shelf`, `High Shelf`, `Low Cut`, `High Cut`, `Notch`, `Band Pass`, `Tilt`, `12–48 dB/oct` slopes, and `Solo` audition.
+  - Persistent Preset Memory + EqualizerAPO `.txt` export.
+- **Perceptual Loudness Matching & Transparent Brickwall Peak Limiter**
+  - Selectable `Gain Mode` dropdown (`Auto-Loud`, `Safe Peak`, `Unity 0 dB`), wider `-12 to +12 dB` output trim, and a bit-transparent `-0.5 dBFS` stereo-linked peak limiter with live gain reduction telemetry.
+- **Studio Console UI, 6 Themes & Live FFT Analyzer**
+  - 6 visual themes: `Obsidian Dark`, `macOS Light`, `Black (OLED)`, `Warm Taupe`, `Direct (Metering)`, and `Custom…` with automatic WCAG contrast & correlated reference-curve saturation.
+  - Auto-Hide Sidebar Focus Mode (`S` / left-edge hover reveal), FabFilter-style `?` interactive hover help hints toggle, and live FFT spectrum with `Slow / Normal / Fast` response speed + `Peak Hold (History)` (`Auto Decay` & `Max Hold ∞`).
+- **Standalone Built-In Audio Player**
+  - Drag-and-drop `FLAC / WAV / MP3 / M4A` playback plus built-in `Reference Groove`, `Pink Noise`, `White Noise`, and `Log Sweep (20 Hz–20 kHz)` test signals.

@@ -1,0 +1,8 @@
+.venv/
+build/
+releases/
+__pycache__/
+*.pyc
+.DS_Store
+data/autoeq_cache/
+data/presets.json
