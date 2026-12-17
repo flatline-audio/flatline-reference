@@ -5,6 +5,15 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.0.1] — 2026-12-17
+
+### Changed
+- **New Minimalist "Stealth Reference" App Icon (Option 6)** with live **Dynamic Dark / Light Mode Dock Icon**:
+  - Automatically switches `FlatLine Reference`'s Dock icon between matte dark obsidian (`AppIcon.icns`) and clean light ceramic (`AppIconLight.icns`) whenever macOS changes between Dark Mode and Light Mode.
+  - Updated the in-app top-bar brand mark to match the Stealth Reference emblem across all 6 studio themes.
+
+---
+
 ## [v1.0.0] — 2026-12-17
 
 ### Added

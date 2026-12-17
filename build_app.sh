@@ -13,20 +13,27 @@ PKG_ROOT="$BUILD_DIR/pkg_root"
 echo "==> Building ${APP_NAME} v${VERSION}"
 mkdir -p "$BUILD_DIR" "$RELEASES_DIR"
 
-# 1. Generate icon.png if missing, then build AppIcon.icns
-if [ ! -f "$ROOT_DIR/assets/icon.png" ]; then
-  swift "$ROOT_DIR/macos/GenerateIcon.swift" "$ROOT_DIR/assets/icon.png"
+# 1. Generate dark & light icon PNGs if missing, then build AppIcon.icns (Dark) + AppIconLight.icns (Light)
+if [ ! -f "$ROOT_DIR/assets/icon.png" ] || [ ! -f "$ROOT_DIR/assets/icon-light.png" ]; then
+  swift "$ROOT_DIR/macos/GenerateIcon.swift" "$ROOT_DIR/assets/icon.png" "$ROOT_DIR/assets/icon-light.png"
 fi
 
-ICONSET="$BUILD_DIR/AppIcon.iconset"
-rm -rf "$ICONSET"
-mkdir -p "$ICONSET"
-for sz in 16 32 128 256 512; do
-  sips -z $sz $sz "$ROOT_DIR/assets/icon.png" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
-  sz2=$((sz * 2))
-  sips -z $sz2 $sz2 "$ROOT_DIR/assets/icon.png" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
-done
-iconutil -c icns "$ICONSET" -o "$BUILD_DIR/AppIcon.icns"
+build_icns() {
+  local src_png="$1"
+  local out_icns="$2"
+  local iconset="$BUILD_DIR/$(basename "$out_icns" .icns).iconset"
+  rm -rf "$iconset"
+  mkdir -p "$iconset"
+  for sz in 16 32 128 256 512; do
+    sips -z $sz $sz "$src_png" --out "$iconset/icon_${sz}x${sz}.png" >/dev/null
+    sz2=$((sz * 2))
+    sips -z $sz2 $sz2 "$src_png" --out "$iconset/icon_${sz}x${sz}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$iconset" -o "$out_icns"
+}
+
+build_icns "$ROOT_DIR/assets/icon.png" "$BUILD_DIR/AppIcon.icns"
+build_icns "$ROOT_DIR/assets/icon-light.png" "$BUILD_DIR/AppIconLight.icns"
 
 # 2. Compile native Swift binaries targeting macOS 14.2+ (compatible across Sonoma, Sequoia, Tahoe & newer!)
 echo "==> Compiling native Swift CoreAudio Tap & Cocoa App (arm64-apple-macosx14.2)..."
@@ -48,6 +55,7 @@ mkdir -p "$APP_BUNDLE/Contents/Resources/backend/static"
 cp "$BUILD_DIR/FlatLineApp" "$APP_BUNDLE/Contents/MacOS/FlatLineApp"
 cp "$BUILD_DIR/FlatLineTap" "$APP_BUNDLE/Contents/MacOS/FlatLineTap"
 cp "$BUILD_DIR/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+cp "$BUILD_DIR/AppIconLight.icns" "$APP_BUNDLE/Contents/Resources/AppIconLight.icns"
 
 # Copy Python backend + static frontend + AutoEq 8,850-model index + bundled venv
 cp "$ROOT_DIR/server.py" "$ROOT_DIR/dsp.py" "$ROOT_DIR/autoeq.py" "$ROOT_DIR/presets.py" "$ROOT_DIR/requirements.txt" \
@@ -102,12 +110,7 @@ EOF
 echo "==> Signing ${APP_NAME}.app..."
 codesign --force --deep --sign - "$APP_BUNDLE"
 
-# 5. Install locally to /Applications
-echo "==> Installing to /Applications/${APP_NAME}.app..."
-rm -rf "/Applications/${APP_NAME}.app"
-cp -a "$APP_BUNDLE" "/Applications/${APP_NAME}.app"
-
-# 6. Build macOS .pkg installer into releases/
+# 5. Build macOS .pkg installer into releases/
 PKG_PATH="$RELEASES_DIR/FlatLine-Reference-v${VERSION}.pkg"
 ZIP_PATH="$RELEASES_DIR/FlatLine-Reference-v${VERSION}.zip"
 
@@ -123,15 +126,23 @@ pkgbuild \
   --install-location "/" \
   "$PKG_PATH"
 
-# 7. Archive zipped standalone .app snapshot into releases/
+# 6. Archive zipped standalone .app snapshot into releases/
 echo "==> Archiving standalone app zip: $ZIP_PATH"
 rm -f "$ZIP_PATH"
 ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
 
+# 7. Try updating /Applications locally (macOS App Management may require running the .pkg to replace a previously launched app)
+echo "==> Updating local app copy..."
+if rm -rf "/Applications/${APP_NAME}.app" 2>/dev/null && cp -a "$APP_BUNDLE" "/Applications/${APP_NAME}.app" 2>/dev/null; then
+  INSTALLED_LOC="/Applications/${APP_NAME}.app"
+else
+  INSTALLED_LOC="$APP_BUNDLE (run $PKG_PATH to update /Applications)"
+fi
+
 echo ""
 echo "============================================"
 echo "SUCCESS: FlatLine Reference v${VERSION} built!"
-echo "  Installed App : /Applications/${APP_NAME}.app"
+echo "  Built App     : ${INSTALLED_LOC}"
 echo "  macOS .pkg    : ${PKG_PATH}"
 echo "  Archived .zip : ${ZIP_PATH}"
 echo "============================================"

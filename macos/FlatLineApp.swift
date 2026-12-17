@@ -7,15 +7,49 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
     private var webView: WKWebView!
     private var serverProcess: Process?
     private var port: Int = 8765
-    private var appVersion: String = "1.0.0"
+    private var appVersion: String = "1.0.1"
+    private var darkIcon: NSImage?
+    private var lightIcon: NSImage?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
             appVersion = v
         }
+        setupDynamicDockIcon()
         setupMenuBar()
         setupWindow()
         startBackendAndLoad()
+    }
+
+    private func setupDynamicDockIcon() {
+        if let darkPath = Bundle.main.path(forResource: "AppIcon", ofType: "icns") {
+            darkIcon = NSImage(contentsOfFile: darkPath)
+        }
+        if let lightPath = Bundle.main.path(forResource: "AppIconLight", ofType: "icns") {
+            lightIcon = NSImage(contentsOfFile: lightPath)
+        }
+        applySystemAppearanceIcon()
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleSystemThemeChange),
+            name: Notification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil
+        )
+    }
+
+    @objc private func handleSystemThemeChange() {
+        DispatchQueue.main.async {
+            self.applySystemAppearanceIcon()
+        }
+    }
+
+    private func applySystemAppearanceIcon() {
+        let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+        if isDark, let icon = darkIcon {
+            NSApp.applicationIconImage = icon
+        } else if !isDark, let icon = lightIcon {
+            NSApp.applicationIconImage = icon
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
