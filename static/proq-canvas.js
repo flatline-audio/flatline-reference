@@ -492,9 +492,13 @@ export class ProQCanvas {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // Background
-    ctx.fillStyle = c.graphBg;
-    ctx.fillRect(0, 0, this.width, this.height);
+    // Background (transparent when Liquid Glass is active so frosted vibrancy shines through)
+    if (document.body.classList.contains('glass-on')) {
+      ctx.clearRect(0, 0, this.width, this.height);
+    } else {
+      ctx.fillStyle = c.graphBg;
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
 
     // Grid lines
     const dbStep = this.dbRange >= 24 ? 6 : this.dbRange >= 18 ? 6 : 3;

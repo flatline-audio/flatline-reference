@@ -21,6 +21,7 @@ const TARGET_NAMES = {
 
 const CUSTOM_VAR_NAMES = [
   '--bg-shell', '--bg-panel', '--bg-elevated', '--bg-hover', '--bg-graph', '--bg-input',
+  '--glass-shell', '--glass-panel', '--glass-elevated', '--glass-graph',
   '--border', '--border-strong', '--grid-line', '--grid-zero',
   '--text', '--text-secondary', '--text-muted',
   '--accent', '--accent-soft', '--accent-glow', '--accent-text',
@@ -44,6 +45,8 @@ function loadSavedCustomTheme() {
 const state = {
   theme: localStorage.getItem('flatline_theme') || 'obsidian',
   customTheme: loadSavedCustomTheme(),
+  glassEnabled: localStorage.getItem('flatline_glass') !== 'false',
+  autoHideTopChrome: localStorage.getItem('flatline_autohide_top') === 'true',
   sidebarAutoHide: localStorage.getItem('flatline_sidebar_autohide') === 'true',
   helpHintsEnabled: localStorage.getItem('flatline_help_hints') !== 'false',
   engineMode: 'standalone', // 'standalone' | 'system'
@@ -181,6 +184,10 @@ function applyCustomThemeVars(cfg) {
         '--bg-hover': hslStr(bgHsl.h, sBg, Math.max(76, L - 4)),
         '--bg-graph': hslStr(bgHsl.h, sBg * 0.45, Math.min(99.5, L + 8)),
         '--bg-input': hslStr(bgHsl.h, sBg * 0.55, Math.min(99, L + 7)),
+        '--glass-shell': hslStr(bgHsl.h, sBg, Math.max(82, Math.min(94, L)), 0.72),
+        '--glass-panel': hslStr(bgHsl.h, sBg * 0.85, Math.min(97, L + 4), 0.72),
+        '--glass-elevated': hslStr(bgHsl.h, sBg * 0.65, Math.min(99, L + 7), 0.80),
+        '--glass-graph': hslStr(bgHsl.h, sBg * 0.45, Math.min(99.5, L + 8), 0.55),
         '--border': hslStr(bgHsl.h, sBg * 0.8, Math.max(66, L - 13)),
         '--border-strong': hslStr(bgHsl.h, sBg * 0.8, Math.max(54, L - 23)),
         '--grid-line': hslStr(bgHsl.h, sBg * 0.6, Math.max(80, L - 2)),
@@ -196,6 +203,10 @@ function applyCustomThemeVars(cfg) {
         '--bg-hover': hslStr(bgHsl.h, sBg, Math.min(33, L + 12)),
         '--bg-graph': hslStr(bgHsl.h, sBg * 0.9, Math.max(2, L - 2.5)),
         '--bg-input': hslStr(bgHsl.h, sBg, Math.max(3, L + 1.5)),
+        '--glass-shell': hslStr(bgHsl.h, sBg, Math.max(4, Math.min(16, L)), 0.66),
+        '--glass-panel': hslStr(bgHsl.h, sBg, Math.min(22, L + 4), 0.64),
+        '--glass-elevated': hslStr(bgHsl.h, sBg, Math.min(28, L + 8), 0.72),
+        '--glass-graph': hslStr(bgHsl.h, sBg * 0.9, Math.max(2, L - 2.5), 0.52),
         '--border': hslStr(bgHsl.h, sBg * 0.9, Math.min(34, L + 13)),
         '--border-strong': hslStr(bgHsl.h, sBg * 0.9, Math.min(44, L + 21)),
         '--grid-line': hslStr(bgHsl.h, sBg * 0.8, Math.min(24, L + 5)),
@@ -230,42 +241,86 @@ function applyCustomThemeVars(cfg) {
   Object.entries(vars).forEach(([k, v]) => root.setProperty(k, v));
 }
 
+function postNativeWindow(payload) {
+  try {
+    window.webkit?.messageHandlers?.flatlineWindow?.postMessage(payload);
+  } catch {}
+}
+
+function applyGlassMode(enabled, announce = false) {
+  state.glassEnabled = !!enabled;
+  localStorage.setItem('flatline_glass', String(state.glassEnabled));
+  document.body.classList.toggle('glass-on', state.glassEnabled);
+  $('toggle-glass-btn')?.classList.toggle('on', state.glassEnabled);
+  postNativeWindow({ action: 'setGlass', enabled: state.glassEnabled });
+  if (announce) showToast(state.glassEnabled ? 'Liquid Glass ON' : 'Liquid Glass OFF (Solid)');
+}
+
+let topBarHideTimer = null;
+
+function applyAutoHideTopChrome(enabled, announce = false) {
+  state.autoHideTopChrome = !!enabled;
+  localStorage.setItem('flatline_autohide_top', String(state.autoHideTopChrome));
+  document.body.classList.toggle('topbar-autohide', state.autoHideTopChrome);
+  document.body.classList.remove('topbar-peek');
+  $('toggle-autohide-top-btn')?.classList.toggle('on', state.autoHideTopChrome);
+  postNativeWindow({ action: 'setAutoHideTop', enabled: state.autoHideTopChrome });
+  requestAnimationFrame(() => proqCanvas && proqCanvas.resize());
+  setTimeout(() => proqCanvas && proqCanvas.resize(), 220);
+  if (announce) {
+    showToast(state.autoHideTopChrome ? 'Top Bar & Traffic Lights auto-hidden (hover top edge)' : 'Top Bar pinned');
+  }
+}
+
+window.__setTopChromeHover = (hovering) => {
+  if (!state.autoHideTopChrome) return;
+  clearTimeout(topBarHideTimer);
+  if (hovering) {
+    document.body.classList.add('topbar-peek');
+  } else {
+    topBarHideTimer = setTimeout(() => {
+      if (!$('topbar').matches(':hover')) {
+        document.body.classList.remove('topbar-peek');
+      }
+    }, 240);
+  }
+};
+
 function applyTheme(theme) {
   state.theme = theme;
   document.documentElement.setAttribute('data-theme', theme);
   localStorage.setItem('flatline_theme', theme);
 
+  let isLightTheme = theme === 'macos' || theme === 'taupe';
   if (theme === 'custom') {
     applyCustomThemeVars(state.customTheme);
+    const rgb = hexToRgb(state.customTheme.bg);
+    isLightTheme = relativeLuminance(rgb.r, rgb.g, rgb.b) > 0.36;
   } else {
     clearCustomCssVars();
   }
 
+  postNativeWindow({ action: 'setAppearance', isLight: isLightTheme });
+
   const sel = $('theme-select');
   if (sel) sel.value = theme;
-  const editBtn = $('edit-custom-theme-btn');
-  if (editBtn) editBtn.classList.toggle('hidden', theme !== 'custom');
-}
-
-function openCustomThemeModal() {
-  $('custom-bg-picker').value = state.customTheme.bg;
-  $('custom-bg-hex').textContent = state.customTheme.bg.toUpperCase();
-  $('custom-accent-picker').value = state.customTheme.accent;
-  $('custom-accent-hex').textContent = state.customTheme.accent.toUpperCase();
-  $('custom-sat-slider').value = String(state.customTheme.satScale);
-  $('custom-sat-val').textContent = `${state.customTheme.satScale}%`;
-  $('custom-theme-modal').classList.remove('hidden');
+  const inlineCustom = $('custom-theme-inline');
+  if (inlineCustom) {
+    inlineCustom.classList.toggle('hidden', theme !== 'custom');
+    if (theme === 'custom') {
+      $('custom-bg-picker').value = state.customTheme.bg;
+      $('custom-bg-hex').textContent = state.customTheme.bg.toUpperCase();
+      $('custom-accent-picker').value = state.customTheme.accent;
+      $('custom-accent-hex').textContent = state.customTheme.accent.toUpperCase();
+      $('custom-sat-slider').value = String(state.customTheme.satScale);
+      $('custom-sat-val').textContent = `${state.customTheme.satScale}%`;
+    }
+  }
 }
 
 function updateCustomTheme(patch) {
   Object.assign(state.customTheme, patch);
   localStorage.setItem('flatline_custom_theme', JSON.stringify(state.customTheme));
-  $('custom-bg-picker').value = state.customTheme.bg;
-  $('custom-bg-hex').textContent = state.customTheme.bg.toUpperCase();
-  $('custom-accent-picker').value = state.customTheme.accent;
-  $('custom-accent-hex').textContent = state.customTheme.accent.toUpperCase();
-  $('custom-sat-slider').value = String(state.customTheme.satScale);
-  $('custom-sat-val').textContent = `${state.customTheme.satScale}%`;
   applyTheme('custom');
 }
 
@@ -279,6 +334,7 @@ function applySidebarMode(autoHide, announce = false) {
   wsEl.classList.toggle('sidebar-autohide', state.sidebarAutoHide);
   wsEl.classList.remove('sidebar-peek');
   btn.classList.toggle('active-tool', state.sidebarAutoHide);
+  $('toggle-autohide-side-btn')?.classList.toggle('on', state.sidebarAutoHide);
 
   // Resize high-DPI EQ canvas cleanly for the new width
   requestAnimationFrame(() => proqCanvas && proqCanvas.resize());
@@ -309,7 +365,35 @@ function scheduleSidebarHide() {
 // ============================================================
 // Popover Manager & FabFilter-Style ? Interactive Hover Help
 // ============================================================
-const POPOVER_IDS = ['studio-menu-popover', 'phase-popover', 'layers-popover', 'fft-popover', 'scale-popover'];
+const POPOVER_IDS = ['phase-popover', 'layers-popover', 'fft-popover', 'scale-popover'];
+
+const SETTINGS_TITLES = {
+  audio: 'Audio & DSP',
+  appearance: 'Appearance & Window',
+  graph: 'Graph & Analyzer',
+  general: 'General & Data',
+  about: 'Shortcuts & About',
+};
+
+function openSettingsModal(tab = 'audio') {
+  closeAllPopovers();
+  $('settings-modal').classList.remove('hidden');
+  switchSettingsTab(tab);
+}
+
+function closeSettingsModal() {
+  $('settings-modal').classList.add('hidden');
+}
+
+function switchSettingsTab(tab) {
+  $('settings-pane-title').textContent = SETTINGS_TITLES[tab] || 'Settings';
+  document.querySelectorAll('.settings-tab-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.stab === tab);
+  });
+  document.querySelectorAll('.settings-pane').forEach((p) => {
+    p.classList.toggle('active', p.id === `spane-${tab}`);
+  });
+}
 
 function closeAllPopovers(exceptId = null) {
   POPOVER_IDS.forEach((id) => {
@@ -381,16 +465,21 @@ function showHelpTooltipFor(targetEl) {
 
 function initHelpSystem() {
   const btn = $('help-toggle-btn');
-  const syncBtn = () => btn.classList.toggle('active-tool', state.helpHintsEnabled);
+  const syncBtn = () => {
+    btn.classList.toggle('active-tool', state.helpHintsEnabled);
+    $('settings-help-switch')?.classList.toggle('on', state.helpHintsEnabled);
+  };
   syncBtn();
 
-  btn.addEventListener('click', () => {
+  const toggleHelp = () => {
     state.helpHintsEnabled = !state.helpHintsEnabled;
     localStorage.setItem('flatline_help_hints', String(state.helpHintsEnabled));
     syncBtn();
     if (!state.helpHintsEnabled) hideHelpTooltip();
     showToast(state.helpHintsEnabled ? 'Interactive Help Hints (?) ON' : 'Interactive Help Hints (?) OFF');
-  });
+  };
+  btn.addEventListener('click', toggleHelp);
+  $('settings-help-switch')?.addEventListener('click', toggleHelp);
 
   document.addEventListener('pointerover', (e) => {
     if (!state.helpHintsEnabled) return;
@@ -1091,11 +1180,74 @@ function bindAllEvents() {
     if (!$('sidebar').matches(':hover')) scheduleSidebarHide();
   });
 
-  // Studio Menu, Phase Engine, Layers, FFT, and Scale Popovers
-  $('studio-menu-btn').addEventListener('click', (e) => {
-    e.stopPropagation();
-    togglePopover('studio-menu-popover');
+  // Native macOS Liquid Glass window dragging on empty topbar space + top-edge hover reveal
+  if (window.__FLATLINE_NATIVE_MACOS__) {
+    document.body.classList.add('native-macos');
+  }
+  $('topbar').addEventListener('mousedown', (e) => {
+    if (e.target.closest('button, select, input, a, .popover-menu')) return;
+    postNativeWindow({ action: 'startDrag' });
   });
+  $('topbar-hover-zone').addEventListener('mouseenter', () => window.__setTopChromeHover(true));
+  $('topbar').addEventListener('mouseenter', () => {
+    if (state.autoHideTopChrome) clearTimeout(topBarHideTimer);
+  });
+  $('topbar').addEventListener('mouseleave', () => {
+    if (state.autoHideTopChrome) window.__setTopChromeHover(false);
+  });
+
+  // Dedicated 5-Tab Settings Window + Phase / Layers / FFT / Scale Popovers
+  $('studio-menu-btn').addEventListener('click', () => openSettingsModal('audio'));
+  $('dock-headroom-btn').addEventListener('click', () => openSettingsModal('audio'));
+  $('close-settings-btn').addEventListener('click', closeSettingsModal);
+  $('settings-modal').addEventListener('click', (e) => {
+    if (e.target === $('settings-modal')) closeSettingsModal();
+  });
+  document.querySelectorAll('.settings-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchSettingsTab(btn.dataset.stab));
+  });
+
+  $('toggle-glass-btn').addEventListener('click', () => applyGlassMode(!state.glassEnabled, true));
+  $('toggle-autohide-top-btn').addEventListener('click', () => applyAutoHideTopChrome(!state.autoHideTopChrome, true));
+  $('toggle-autohide-side-btn').addEventListener('click', () => applySidebarMode(!state.sidebarAutoHide, true));
+
+  $('settings-phase-select').addEventListener('change', (e) => applyPhaseMode(e.target.value, true));
+  $('settings-capture-select').addEventListener('change', (e) => {
+    state.systemCaptureMode = e.target.value;
+    $('sys-capture-mode').value = e.target.value;
+    syncSystemCaptureUI();
+    updateSystemStatusUI(
+      state.systemRunning ? state.systemDevices?.tap_status || state.systemDevices?.status : null,
+      state.systemDevices?.blackhole_detected,
+      state.systemDevices?.default_output_name
+    );
+  });
+  $('settings-fft-switch').addEventListener('click', () => {
+    state.layers.spectrum = !state.layers.spectrum;
+    document.querySelectorAll('.layer-row[data-layer="spectrum"]').forEach((r) => r.classList.toggle('on', state.layers.spectrum));
+    $('settings-fft-switch').classList.toggle('on', state.layers.spectrum);
+    syncFftBtnLabel();
+  });
+  $('settings-peak-switch').addEventListener('click', () => {
+    state.layers.peakHold = !state.layers.peakHold;
+    localStorage.setItem('flatline_fft_peak_hold', String(state.layers.peakHold));
+    document.querySelectorAll('.layer-row[data-layer="peakHold"]').forEach((r) => r.classList.toggle('on', state.layers.peakHold));
+    $('settings-peak-switch').classList.toggle('on', state.layers.peakHold);
+    if (!state.layers.peakHold) proqCanvas.resetPeaks();
+  });
+  $('settings-fft-speed').addEventListener('change', (e) => applyFftSpeed(e.target.value, true));
+  $('settings-scale-select').addEventListener('change', (e) => applyDbScale(Number(e.target.value), true));
+
+  $('export-presets-btn').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(state.presets, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'FlatLine_Reference_Presets_Backup.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showToast('Exported Presets Backup (.json)');
+  });
+
   $('phase-menu-btn').addEventListener('click', (e) => {
     e.stopPropagation();
     togglePopover('phase-popover');
@@ -1116,17 +1268,20 @@ function bindAllEvents() {
     if (!e.target.closest('.popover-anchor')) closeAllPopovers();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeAllPopovers();
+    if (e.key === 'Escape') {
+      closeAllPopovers();
+      closeSettingsModal();
+    } else if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+      e.preventDefault();
+      openSettingsModal('audio');
+    }
   });
 
-  // Theme Preset Dropdown (6 Presets + Custom Studio Modal)
+  // Theme Preset Dropdown (6 Presets + Inline Custom Studio Controls inside Settings)
   $('theme-select').addEventListener('change', (e) => {
     const val = e.target.value;
     applyTheme(val);
-    if (val === 'custom') {
-      closeAllPopovers();
-      openCustomThemeModal();
-    } else {
+    if (val !== 'custom') {
       const names = {
         obsidian: 'Obsidian Dark',
         macos: 'macOS Light',
@@ -1137,12 +1292,6 @@ function bindAllEvents() {
       showToast(`Theme: ${names[val] || val}`);
     }
   });
-  $('edit-custom-theme-btn').addEventListener('click', () => {
-    closeAllPopovers();
-    openCustomThemeModal();
-  });
-  $('close-theme-modal').addEventListener('click', () => $('custom-theme-modal').classList.add('hidden'));
-  $('done-theme-btn').addEventListener('click', () => $('custom-theme-modal').classList.add('hidden'));
 
   $('custom-bg-picker').addEventListener('input', (e) => updateCustomTheme({ bg: e.target.value }));
   $('custom-accent-picker').addEventListener('input', (e) => updateCustomTheme({ accent: e.target.value }));
@@ -1253,9 +1402,13 @@ function bindAllEvents() {
     row.addEventListener('click', () => {
       state.layers[key] = !state.layers[key];
       row.classList.toggle('on', state.layers[key]);
-      if (key === 'spectrum') syncFftBtnLabel();
+      if (key === 'spectrum') {
+        $('settings-fft-switch')?.classList.toggle('on', state.layers.spectrum);
+        syncFftBtnLabel();
+      }
       if (key === 'peakHold') {
         localStorage.setItem('flatline_fft_peak_hold', String(state.layers.peakHold));
+        $('settings-peak-switch')?.classList.toggle('on', state.layers.peakHold);
         if (!state.layers.peakHold) proqCanvas.resetPeaks();
       }
     });
@@ -1292,6 +1445,7 @@ function bindAllEvents() {
     $('fft-speed-seg')
       .querySelectorAll('.seg-btn')
       .forEach((b) => b.classList.toggle('active', b.dataset.speed === speed));
+    if ($('settings-fft-speed')) $('settings-fft-speed').value = speed;
     syncFftBtnLabel();
     if (announce) {
       const label = { slow: 'Slow (averaged)', normal: 'Normal', fast: 'Fast (transient)' }[speed];
@@ -1311,6 +1465,7 @@ function bindAllEvents() {
     localStorage.setItem('flatline_phase_mode', mode);
     const shortLabels = { natural: 'Natural 2× ▾', zero: 'Zero Lat ▾', linear: 'Linear Phase ▾' };
     $('phase-btn-label').textContent = shortLabels[mode] || 'Natural 2× ▾';
+    if ($('settings-phase-select')) $('settings-phase-select').value = mode;
     document.querySelectorAll('.phase-opt').forEach((btn) => {
       const active = btn.dataset.phase === mode;
       const existingDot = btn.querySelector('.phase-dot');
@@ -1364,6 +1519,7 @@ function bindAllEvents() {
   const applyDbScale = (scale, announce = false) => {
     proqCanvas.setDbRange(scale);
     $('scale-menu-btn').textContent = `±${scale} dB ▾`;
+    if ($('settings-scale-select')) $('settings-scale-select').value = String(scale);
     document.querySelectorAll('.scale-opt').forEach((opt) => {
       const active = Number(opt.dataset.scale) === scale;
       opt.innerHTML = `<span>±${opt.dataset.scale} dB</span>${active ? '<span style="color:var(--accent)">●</span>' : ''}`;
@@ -1545,7 +1701,7 @@ function bindAllEvents() {
 
   // macOS Setup Guide Modal (inside Studio Settings popover)
   $('menu-guide-btn').addEventListener('click', () => {
-    closeAllPopovers();
+    closeSettingsModal();
     $('guide-modal').classList.remove('hidden');
   });
   $('close-guide-modal').addEventListener('click', () => $('guide-modal').classList.add('hidden'));
@@ -1759,6 +1915,8 @@ function tickFrame() {
 // ============================================================
 async function init() {
   applyTheme(state.theme);
+  applyGlassMode(state.glassEnabled, false);
+  applyAutoHideTopChrome(state.autoHideTopChrome, false);
 
   proqCanvas = new ProQCanvas($('eq-canvas'), {
     onAddBand: (opts) => addBand(opts),
@@ -1771,6 +1929,10 @@ async function init() {
   bindAllEvents();
   initHelpSystem();
   syncControlsToState();
+  $('settings-phase-select').value = state.phaseMode;
+  $('settings-fft-speed').value = state.fftSpeed;
+  $('settings-fft-switch').classList.toggle('on', state.layers.spectrum);
+  $('settings-peak-switch').classList.toggle('on', state.layers.peakHold);
   renderBandsStrip();
   connectTelemetryWS();
 

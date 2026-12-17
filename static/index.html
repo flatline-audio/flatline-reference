@@ -4,12 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FlatLine Reference — Calibration & Pro-Q Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
 </head>
-<body>
+<body class="glass-on">
+  <!-- Top-edge hover trigger when Auto-Hide Top Bar & Traffic Lights is ON -->
+  <div id="topbar-hover-zone" class="topbar-hover-zone"></div>
+
   <div class="studio-app">
     <!-- TOP CONSOLE BAR -->
-    <header class="topbar">
+    <header id="topbar" class="topbar">
       <div class="brand-group">
         <button id="sidebar-toggle-btn" class="btn btn-icon"
           data-help-title="Focus Mode (Auto-Hide Sidebar)"
@@ -72,46 +75,15 @@
           <span style="font-weight:700; font-size:13px;">?</span>
         </button>
 
-        <!-- Studio Menu (Theme + Export + Setup) -->
-        <div class="popover-anchor">
-          <button id="studio-menu-btn" class="btn btn-icon" aria-label="Studio Settings & Theme"
-            data-help-title="Studio Settings & Theme"
-            data-help="Switch between all 6 visual themes (including Custom), export your EQ chain to EqualizerAPO .txt, or open the macOS routing guide.">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-            </svg>
-          </button>
-
-          <div id="studio-menu-popover" class="popover-menu hidden">
-            <div class="popover-title">Appearance</div>
-            <div style="display:flex; gap:5px; align-items:center;">
-              <select id="theme-select" class="select-clean" style="flex:1; max-width:none;">
-                <option value="obsidian">Obsidian Dark</option>
-                <option value="macos">macOS Light</option>
-                <option value="black">Black (OLED)</option>
-                <option value="taupe">Warm Taupe</option>
-                <option value="direct">Direct (Metering)</option>
-                <option value="custom">Custom…</option>
-              </select>
-              <button id="edit-custom-theme-btn" class="btn hidden" style="padding:4px 8px;">Edit</button>
-            </div>
-            <div class="popover-divider"></div>
-            <button id="export-apo-btn" class="popover-item">
-              <span>Export ParametricEQ (.txt)</span>
-              <span class="mono" style="font-size:10.5px; color:var(--text-muted)">APO</span>
-            </button>
-            <button id="menu-guide-btn" class="popover-item">
-              <span>macOS System Audio Guide</span>
-              <span style="color:var(--text-muted)">→</span>
-            </button>
-            <div class="popover-divider"></div>
-            <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-muted); padding:0 4px;">
-              <span>FlatLine Reference</span>
-              <span id="app-version-label" class="mono">v1.0.0</span>
-            </div>
-          </div>
-        </div>
+        <!-- Open Dedicated 5-Tab Settings Window -->
+        <button id="studio-menu-btn" class="btn btn-icon" aria-label="Settings"
+          data-help-title="Studio Settings (⌘,)"
+          data-help="Open the dedicated Settings view: Audio & DSP, Appearance & Liquid Glass, Graph & Analyzer, General & Data, and Shortcuts.">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
 
         <button id="master-bypass-btn" class="btn btn-master active"
           data-help-title="Master Calibration & EQ Bypass"
@@ -547,20 +519,12 @@
           <span class="led-dot"></span>EQ
         </button>
 
-        <div class="knob-group"
-          data-help-title="Uncompressed Headroom Mode"
-          data-help="Zero compression! Smart Musical computes static calibration headroom for real music peaks (custom Pro-Q bands never duck the mix). Strict Peak protects 0 dBFS pure sines. Manual sets 0 dB."
-          data-help-tip="Double-click to reset to Smart Musical">
-          <div class="knob-header">
-            <span>Headroom</span>
-            <span id="headroom-val" class="mono knob-val">0.0 dB</span>
-          </div>
-          <select id="loudness-mode-select" class="select-clean" style="padding:3px 6px; font-size:11px;">
-            <option value="smart" selected>Smart Musical</option>
-            <option value="safe">Strict Peak</option>
-            <option value="manual">Manual (0 dB)</option>
-          </select>
-        </div>
+        <button id="dock-headroom-btn" class="headroom-readout-btn"
+          data-help-title="Uncompressed Calibration Headroom"
+          data-help="Shows your active static calibration headroom (Custom Pro-Q bands never duck the mix). Click to configure Headroom Mode in Audio Settings.">
+          <span style="font-size:9.5px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Headroom</span>
+          <span id="headroom-val" class="mono" style="font-size:11.5px; font-weight:600; color:var(--text);">0.0 dB</span>
+        </button>
 
         <div class="knob-group"
           data-help-title="Output Trim"
@@ -649,73 +613,256 @@
     </div>
   </div>
 
-  <!-- CUSTOM THEME STUDIO MODAL -->
-  <div id="custom-theme-modal" class="modal-backdrop hidden">
-    <div class="modal">
-      <div class="modal-title">
-        <span>Custom Studio Theme</span>
-        <button id="close-theme-modal" class="icon-btn">✕</button>
-      </div>
-      <div class="modal-body">
-        <p style="margin:0; font-size:12px; color:var(--text-muted);">
-          Pick your base surface &amp; primary accent. Font contrast and all reference curves automatically derive with correlated saturation and high legibility.
-        </p>
+  <!-- DEDICATED 5-TAB IN-APP SETTINGS VIEW -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="settings-modal">
+      <nav class="settings-nav" role="tablist">
+        <div class="settings-nav-title">Settings</div>
+        <button class="settings-tab-btn active" data-stab="audio">Audio &amp; DSP</button>
+        <button class="settings-tab-btn" data-stab="appearance">Appearance &amp; Window</button>
+        <button class="settings-tab-btn" data-stab="graph">Graph &amp; Analyzer</button>
+        <button class="settings-tab-btn" data-stab="general">General &amp; Data</button>
+        <button class="settings-tab-btn" data-stab="about">Shortcuts &amp; About</button>
+      </nav>
 
-        <div class="field-group">
-          <div class="color-row">
-            <label class="field-label" for="custom-bg-picker">Base Surface Color</label>
-            <div class="color-input-wrap">
-              <span id="custom-bg-hex" class="mono" style="font-size:11.5px; color:var(--text-muted);">#14161F</span>
-              <input id="custom-bg-picker" class="color-picker" type="color" value="#14161f" />
+      <div class="settings-content">
+        <div class="settings-header">
+          <h3 id="settings-pane-title">Audio &amp; DSP</h3>
+          <button id="close-settings-btn" class="icon-btn" title="Close Settings (Esc)">✕</button>
+        </div>
+
+        <div class="settings-scroll">
+          <!-- TAB 1: AUDIO & DSP -->
+          <section id="spane-audio" class="settings-pane active">
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Studio Phase Engine</span>
+                <span class="setting-desc">Natural 2× (96 kHz oversampled), Zero Latency (1× Vicanek), or Linear Phase (2049-tap FIR).</span>
+              </div>
+              <select id="settings-phase-select" class="select-clean">
+                <option value="natural">Natural Analog (2×)</option>
+                <option value="zero">Zero Latency (1×)</option>
+                <option value="linear">Linear Phase (FIR)</option>
+              </select>
             </div>
-          </div>
-          <div class="swatch-bar" id="bg-swatches">
-            <button class="mini-swatch" data-bg="#12141c" style="background:#12141c"></button>
-            <button class="mini-swatch" data-bg="#1c1517" style="background:#1c1517"></button>
-            <button class="mini-swatch" data-bg="#0d1b1e" style="background:#0d1b1e"></button>
-            <button class="mini-swatch" data-bg="#1c1726" style="background:#1c1726"></button>
-            <button class="mini-swatch" data-bg="#ece8df" style="background:#ece8df"></button>
-            <button class="mini-swatch" data-bg="#e6eef2" style="background:#e6eef2"></button>
-          </div>
-        </div>
 
-        <div class="field-group">
-          <div class="color-row">
-            <label class="field-label" for="custom-accent-picker">Primary Accent Color</label>
-            <div class="color-input-wrap">
-              <span id="custom-accent-hex" class="mono" style="font-size:11.5px; color:var(--text-muted);">#FF6B35</span>
-              <input id="custom-accent-picker" class="color-picker" type="color" value="#ff6b35" />
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Uncompressed Headroom Mode</span>
+                <span class="setting-desc">Smart Musical protects calibration peaks without ducking custom Pro-Q bands. Zero limiting.</span>
+              </div>
+              <select id="loudness-mode-select" class="select-clean">
+                <option value="smart" selected>Smart Musical</option>
+                <option value="safe">Strict Peak</option>
+                <option value="manual">Manual (0 dB)</option>
+              </select>
             </div>
-          </div>
-          <div class="swatch-bar" id="accent-swatches">
-            <button class="mini-swatch" data-accent="#ff6b35" style="background:#ff6b35"></button>
-            <button class="mini-swatch" data-accent="#a855f7" style="background:#a855f7"></button>
-            <button class="mini-swatch" data-accent="#14b8a6" style="background:#14b8a6"></button>
-            <button class="mini-swatch" data-accent="#eab308" style="background:#eab308"></button>
-            <button class="mini-swatch" data-accent="#ec4899" style="background:#ec4899"></button>
-            <button class="mini-swatch" data-accent="#3b82f6" style="background:#3b82f6"></button>
-          </div>
-        </div>
 
-        <div class="field-group">
-          <div class="color-row">
-            <label class="field-label" for="custom-sat-slider">Reference Curve Saturation Correlation</label>
-            <span id="custom-sat-val" class="mono" style="font-size:11.5px;">100%</span>
-          </div>
-          <input id="custom-sat-slider" type="range" min="35" max="135" value="100" style="width:100%; accent-color:var(--accent);" />
-        </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">System Audio Capture Mode</span>
+                <span class="setting-desc">Direct Tap requires zero virtual drivers on macOS 14.2+. Manual lets you pick BlackHole 2ch.</span>
+              </div>
+              <select id="settings-capture-select" class="select-clean">
+                <option value="tap">Direct Tap (No Driver)</option>
+                <option value="manual">Manual / BlackHole</option>
+              </select>
+            </div>
 
-        <div class="theme-preview-strip">
-          <span style="color:var(--text); font-weight:600;">Derived Curves:</span>
-          <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-raw)"></span>Raw</span>
-          <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-sim)"></span>Target</span>
-          <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-cal)"></span>Cal EQ</span>
-          <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-custom)"></span>Custom</span>
-          <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--accent)"></span>Result</span>
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">macOS System Audio Routing Guide</span>
+                <span class="setting-desc">Permissions &amp; setup steps for Direct Tap or BlackHole 2ch.</span>
+              </div>
+              <button id="menu-guide-btn" class="btn">Open Guide</button>
+            </div>
+          </section>
+
+          <!-- TAB 2: APPEARANCE & WINDOW -->
+          <section id="spane-appearance" class="settings-pane">
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Studio Theme Preset</span>
+                <span class="setting-desc">Choose from 6 calibrated themes with automatic WCAG text legibility.</span>
+              </div>
+              <select id="theme-select" class="select-clean">
+                <option value="obsidian">Obsidian Dark</option>
+                <option value="macos">macOS Light</option>
+                <option value="black">Black (OLED)</option>
+                <option value="taupe">Warm Taupe</option>
+                <option value="direct">Direct (Metering)</option>
+                <option value="custom">Custom…</option>
+              </select>
+            </div>
+
+            <!-- Inline Custom Theme Editor (shown when Custom… is selected) -->
+            <div id="custom-theme-inline" class="hidden" style="display:flex; flex-direction:column; gap:10px; padding:12px; border-radius:10px; background:var(--bg-input); border:1px solid var(--border);">
+              <div class="field-group">
+                <div class="color-row">
+                  <label class="field-label" for="custom-bg-picker">Base Surface Color</label>
+                  <div class="color-input-wrap">
+                    <span id="custom-bg-hex" class="mono" style="font-size:11.5px; color:var(--text-muted);">#14161F</span>
+                    <input id="custom-bg-picker" class="color-picker" type="color" value="#14161f" />
+                  </div>
+                </div>
+                <div class="swatch-bar" id="bg-swatches">
+                  <button class="mini-swatch" data-bg="#12141c" style="background:#12141c"></button>
+                  <button class="mini-swatch" data-bg="#1c1517" style="background:#1c1517"></button>
+                  <button class="mini-swatch" data-bg="#0d1b1e" style="background:#0d1b1e"></button>
+                  <button class="mini-swatch" data-bg="#1c1726" style="background:#1c1726"></button>
+                  <button class="mini-swatch" data-bg="#ece8df" style="background:#ece8df"></button>
+                  <button class="mini-swatch" data-bg="#e6eef2" style="background:#e6eef2"></button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <div class="color-row">
+                  <label class="field-label" for="custom-accent-picker">Primary Accent Color</label>
+                  <div class="color-input-wrap">
+                    <span id="custom-accent-hex" class="mono" style="font-size:11.5px; color:var(--text-muted);">#FF6B35</span>
+                    <input id="custom-accent-picker" class="color-picker" type="color" value="#ff6b35" />
+                  </div>
+                </div>
+                <div class="swatch-bar" id="accent-swatches">
+                  <button class="mini-swatch" data-accent="#ff6b35" style="background:#ff6b35"></button>
+                  <button class="mini-swatch" data-accent="#a855f7" style="background:#a855f7"></button>
+                  <button class="mini-swatch" data-accent="#14b8a6" style="background:#14b8a6"></button>
+                  <button class="mini-swatch" data-accent="#eab308" style="background:#eab308"></button>
+                  <button class="mini-swatch" data-accent="#ec4899" style="background:#ec4899"></button>
+                  <button class="mini-swatch" data-accent="#3b82f6" style="background:#3b82f6"></button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <div class="color-row">
+                  <label class="field-label" for="custom-sat-slider">Reference Curve Saturation Correlation</label>
+                  <span id="custom-sat-val" class="mono" style="font-size:11.5px;">100%</span>
+                </div>
+                <input id="custom-sat-slider" type="range" min="35" max="135" value="100" style="width:100%; accent-color:var(--accent);" />
+              </div>
+
+              <div class="theme-preview-strip">
+                <span style="color:var(--text); font-weight:600;">Derived Curves:</span>
+                <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-raw)"></span>Raw</span>
+                <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-sim)"></span>Target</span>
+                <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-cal)"></span>Cal EQ</span>
+                <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-custom)"></span>Custom</span>
+                <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--accent)"></span>Result</span>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Liquid Glass Window</span>
+                <span class="setting-desc">Translucent frosted macOS vibrancy across the window, top bar, sidebar, and panels.</span>
+              </div>
+              <button id="toggle-glass-btn" class="mac-switch on" aria-label="Toggle Liquid Glass"></button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Auto-Hide Top Bar &amp; Traffic Lights</span>
+                <span class="setting-desc">Hides the top glass bar and red/yellow/green buttons; hover the top edge of the window to reveal them.</span>
+              </div>
+              <button id="toggle-autohide-top-btn" class="mac-switch" aria-label="Toggle Auto-Hide Top Bar"></button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Auto-Hide Left Sidebar (Focus Mode)</span>
+                <span class="setting-desc">Expands the EQ graph to full width; hover the left edge to slide out Headphones &amp; Presets.</span>
+              </div>
+              <button id="toggle-autohide-side-btn" class="mac-switch" aria-label="Toggle Auto-Hide Sidebar"></button>
+            </div>
+          </section>
+
+          <!-- TAB 3: GRAPH & ANALYZER -->
+          <section id="spane-graph" class="settings-pane">
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Live FFT Spectrum Analyzer</span>
+                <span class="setting-desc">Displays real-time frequency energy behind your EQ curves.</span>
+              </div>
+              <button id="settings-fft-switch" class="mac-switch on" aria-label="Toggle Live FFT"></button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">FFT History Peaks (Peak Hold)</span>
+                <span class="setting-desc">Traces the peak envelope across all frequencies.</span>
+              </div>
+              <button id="settings-peak-switch" class="mac-switch on" aria-label="Toggle Peak Hold"></button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">FFT Response Speed &amp; Scale</span>
+                <span class="setting-desc">Adjust RTA smoothing speed and vertical dB zoom.</span>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <select id="settings-fft-speed" class="select-clean">
+                  <option value="slow">Slow</option>
+                  <option value="normal" selected>Normal</option>
+                  <option value="fast">Fast</option>
+                </select>
+                <select id="settings-scale-select" class="select-clean mono">
+                  <option value="12">±12 dB</option>
+                  <option value="18" selected>±18 dB</option>
+                  <option value="24">±24 dB</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 4: GENERAL & DATA -->
+          <section id="spane-general" class="settings-pane">
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Interactive Help Hints (?)</span>
+                <span class="setting-desc">Show contextual FabFilter-style hover descriptions over controls.</span>
+              </div>
+              <button id="settings-help-switch" class="mac-switch on" aria-label="Toggle Help Hints"></button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Export Parametric EQ (EqualizerAPO)</span>
+                <span class="setting-desc">Download your active calibration + simulation + Pro-Q chain as a universal .txt file.</span>
+              </div>
+              <button id="export-apo-btn" class="btn">Export .txt</button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Backup Saved Presets</span>
+                <span class="setting-desc">Download all saved presets as a JSON backup file.</span>
+              </div>
+              <button id="export-presets-btn" class="btn">Backup .json</button>
+            </div>
+          </section>
+
+          <!-- TAB 5: SHORTCUTS & ABOUT -->
+          <section id="spane-about" class="settings-pane">
+            <div class="shortcut-grid">
+              <div class="shortcut-item"><span>Master Active / Bypass</span><span class="kbd">B</span></div>
+              <div class="shortcut-item"><span>Focus Mode (Sidebar)</span><span class="kbd">S</span></div>
+              <div class="shortcut-item"><span>Play / Stop Standalone</span><span class="kbd">Space</span></div>
+              <div class="shortcut-item"><span>Open Settings</span><span class="kbd">⌘ ,</span></div>
+              <div class="shortcut-item"><span>Add EQ Band</span><span class="kbd">Double-Click Graph</span></div>
+              <div class="shortcut-item"><span>Reset Any Control</span><span class="kbd">Double-Click</span></div>
+              <div class="shortcut-item"><span>Adjust Q Bandwidth</span><span class="kbd">Scroll on Node</span></div>
+              <div class="shortcut-item"><span>Bypass Single Band</span><span class="kbd">Right-Click Node</span></div>
+            </div>
+
+            <div class="setting-row" style="margin-top:4px;">
+              <div class="setting-info">
+                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.0.4</span></span>
+                <span class="setting-desc">8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap</span>
+              </div>
+              <a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>
+            </div>
+          </section>
         </div>
-      </div>
-      <div class="modal-footer">
-        <button id="done-theme-btn" class="btn btn-primary">Done</button>
       </div>
     </div>
   </div>
@@ -730,6 +877,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=9"></script>
+  <script type="module" src="/static/app.js?v=10"></script>
 </body>
 </html>

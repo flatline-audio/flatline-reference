@@ -2,14 +2,57 @@ import AppKit
 import Foundation
 import WebKit
 
-final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
+// Transparent top-edge mouse tracker so hovering the top edge reveals traffic lights + Liquid Glass bar
+final class TopEdgeTrackingView: NSView {
+    var onTopHoverChanged: ((Bool) -> Void)?
+    private var trackingArea: NSTrackingArea?
+    private var isHoveringTop = false
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let distFromTop = bounds.height - pt.y
+        let nowHover = distFromTop <= 52
+        if nowHover != isHoveringTop {
+            isHoveringTop = nowHover
+            onTopHoverChanged?(nowHover)
+        }
+        super.mouseMoved(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if isHoveringTop {
+            isHoveringTop = false
+            onTopHoverChanged?(false)
+        }
+        super.mouseExited(with: event)
+    }
+}
+
+final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
+    private var effectView: NSVisualEffectView!
     private var webView: WKWebView!
     private var serverProcess: Process?
     private var port: Int = 8765
-    private var appVersion: String = "1.0.1"
+    private var appVersion: String = "1.0.4"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
+    private var autoHideTopChrome: Bool = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
@@ -72,7 +115,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
     private func setupMenuBar() {
         let mainMenu = NSMenu()
 
-        // App Menu
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
@@ -83,7 +125,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         appMenu.addItem(withTitle: "Quit FlatLine Reference", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
 
-        // Edit Menu (enables Cmd+C, Cmd+V, Cmd+X, Cmd+A in inputs)
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
         let editMenu = NSMenu(title: "Edit")
@@ -96,7 +137,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
 
-        // View Menu
         let viewMenuItem = NSMenuItem()
         mainMenu.addItem(viewMenuItem)
         let viewMenu = NSMenu(title: "View")
@@ -104,7 +144,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         viewMenu.addItem(withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         viewMenuItem.submenu = viewMenu
 
-        // Window Menu
         let winMenuItem = NSMenuItem()
         mainMenu.addItem(winMenuItem)
         let winMenu = NSMenu(title: "Window")
@@ -115,35 +154,82 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         NSApp.mainMenu = mainMenu
     }
 
+    private func setTrafficLightsVisible(_ visible: Bool, animated: Bool = true) {
+        let alpha: CGFloat = visible ? 1.0 : 0.0
+        let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                for bType in buttons {
+                    window.standardWindowButton(bType)?.animator().alphaValue = alpha
+                }
+            }
+        } else {
+            for bType in buttons {
+                window.standardWindowButton(bType)?.alphaValue = alpha
+            }
+        }
+    }
+
     private func setupWindow() {
         let frame = NSRect(x: 0, y: 0, width: 1380, height: 860)
         window = NSWindow(
             contentRect: frame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "FlatLine Reference"
-        window.minSize = NSSize(width: 960, height: 620)
-        window.backgroundColor = NSColor(red: 0.055, green: 0.063, blue: 0.082, alpha: 1.0)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.isMovableByWindowBackground = false
+        window.acceptsMouseMovedEvents = true
+        window.minSize = NSSize(width: 780, height: 560)
         window.appearance = NSAppearance(named: .darkAqua)
         window.center()
         window.setFrameAutosaveName("FlatLineReferenceMainWindow")
 
+        // Root tracking container + native macOS Liquid Glass vibrancy layer
+        let rootView = TopEdgeTrackingView(frame: window.contentView!.bounds)
+        rootView.autoresizingMask = [.width, .height]
+        rootView.onTopHoverChanged = { [weak self] hovering in
+            guard let self = self, self.autoHideTopChrome else { return }
+            self.setTrafficLightsVisible(hovering, animated: true)
+            let js = "window.__setTopChromeHover && window.__setTopChromeHover(\(hovering ? "true" : "false"));"
+            self.webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+
+        effectView = NSVisualEffectView(frame: rootView.bounds)
+        effectView.autoresizingMask = [.width, .height]
+        effectView.material = .hudWindow
+        effectView.blendingMode = .behindWindow
+        effectView.state = .active
+        rootView.addSubview(effectView)
+
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        cfg.userContentController.add(self, name: "flatlineWindow")
 
-        webView = WKWebView(frame: window.contentView!.bounds, configuration: cfg)
+        // Inject native macOS flag before page scripts run so topbar aligns cleanly with traffic lights
+        let nativeScript = WKUserScript(
+            source: "window.__FLATLINE_NATIVE_MACOS__ = true;",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        )
+        cfg.userContentController.addUserScript(nativeScript)
+
+        webView = WKWebView(frame: rootView.bounds, configuration: cfg)
         webView.autoresizingMask = [.width, .height]
         webView.uiDelegate = self
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
 
-        // Instant dark splash screen while local Python backend boots (~0.4s)
         let splash = """
         <!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;
-        background:#0e1015;color:#94a3b8;font-family:-apple-system,'Helvetica Neue',sans-serif;font-size:13px;">
+        background:transparent;color:#94a3b8;font-family:-apple-system,'SF Pro Text',sans-serif;font-size:13px;">
         <div style="text-align:center;">
           <div style="color:#f1f5f9;font-size:16px;font-weight:700;margin-bottom:6px;">FlatLine Reference</div>
           <div>Starting Calibration &amp; CoreAudio DSP Engine…</div>
@@ -151,9 +237,47 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         """
         webView.loadHTMLString(splash, baseURL: nil)
 
-        window.contentView?.addSubview(webView)
+        rootView.addSubview(webView)
+        window.contentView = rootView
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // Bridge messages from Web UI (Liquid Glass, Auto-Hide Top Chrome, Appearance sync, Window Drag)
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "flatlineWindow", let body = message.body as? [String: Any],
+              let action = body["action"] as? String else { return }
+
+        DispatchQueue.main.async {
+            switch action {
+            case "setAutoHideTop":
+                let enabled = (body["enabled"] as? Bool) ?? false
+                self.autoHideTopChrome = enabled
+                self.setTrafficLightsVisible(!enabled, animated: true)
+
+            case "setGlass":
+                let enabled = (body["enabled"] as? Bool) ?? true
+                self.effectView.isHidden = !enabled
+                if !enabled {
+                    self.window.backgroundColor = NSColor(red: 0.055, green: 0.063, blue: 0.082, alpha: 1.0)
+                } else {
+                    self.window.backgroundColor = .clear
+                }
+
+            case "setAppearance":
+                let isLight = (body["isLight"] as? Bool) ?? false
+                self.window.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
+                self.effectView.material = isLight ? .underWindowBackground : .hudWindow
+
+            case "startDrag":
+                if let evt = NSApp.currentEvent {
+                    self.window.performDrag(with: evt)
+                }
+
+            default:
+                break
+            }
+        }
     }
 
     private func findAvailablePort(preferred: Int = 8765) -> Int {
@@ -219,7 +343,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
             return
         }
 
-        // Poll /api/health until ready, then navigate WebView
         let healthURL = URL(string: "http://127.0.0.1:\(port)/api/health")!
         let appURL = URL(string: "http://127.0.0.1:\(port)/")!
 
@@ -242,7 +365,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
     private func showStartupError(_ msg: String) {
         let html = """
         <!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;
-        background:#0e1015;color:#fb7185;font-family:-apple-system,'Helvetica Neue',sans-serif;padding:24px;">
+        background:#0e1015;color:#fb7185;font-family:-apple-system,'SF Pro Text',sans-serif;padding:24px;">
         <div style="max-width:460px;text-align:center;">
           <h3 style="color:#f1f5f9;">FlatLine Reference Startup Error</h3>
           <p>\(msg)</p>
@@ -263,7 +386,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         alert.runModal()
     }
 
-    // Native File Open Dialog for loading FLAC / WAV / MP3 tracks inside WKWebView
     func webView(
         _ webView: WKWebView,
         runOpenPanelWith parameters: WKOpenPanelParameters,
@@ -279,7 +401,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         }
     }
 
-    // Support EqualizerAPO .txt blob downloads cleanly into ~/Downloads
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences, decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
         if navigationAction.shouldPerformDownload {
             decisionHandler(.download, preferences)

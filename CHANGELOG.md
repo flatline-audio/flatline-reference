@@ -5,6 +5,27 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.0.4] — 2026-12-17
+
+### Added & Upgraded — Liquid Glass macOS Window · Auto-Hide Chrome · 5-Tab Settings · Unified SF Pro
+- **Native macOS Liquid Glass Window (`NSVisualEffectView`):**
+  - Replaced the static opaque macOS titlebar with a unified edge-to-edge full-size content window (`titlebarAppearsTransparent`, translucent vibrancy backing, frosted glass topbar/sidebar/dock surfaces).
+  - Toggleable between **Liquid Glass** (translucent) and **Solid** in Settings → `Appearance & Window`, with full Custom Theme glass support.
+- **Auto-Hide Top Bar & Traffic Lights (Red/Yellow/Green):**
+  - New toggle in Settings → `Appearance & Window` hides the Liquid Glass top bar and the 3 native macOS window traffic lights for a pure edge-to-edge EQ canvas, revealing both smoothly when hovering the top edge of the window.
+- **Dedicated 5-Tab In-App Settings (`⚙` or `⌘,`)**:
+  - `Audio & DSP`: Phase Engine, Calibration Headroom Mode, CoreAudio Routing Mode, and Reset to Defaults.
+  - `Appearance & Window`: 6 Studio Themes + inline Custom Theme Studio, Liquid Glass toggle, Auto-Hide Top Bar & Traffic Lights, Auto-Hide Sidebar Focus Mode.
+  - `Graph & Analyzer`: Live FFT Spectrum, Peak Hold History, FFT Speed, Vertical dB Scale.
+  - `General & Data`: Interactive `?` Hover Hints, Export EqualizerAPO `.txt`, Export Presets Backup `.json`, Setup Guide.
+  - `Shortcuts & About`: Full Keyboard & Mouse Cheat Sheet + App Version & Engine specs.
+- **Responsive Window Resizing & Dock Separator Fix:**
+  - Fixed the uneven bottom-dock vertical separator gap between `↻` and `● Cal` by moving `.dock` to balanced flex spacing with symmetric dividers and clean responsive breakpoints (`1180px`, `980px`, `820px`) so text never crowds or clips when resizing.
+- **Unified Apple `SF Pro` Typography:**
+  - Switched all UI text and tabular numeric readouts across the app and EQ graph from Helvetica/Menlo to Apple `SF Pro` with `tabular-nums`.
+
+---
+
 ## [v1.0.3] — 2026-12-17
 
 ### Upgraded — Mastering DSP Engine v2 (Uncompressed · Analog-Matched · 3 Phase Modes)
