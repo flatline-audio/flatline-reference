@@ -374,6 +374,9 @@ final class RealTimeDSP: @unchecked Sendable {
     private var outPeakL: Float = 1e-5
     private var outPeakR: Float = 1e-5
     private var blockClipOverDb: Double = 0.0
+    private var smoothGain: Double = 1.0
+    private var xfadeRemaining: Int = 0
+    private var xfadeTotal: Int = 720
 
     // Rolling 2048-sample mono ring for FFT
     private let fftSize = 2048
@@ -426,6 +429,9 @@ final class RealTimeDSP: @unchecked Sendable {
                 hbR.reset()
                 linearConv.reset()
             }
+            // Trigger 15 ms click-free crossfade when switching bypass, profile, or phase engine
+            xfadeTotal = max(128, Int(0.015 * sampleRate))
+            xfadeRemaining = xfadeTotal
         }
         if nextMode == .linear && !fir.isEmpty {
             linearConv.setKernel(fir)
@@ -459,7 +465,8 @@ final class RealTimeDSP: @unchecked Sendable {
         let mode = phaseMode
         let secs = sections
         let nSec = secs.count
-        let gain = preampLin
+        let targetGain = preampLin
+        let gainAlpha = 1.0 - exp(-1.0 / max(1.0, 0.008 * sampleRate))
 
         var pkInL: Float = 1e-5
         var pkInR: Float = 1e-5
@@ -468,6 +475,8 @@ final class RealTimeDSP: @unchecked Sendable {
         var maxOver: Double = 0.0
 
         for i in 0..<frames {
+            smoothGain += (targetGain - smoothGain) * gainAlpha
+            let gain = smoothGain
             let xLf = inL[i * strideIn]
             let xRf = inR[i * strideIn]
             let axL = abs(xLf)
@@ -498,6 +507,14 @@ final class RealTimeDSP: @unchecked Sendable {
                 let (fL, fR) = runBiquads(Double(xLf), Double(xRf), secs: secs, nSec: nSec)
                 yL = fL * gain
                 yR = fR * gain
+            }
+
+            if xfadeRemaining > 0 {
+                let t = 1.0 - (Double(xfadeRemaining) / Double(xfadeTotal))
+                let w = 0.5 - 0.5 * cos(Double.pi * t)
+                yL = Double(xLf) * gain * (1.0 - w) + yL * w
+                yR = Double(xRf) * gain * (1.0 - w) + yR * w
+                xfadeRemaining -= 1
             }
 
             // ZERO compression / ZERO always-on limiter! Honest clip detection + DAC overflow clamp

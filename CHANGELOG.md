@@ -5,6 +5,18 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.0.6] — 2026-12-18
+
+### Fixed & Added — Studio Polish, Menu Bar Tray, Undo/Redo, A/B Compare & Profile Importer
+- **Fixed Settings Sidebar Layout Across All Window Sizes:** Kept the Settings navigation pinned cleanly on the left sidebar even when resizing the window narrow—eliminating the tall horizontal header bug.
+- **macOS Top-Right Menu Bar Tray Icon & Background Mode:** Added a monochrome Stealth Reference icon to the macOS Menu Bar with quick **Active / Bypass**, **Open Window**, **Settings… (`⌘,`)**, and **Quit** controls. Closing the red `×` window now keeps System-Wide DSP running silently in the background.
+- **Automatic Session Persistence:** Remembers your last worn headphone, target/simulated model, custom Pro-Q bands, Dry/Wet, Trim, Headroom mode, and `Standalone / System macOS` mode across app restarts.
+- **EQ Undo / Redo (`⌘Z` / `⌘⇧Z`) & `A / B` Compare:** Added full custom EQ undo/redo history (wired to `Edit → Undo / Redo` and graph footer buttons) plus a 1-click **`A / B`** compare slot (double-click to copy slot).
+- **1-Click Custom `.txt` Profile Importer (`+ Import`):** Import any EqualizerAPO, Squiglink, or AutoEq ParametricEQ `.txt` file directly from the Headphones tab into your permanent library.
+- **Click-Free Bypass & Profile Crossfade + Audio Device Hot-Plug:** Added a 15 ms cosine/linear crossfade ramp across native `FlatLineTap` and Web Audio DSP (zero audible clicks on bypass/profile switches) plus automatic CoreAudio output device hot-plug detection.
+
+---
+
 ## [v1.0.5] — 2026-12-17
 
 ### Added

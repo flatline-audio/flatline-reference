@@ -306,3 +306,39 @@ class AutoEqCatalog:
                     "slope": 12,
                 })
         return {"preamp": preamp, "filters": filters}
+
+    def import_custom_profile(self, name: str, form: str, raw_text: str) -> Dict[str, Any]:
+        clean_name = name.strip() or "Imported Profile"
+        clean_form = form if form in ("over-ear", "in-ear", "earbud") else "in-ear"
+        parsed = self.parse_parametric_eq(raw_text)
+        if not parsed["filters"]:
+            raise ValueError("No valid EqualizerAPO / AutoEq filters found in file (expected lines like 'Filter 1: ON PK Fc 100 Hz Gain -2.5 dB Q 1.4').")
+
+        pid = "usr-" + hashlib.md5(f"{clean_name.lower()}|{clean_form}".encode("utf-8")).hexdigest()[:10]
+        record = {
+            "id": pid,
+            "name": clean_name,
+            "source": "Imported (.txt)",
+            "source_desc": "User Imported Profile",
+            "form": clean_form,
+            "preamp": parsed["preamp"],
+            "filters": parsed["filters"],
+        }
+
+        USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        existing: List[Dict[str, Any]] = []
+        if CUSTOM_PROFILES_USER.exists():
+            try:
+                loaded = json.loads(CUSTOM_PROFILES_USER.read_text(encoding="utf-8"))
+                if isinstance(loaded, list):
+                    existing = loaded
+            except Exception:
+                existing = []
+
+        existing = [p for p in existing if p.get("id") != pid]
+        existing.insert(0, record)
+        CUSTOM_PROFILES_USER.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+
+        # Reload into live catalog immediately
+        self._load_custom_profiles()
+        return self.custom_profiles[pid]

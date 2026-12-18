@@ -2031,18 +2031,15 @@ body.glass-on .settings-nav {
     justify-content: flex-start;
   }
   .settings-modal {
-    grid-template-columns: 1fr;
-    height: 85vh;
+    grid-template-columns: 162px 1fr;
+    height: min(560px, 86vh);
   }
   .settings-nav {
-    flex-direction: row;
-    overflow-x: auto;
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    padding: 8px;
+    padding: 12px 8px;
   }
-  .settings-nav-title {
-    display: none;
+  .settings-tab-btn {
+    padding: 7px 8px;
+    font-size: 12px;
   }
 }
 

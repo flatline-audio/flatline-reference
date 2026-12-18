@@ -92,6 +92,12 @@ class PresetSaveRequest(BaseModel):
     custom_bands: List[Dict[str, Any]] = []
 
 
+class ProfileImportRequest(BaseModel):
+    name: str
+    form: str = "in-ear"
+    text: str
+
+
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
     return {
@@ -126,6 +132,14 @@ def get_autoeq_profile(entry_id: str) -> Dict[str, Any]:
     if not profile:
         raise HTTPException(status_code=404, detail="AutoEq profile not found")
     return profile
+
+
+@app.post("/api/profiles/import")
+def import_profile(req: ProfileImportRequest) -> Dict[str, Any]:
+    try:
+        return catalog.import_custom_profile(req.name, req.form, req.text)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/dsp/update")

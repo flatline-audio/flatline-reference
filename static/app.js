@@ -577,6 +577,137 @@ function buildDspPayload() {
   };
 }
 
+let sessionReady = false;
+let sessionSaveTimer = null;
+
+function saveSessionState() {
+  if (!sessionReady) return;
+  clearTimeout(sessionSaveTimer);
+  sessionSaveTimer = setTimeout(() => {
+    try {
+      const snap = {
+        sourceId: state.sourceProfile?.id || null,
+        targetMode: state.targetMode,
+        simId: state.simProfile?.id || null,
+        customBands: state.customBands.map(({ solo, ...rest }) => rest),
+        dryWet: state.dryWet,
+        outputGainDb: state.outputGainDb,
+        calibrationEnabled: state.calibrationEnabled,
+        customEqEnabled: state.customEqEnabled,
+        loudnessMode: state.loudnessMode,
+        phaseMode: state.phaseMode,
+        engineMode: state.engineMode,
+        systemCaptureMode: state.systemCaptureMode,
+      };
+      localStorage.setItem('flatline_session_v1', JSON.stringify(snap));
+    } catch {}
+  }, 150);
+}
+
+function syncNativeTray() {
+  const src = state.sourceProfile?.name || 'FlatLine Reference';
+  const tgt = state.targetMode === 'simulate' && state.simProfile
+    ? ` → ${state.simProfile.name}`
+    : state.targetMode === 'flat' ? ' → Flat' : ` → ${state.targetMode}`;
+  postNativeWindow({
+    action: 'syncTray',
+    label: `${src}${tgt}`,
+    bypassed: !!state.masterBypass,
+  });
+}
+
+window.__toggleBypassFromNative = () => {
+  state.masterBypass = !state.masterBypass;
+  syncControlsToState();
+  syncDspAll();
+  showToast(state.masterBypass ? 'Calibration Bypassed' : 'Calibration Active');
+};
+
+// EQ Undo / Redo History & A/B Compare Slots
+const eqUndoStack = [];
+const eqRedoStack = [];
+let lastHistoryPushTs = 0;
+let abActive = 'A';
+const abSlots = { A: [], B: [] };
+
+function cloneBands(bands) {
+  return (bands || []).map((b) => ({ ...b, solo: false }));
+}
+
+function syncHistoryButtons() {
+  const u = $('eq-undo-btn');
+  const r = $('eq-redo-btn');
+  const ab = $('eq-ab-btn');
+  if (u) u.disabled = eqUndoStack.length === 0;
+  if (r) r.disabled = eqRedoStack.length === 0;
+  if (ab) {
+    ab.textContent = abActive;
+    ab.style.color = abActive === 'B' ? 'var(--color-sim)' : 'var(--accent)';
+  }
+}
+
+function pushEqHistory(coalesce = false) {
+  const now = Date.now();
+  if (coalesce && now - lastHistoryPushTs < 450) return;
+  lastHistoryPushTs = now;
+  eqUndoStack.push(cloneBands(state.customBands));
+  if (eqUndoStack.length > 40) eqUndoStack.shift();
+  eqRedoStack.length = 0;
+  syncHistoryButtons();
+}
+
+function applyBandSnapshot(bands, msg) {
+  state.customBands = cloneBands(bands);
+  if (!state.customBands.some((b) => b.id === state.selectedBandId)) {
+    state.selectedBandId = state.customBands.length ? state.customBands[state.customBands.length - 1].id : null;
+  }
+  renderBandsStrip();
+  renderBandInspector();
+  updateHeaderAndChain();
+  syncDspAll();
+  syncHistoryButtons();
+  if (msg) showToast(msg);
+}
+
+function eqUndo() {
+  const activeEl = document.activeElement;
+  if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+    document.execCommand?.('undo');
+    return;
+  }
+  if (!eqUndoStack.length) return;
+  eqRedoStack.push(cloneBands(state.customBands));
+  const prev = eqUndoStack.pop();
+  applyBandSnapshot(prev, 'Undo EQ');
+}
+
+function eqRedo() {
+  const activeEl = document.activeElement;
+  if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+    document.execCommand?.('redo');
+    return;
+  }
+  if (!eqRedoStack.length) return;
+  eqUndoStack.push(cloneBands(state.customBands));
+  const next = eqRedoStack.pop();
+  applyBandSnapshot(next, 'Redo EQ');
+}
+
+function toggleAbSlot() {
+  abSlots[abActive] = cloneBands(state.customBands);
+  abActive = abActive === 'A' ? 'B' : 'A';
+  applyBandSnapshot(abSlots[abActive], `EQ Compare: Slot ${abActive}`);
+}
+
+function copyAbSlot() {
+  const other = abActive === 'A' ? 'B' : 'A';
+  abSlots[other] = cloneBands(state.customBands);
+  showToast(`Copied Slot ${abActive} → Slot ${other}`);
+}
+
+window.__eqUndo = eqUndo;
+window.__eqRedo = eqRedo;
+
 function syncDspAll() {
   // Update Web Audio immediately
   webAudio.applyDspConfig(state);
@@ -585,6 +716,9 @@ function syncDspAll() {
   const curves = computeAllCurves(state, 48000);
   const sign = curves.headroomDb > 0.04 ? '+' : '';
   $('headroom-val').textContent = `${sign}${curves.headroomDb.toFixed(1)} dB`;
+
+  syncNativeTray();
+  saveSessionState();
 
   // Sync Python System-Wide CoreAudio DSP (debounced lightly during rapid dragging)
   clearTimeout(dspSyncTimer);
@@ -723,6 +857,7 @@ function updateHeaderAndChain() {
 // Unlimited Pro-Q4 Custom Bands Management
 // ============================================================
 function addBand(opts = {}) {
+  pushEqHistory(false);
   const id = `band-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const band = {
     id,
@@ -747,6 +882,8 @@ function updateBand(id, patch, toastMsg = null) {
   const band = state.customBands.find((b) => b.id === id);
   if (!band) return;
 
+  pushEqHistory(true);
+
   // Only one band can be soloed at once
   if (patch.solo === true) {
     state.customBands.forEach((b) => {
@@ -765,6 +902,7 @@ function updateBand(id, patch, toastMsg = null) {
 }
 
 function deleteBand(id) {
+  pushEqHistory(false);
   state.customBands = state.customBands.filter((b) => b.id !== id);
   if (state.selectedBandId === id) {
     state.selectedBandId = state.customBands.length ? state.customBands[state.customBands.length - 1].id : null;
@@ -1184,11 +1322,32 @@ function setEngineMode(mode) {
   $('mode-system').classList.toggle('active', mode === 'system');
   $('standalone-dock').classList.toggle('hidden', mode !== 'standalone');
   $('system-dock').classList.toggle('hidden', mode !== 'system');
+  saveSessionState();
   if (mode === 'system') {
     webAudio.stop();
     $('play-btn').textContent = '▶ Play';
     refreshAudioDevices();
   }
+}
+
+let lastDeviceSignature = '';
+function startDeviceHotPlugMonitor() {
+  setInterval(async () => {
+    if (state.engineMode !== 'system') return;
+    try {
+      const data = await apiGet('/api/audio/devices');
+      const sig = (data.tap_outputs || []).map((d) => d.uid).sort().join('|');
+      if (lastDeviceSignature && sig !== lastDeviceSignature) {
+        const prevUid = $('sys-tap-out-select')?.value;
+        await refreshAudioDevices();
+        if (prevUid && (data.tap_outputs || []).some((d) => d.uid === prevUid)) {
+          $('sys-tap-out-select').value = prevUid;
+        }
+        showToast('Audio device change detected — output list refreshed');
+      }
+      lastDeviceSignature = sig;
+    } catch {}
+  }, 3500);
 }
 
 function bindAllEvents() {
@@ -1309,6 +1468,12 @@ function bindAllEvents() {
     } else if ((e.metaKey || e.ctrlKey) && e.key === ',') {
       e.preventDefault();
       toggleSettingsModal('audio');
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      const activeEl = document.activeElement;
+      if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) return;
+      e.preventDefault();
+      if (e.shiftKey) eqRedo();
+      else eqUndo();
     }
   });
 
@@ -1388,16 +1553,35 @@ function bindAllEvents() {
     srcTimer = setTimeout(() => searchAutoEq(e.target.value, state.sourceFormFilter, 'source-list', 'source'), 140);
   });
   $('source-form-pills')
-    .querySelectorAll('.pill-btn')
+    .querySelectorAll('.pill-btn[data-form]')
     .forEach((btn) => {
       btn.addEventListener('click', () => {
         state.sourceFormFilter = btn.dataset.form;
         $('source-form-pills')
-          .querySelectorAll('.pill-btn')
+          .querySelectorAll('.pill-btn[data-form]')
           .forEach((b) => b.classList.toggle('active', b === btn));
         searchAutoEq($('source-search').value, state.sourceFormFilter, 'source-list', 'source');
       });
     });
+
+  // 1-Click Import Custom EQ (.txt) Profile
+  $('import-profile-btn')?.addEventListener('click', () => $('import-profile-input')?.click());
+  $('import-profile-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const baseName = file.name.replace(/\s*ParametricEQ\.txt$/i, '').replace(/\.txt$/i, '').trim() || 'Imported Profile';
+      const form = state.sourceFormFilter !== 'all' ? state.sourceFormFilter : 'in-ear';
+      const imported = await apiPost('/api/profiles/import', { name: baseName, form, text });
+      await searchAutoEq($('source-search').value, state.sourceFormFilter, 'source-list', 'source');
+      await selectSourceProfile(imported.id, false);
+      showToast(`Imported & activated "${imported.name}" (${imported.filters.length} filters)`);
+    } catch (err) {
+      showToast(`Import failed: ${err.message}`);
+    }
+  });
 
   // Target Mode buttons + Sim search
   $('target-mode-grid')
@@ -1717,7 +1901,16 @@ function bindAllEvents() {
     addBand(preset);
   });
 
+  $('eq-undo-btn')?.addEventListener('click', eqUndo);
+  $('eq-redo-btn')?.addEventListener('click', eqRedo);
+  $('eq-ab-btn')?.addEventListener('click', toggleAbSlot);
+  $('eq-ab-btn')?.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+    copyAbSlot();
+  });
+
   $('clear-bands-btn').addEventListener('click', () => {
+    if (state.customBands.length) pushEqHistory(false);
     state.customBands = [];
     state.selectedBandId = null;
     renderBandsStrip();
@@ -1985,19 +2178,64 @@ async function init() {
     refreshAudioDevices(),
   ]);
 
-  // Pre-select Shure SE215 (user's example!) and pre-load Audeze LCD-2 as ready simulation model
+  // Restore last session (or fall back to Shure SE215 + Audeze LCD-2 on first launch)
+  let restored = false;
   try {
-    const shureRes = await apiGet('/api/autoeq/search?q=Shure%20SE215&limit=1');
-    if (shureRes.items?.[0]) {
-      await selectSourceProfile(shureRes.items[0].id, true);
-    }
-    const audezeRes = await apiGet('/api/autoeq/search?q=Audeze%20LCD-2&limit=1');
-    if (audezeRes.items?.[0]) {
-      await selectSimProfile(audezeRes.items[0].id, false, true);
+    const raw = localStorage.getItem('flatline_session_v1');
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (typeof s.dryWet === 'number') state.dryWet = s.dryWet;
+      if (typeof s.outputGainDb === 'number') state.outputGainDb = s.outputGainDb;
+      if (typeof s.calibrationEnabled === 'boolean') state.calibrationEnabled = s.calibrationEnabled;
+      if (typeof s.customEqEnabled === 'boolean') state.customEqEnabled = s.customEqEnabled;
+      if (s.loudnessMode) {
+        state.loudnessMode = s.loudnessMode;
+        state.safeHeadroom = s.loudnessMode !== 'manual';
+      }
+      if (s.phaseMode) state.phaseMode = s.phaseMode;
+      if (s.systemCaptureMode) state.systemCaptureMode = s.systemCaptureMode;
+      if (Array.isArray(s.customBands)) state.customBands = cloneBands(s.customBands);
+      if (s.sourceId) {
+        await selectSourceProfile(s.sourceId, true);
+        restored = !!state.sourceProfile;
+      }
+      if (s.simId) {
+        await selectSimProfile(s.simId, false, true);
+      }
+      if (s.targetMode) {
+        setTargetMode(s.targetMode);
+      }
+      if (s.engineMode === 'system') {
+        setEngineMode('system');
+      }
+      syncControlsToState();
+      renderBandsStrip();
+      renderBandInspector();
     }
   } catch (err) {
-    console.warn('Initial profile preload skipped:', err);
+    console.warn('Session restore skipped:', err);
   }
+
+  if (!restored) {
+    try {
+      const shureRes = await apiGet('/api/autoeq/search?q=Shure%20SE215&limit=1');
+      if (shureRes.items?.[0]) {
+        await selectSourceProfile(shureRes.items[0].id, true);
+      }
+      const audezeRes = await apiGet('/api/autoeq/search?q=Audeze%20LCD-2&limit=1');
+      if (audezeRes.items?.[0]) {
+        await selectSimProfile(audezeRes.items[0].id, false, true);
+      }
+    } catch (err) {
+      console.warn('Initial profile preload skipped:', err);
+    }
+  }
+
+  abSlots.A = cloneBands(state.customBands);
+  syncHistoryButtons();
+  sessionReady = true;
+  syncDspAll();
+  startDeviceHotPlugMonitor();
 
   requestAnimationFrame(tickFrame);
 }

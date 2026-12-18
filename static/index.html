@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FlatLine Reference — Calibration & Pro-Q Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=11" />
+  <link rel="stylesheet" href="/static/styles.css?v=12" />
 </head>
 <body class="glass-on">
   <!-- Minimal Launch Introduction Screen -->
@@ -148,6 +148,10 @@
               <button class="pill-btn" data-form="over-ear">Over-Ear</button>
               <button class="pill-btn" data-form="in-ear">In-Ear</button>
               <button class="pill-btn" data-form="earbud">Earbud</button>
+              <button id="import-profile-btn" class="pill-btn" style="margin-left:auto; color:var(--accent);"
+                data-help-title="Import Custom EQ (.txt)"
+                data-help="Import any EqualizerAPO, Squiglink, or AutoEq ParametricEQ .txt file into your permanent headphone library.">+ Import</button>
+              <input id="import-profile-input" type="file" accept=".txt,text/plain" class="hidden" />
             </div>
           </div>
           <div id="source-list" class="list-scroll"></div>
@@ -434,6 +438,18 @@
         <div class="bands-strip">
           <div id="bands-pills" class="bands-pills"></div>
           <div class="bands-actions">
+            <button id="eq-undo-btn" class="btn btn-ghost" style="padding:3px 7px;" disabled
+              data-help-title="Undo EQ Change"
+              data-help="Step backward through custom EQ edits."
+              data-help-tip="Shortcut: ⌘Z">↶</button>
+            <button id="eq-redo-btn" class="btn btn-ghost" style="padding:3px 7px;" disabled
+              data-help-title="Redo EQ Change"
+              data-help="Step forward through custom EQ edits."
+              data-help-tip="Shortcut: ⌘⇧Z">↷</button>
+            <button id="eq-ab-btn" class="btn btn-ghost mono" style="padding:3px 8px; font-weight:600;"
+              data-help-title="A / B Compare Custom EQ"
+              data-help="Instantly toggle between two custom EQ states (Slot A and Slot B). Double-click to copy the active slot into the other."
+              data-help-tip="Click: Switch A↔B · Dbl-Click: Copy">A</button>
             <button id="add-band-btn" class="btn btn-ghost"
               data-help-title="Add Custom EQ Band"
               data-help="Adds a new editable parametric band on top of your flat or simulated calibration base."
@@ -874,7 +890,7 @@
 
             <div class="setting-row" style="margin-top:4px;">
               <div class="setting-info">
-                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.0.5</span></span>
+                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.0.6</span></span>
                 <span class="setting-desc">8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap</span>
               </div>
               <a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>
@@ -895,6 +911,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=11"></script>
+  <script type="module" src="/static/app.js?v=12"></script>
 </body>
 </html>

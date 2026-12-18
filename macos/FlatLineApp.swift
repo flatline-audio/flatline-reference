@@ -43,16 +43,20 @@ final class TopEdgeTrackingView: NSView {
     }
 }
 
-final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate, WKScriptMessageHandler {
+final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
     private var effectView: NSVisualEffectView!
     private var webView: WKWebView!
     private var serverProcess: Process?
     private var port: Int = 8765
-    private var appVersion: String = "1.0.5"
+    private var appVersion: String = "1.0.6"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
     private var autoHideTopChrome: Bool = false
+    private var statusItem: NSStatusItem?
+    private var trayStatusMenuItem: NSMenuItem?
+    private var trayBypassMenuItem: NSMenuItem?
+    private var isAllowingQuit: Bool = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
@@ -60,6 +64,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         }
         setupDynamicDockIcon()
         setupMenuBar()
+        setupStatusTrayItem()
         setupWindow()
         startBackendAndLoad()
     }
@@ -96,7 +101,104 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        return false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            showMainWindow()
+        }
         return true
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if isAllowingQuit { return true }
+        // Hide to macOS Menu Bar tray so system-wide DSP keeps running silently
+        window.orderOut(nil)
+        return false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        isAllowingQuit = true
+        return .terminateNow
+    }
+
+    private func makeTrayIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: false) { _ in
+            NSColor.black.setStroke()
+            // Subtle uncalibrated wave
+            let wave = NSBezierPath()
+            wave.lineWidth = 1.25
+            wave.move(to: NSPoint(x: 1.5, y: 7.5))
+            wave.curve(to: NSPoint(x: 9.0, y: 13.0), controlPoint1: NSPoint(x: 4.2, y: 7.5), controlPoint2: NSPoint(x: 5.8, y: 13.0))
+            wave.curve(to: NSPoint(x: 16.5, y: 10.2), controlPoint1: NSPoint(x: 12.2, y: 13.0), controlPoint2: NSPoint(x: 13.4, y: 5.5))
+            NSColor.black.withAlphaComponent(0.45).setStroke()
+            wave.stroke()
+            // Crisp flat reference line
+            let line = NSBezierPath()
+            line.lineWidth = 1.75
+            line.lineCapStyle = .round
+            line.move(to: NSPoint(x: 1.5, y: 9.0))
+            line.line(to: NSPoint(x: 16.5, y: 9.0))
+            NSColor.black.setStroke()
+            line.stroke()
+            // Center node
+            let dot = NSBezierPath(ovalIn: NSRect(x: 7.1, y: 7.1, width: 3.8, height: 3.8))
+            NSColor.black.setFill()
+            dot.fill()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
+
+    private func setupStatusTrayItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let btn = item.button {
+            btn.image = makeTrayIcon()
+            btn.toolTip = "FlatLine Reference"
+        }
+        let menu = NSMenu()
+        let statusEntry = NSMenuItem(title: "FlatLine Reference · Ready", action: nil, keyEquivalent: "")
+        statusEntry.isEnabled = false
+        menu.addItem(statusEntry)
+        trayStatusMenuItem = statusEntry
+
+        menu.addItem(NSMenuItem.separator())
+
+        let bypassEntry = NSMenuItem(title: "Calibration Active", action: #selector(toggleBypassFromTray), keyEquivalent: "")
+        bypassEntry.state = .on
+        menu.addItem(bypassEntry)
+        trayBypassMenuItem = bypassEntry
+
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(withTitle: "Open FlatLine Reference", action: #selector(showMainWindow), keyEquivalent: "")
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettingsFromTray), keyEquivalent: ",")
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(withTitle: "Quit FlatLine Reference", action: #selector(quitAppFromTray), keyEquivalent: "q")
+
+        item.menu = menu
+        statusItem = item
+    }
+
+    @objc private func showMainWindow() {
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func openSettingsFromTray() {
+        showMainWindow()
+        toggleSettings()
+    }
+
+    @objc private func toggleBypassFromTray() {
+        webView.evaluateJavaScript("window.__toggleBypassFromNative && window.__toggleBypassFromNative();", completionHandler: nil)
+    }
+
+    @objc private func quitAppFromTray() {
+        isAllowingQuit = true
+        NSApp.terminate(nil)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -132,8 +234,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
         let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(withTitle: "Undo", action: #selector(performSmartUndo), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: #selector(performSmartRedo), keyEquivalent: "Z")
         editMenu.addItem(NSMenuItem.separator())
         editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
@@ -193,6 +295,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
         window.minSize = NSSize(width: 780, height: 560)
         window.appearance = NSAppearance(named: .darkAqua)
         window.center()
+        window.delegate = self
         window.setFrameAutosaveName("FlatLineReferenceMainWindow")
 
         // Root tracking container + native macOS Liquid Glass vibrancy layer
@@ -280,6 +383,13 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
                 if let evt = NSApp.currentEvent {
                     self.window.performDrag(with: evt)
                 }
+
+            case "syncTray":
+                let label = (body["label"] as? String) ?? "FlatLine Reference"
+                let bypassed = (body["bypassed"] as? Bool) ?? false
+                self.trayStatusMenuItem?.title = label
+                self.trayBypassMenuItem?.title = bypassed ? "Calibration Bypassed" : "Calibration Active"
+                self.trayBypassMenuItem?.state = bypassed ? .off : .on
 
             default:
                 break
@@ -387,6 +497,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, 
 
     @objc private func toggleSettings() {
         webView.evaluateJavaScript("window.__toggleSettingsModal && window.__toggleSettingsModal('audio');", completionHandler: nil)
+    }
+
+    @objc private func performSmartUndo() {
+        webView.evaluateJavaScript("window.__eqUndo && window.__eqUndo();", completionHandler: nil)
+    }
+
+    @objc private func performSmartRedo() {
+        webView.evaluateJavaScript("window.__eqRedo && window.__eqRedo();", completionHandler: nil)
     }
 
     @objc private func showAbout() {

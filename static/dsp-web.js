@@ -405,26 +405,48 @@ export class WebAudioEngine {
     this.lastConfig = state;
     if (!this.ctx) return;
 
-    // Disconnect previous chain cleanly
-    try {
-      this.inputNode.disconnect();
-    } catch {}
-    this.inputNode.connect(this.preAnalyser);
+    const now = this.ctx.currentTime;
+    const xfade = 0.015; // 15 ms click-free crossfade between old & new EQ chains
 
-    for (const n of this.filterNodes) {
+    // Fade out previous chain cleanly instead of hard-disconnecting mid-sample
+    const prevChainGain = this._activeChainGain;
+    const prevHead = this._activeChainHead;
+    const prevNodes = this.filterNodes.slice();
+    if (prevChainGain) {
       try {
-        n.disconnect();
+        prevChainGain.gain.cancelScheduledValues(now);
+        prevChainGain.gain.setValueAtTime(prevChainGain.gain.value, now);
+        prevChainGain.gain.linearRampToValueAtTime(0, now + xfade);
       } catch {}
+      setTimeout(() => {
+        try { if (prevHead) this.inputNode.disconnect(prevHead); } catch {}
+        try { prevChainGain.disconnect(); } catch {}
+        for (const n of prevNodes) {
+          try { n.disconnect(); } catch {}
+        }
+      }, 45);
+    } else {
+      try { this.inputNode.disconnect(); } catch {}
+      this.inputNode.connect(this.preAnalyser);
     }
+
+    const chainGain = this.ctx.createGain();
+    chainGain.gain.setValueAtTime(prevChainGain ? 0 : 1, now);
+    if (prevChainGain) {
+      chainGain.gain.linearRampToValueAtTime(1, now + xfade);
+    }
+    chainGain.connect(this.preampNode);
+    this._activeChainGain = chainGain;
+    this._activeChainHead = chainGain;
     this.filterNodes = [];
 
     const curves = computeAllCurves(state, this.ctx.sampleRate);
     const totalPreampDb = curves.headroomDb + (state.outputGainDb || 0);
     const preampLin = Math.pow(10, totalPreampDb / 20);
-    this.preampNode.gain.setTargetAtTime(preampLin, this.ctx.currentTime, 0.015);
+    this.preampNode.gain.setTargetAtTime(preampLin, now, 0.015);
 
     if (state.masterBypass) {
-      this.inputNode.connect(this.preampNode);
+      this.inputNode.connect(chainGain);
       return;
     }
 
@@ -466,15 +488,16 @@ export class WebAudioEngine {
     }
 
     if (this.filterNodes.length === 0) {
-      this.inputNode.connect(this.preampNode);
+      this.inputNode.connect(chainGain);
       return;
     }
 
+    this._activeChainHead = this.filterNodes[0];
     this.inputNode.connect(this.filterNodes[0]);
     for (let i = 0; i < this.filterNodes.length - 1; i++) {
       this.filterNodes[i].connect(this.filterNodes[i + 1]);
     }
-    this.filterNodes[this.filterNodes.length - 1].connect(this.preampNode);
+    this.filterNodes[this.filterNodes.length - 1].connect(chainGain);
   }
 
   async loadAudioFile(file) {
