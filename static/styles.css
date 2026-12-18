@@ -2168,16 +2168,21 @@ body.glass-on .horizon-app {
 
 .horizon-stage .graph-wrap {
   position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
+  inset: 10px !important;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 .horizon-stage #graph-empty-hint {
   top: 106px !important;
 }
 
-/* Floating Top Chrome — 3-Column Non-Overlapping Grid */
+/* Floating Top Chrome — 3-Column Non-Overlapping Grid + Full Empty-Area Window Dragging */
 .horizon-top {
   position: fixed !important;
   top: 0;
@@ -2194,7 +2199,8 @@ body.glass-on .horizon-app {
   border-bottom: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: default;
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
 }
 
@@ -2202,16 +2208,50 @@ body.native-macos .horizon-top {
   padding-left: 82px !important;
 }
 
-.horizon-top > * {
-  pointer-events: auto;
-}
-
 .horizon-top .brand-group {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 4px 12px 4px 5px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  padding: 3px 12px 3px 3px;
+  gap: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.20);
+}
+
+.horizon-top .brand-group .btn-icon,
+.horizon-top .brand-group .brand-mark,
+.horizon-tools .btn-icon {
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.horizon-top .brand-group .btn-icon {
+  border-color: transparent;
+  background: transparent;
+}
+
+.horizon-top .brand-group .btn-icon:hover {
+  background: var(--bg-hover);
+}
+
+.horizon-tools .btn-icon {
+  border-color: transparent;
+  background: transparent;
+}
+
+.horizon-tools .btn-icon:hover {
+  background: var(--bg-hover);
+}
+
+.horizon-tools .btn-icon.active-tool {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
 }
 
 body.glass-on .horizon-top .brand-group,
@@ -2290,14 +2330,15 @@ body.glass-on .horizon-stage .bands-strip {
   margin-left: 2px;
 }
 
-/* Floating Top-Right Tools */
+/* Floating Top-Right Tools (Concentric Circular Capsule) */
 .horizon-tools {
   justify-self: end;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 4px 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  padding: 3px;
+  gap: 2px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.20);
 }
 
 /* Floating Graph Sub-Bar (Phase / Layers / FFT / Scale) */

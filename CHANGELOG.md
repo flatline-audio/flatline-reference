@@ -5,6 +5,15 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.1.1] — 2026-12-18
+
+### Polished
+- **Effortless Window Moving & Resizing:** Restored full empty-area window dragging across the top bar, inset the EQ canvas cleanly (`10px`) from the window bezel so macOS resize edges are effortless to grab, and removed the stray inner graph border line behind the traffic lights.
+- **Concentric Circular Top-Left & Top-Right Capsules:** Made the Search, Brand Mark, `?`, and `⚙` buttons perfectly concentric circles (`28×28`, `999px` radius) inside their outer floating pills.
+- **Single Unified Launch Intro (~5.8s, Icon-Free):** Removed the duplicate pre-load splash and icon mark so the app greets you once with clean SF Pro typography and **`by DHI`** for ~5.8 seconds (click or press any key to enter early).
+
+---
+
 ## [v1.1.0] — 2026-12-18
 
 ### Major Redesign — Horizon Canvas Interface · Industry-Standard Metering · Apple HIG Dock Icons

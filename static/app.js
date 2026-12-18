@@ -455,7 +455,7 @@ function initLaunchIntro() {
       proqCanvas && proqCanvas.resize();
     }, 430);
   };
-  const autoTimer = setTimeout(dismiss, 2400);
+  const autoTimer = setTimeout(dismiss, 5800);
   el.addEventListener('click', dismiss, { once: true });
   const onKey = () => {
     dismiss();

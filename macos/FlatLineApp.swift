@@ -49,7 +49,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var webView: WKWebView!
     private var serverProcess: Process?
     private var port: Int = 8765
-    private var appVersion: String = "1.1.0"
+    private var appVersion: String = "1.1.1"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
     private var autoHideTopChrome: Bool = false
@@ -343,16 +343,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
 
+        // Clean minimal pre-load backdrop (no duplicate intro before web app's single intro)
         let splash = """
-        <!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;
-        background:transparent;color:#94a3b8;font-family:-apple-system,'SF Pro Text','SF Pro Display',sans-serif;-webkit-font-smoothing:antialiased;">
-        <div style="text-align:center;max-width:520px;padding:0 28px;">
-          <div style="color:#f8fafc;font-size:20px;font-weight:700;letter-spacing:-0.025em;margin-bottom:14px;">FlatLine Reference</div>
-          <div style="color:#cbd5e1;font-size:14.5px;line-height:1.55;font-weight:400;margin-bottom:14px;">
-            “Flatten any headphone, simulate any reference, and sculpt every frequency with uncompressed studio precision.”
-          </div>
-          <div style="color:#64748b;font-size:11.5px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;">by DHI</div>
-        </div></body></html>
+        <!doctype html><html><body style="margin:0;height:100vh;background:transparent;"></body></html>
         """
         webView.loadHTMLString(splash, baseURL: nil)
 
