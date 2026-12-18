@@ -1431,6 +1431,11 @@ function bindAllEvents() {
     if (e.target === $('spotlight-backdrop')) closeSpotlight();
   });
   $('settings-meter-select')?.addEventListener('change', (e) => applyMeterMode(e.target.value, true));
+  $('meter-mode-tag')?.addEventListener('click', () => {
+    const order = ['vu_tp', 'true_peak', 'lufs'];
+    const next = order[(order.indexOf(state.meterMode) + 1) % order.length];
+    applyMeterMode(next, true);
+  });
 
   // Native macOS Liquid Glass window dragging on empty topbar space + top-edge hover reveal
   if (window.__FLATLINE_NATIVE_MACOS__) {
@@ -2128,6 +2133,7 @@ async function handleAudioFile(file) {
     $('file-opt').disabled = false;
     $('file-opt').textContent = `Track: ${info.name}`;
     $('standalone-source-select').value = 'file';
+    $('standalone-dock')?.classList.add('has-file');
     $('track-label').textContent = info.name;
     $('play-btn').textContent = '■ Stop';
     webAudio.applyDspConfig(state);

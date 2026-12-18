@@ -49,7 +49,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var webView: WKWebView!
     private var serverProcess: Process?
     private var port: Int = 8765
-    private var appVersion: String = "1.1.1"
+    private var appVersion: String = "1.1.2"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
     private var autoHideTopChrome: Bool = false

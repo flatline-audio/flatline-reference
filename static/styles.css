@@ -2161,42 +2161,47 @@ body.glass-on .horizon-app {
   inset: 0;
   width: 100vw;
   height: 100vh;
+  padding: 0 !important;
+  gap: 0 !important;
+  border: none !important;
   background: transparent !important;
   grid-column: auto !important;
   grid-row: auto !important;
 }
 
-.horizon-stage .graph-wrap {
-  position: fixed;
+.horizon-stage .graph-container {
+  position: fixed !important;
   inset: 10px !important;
   width: auto !important;
   height: auto !important;
+  min-height: 0 !important;
   margin: 0 !important;
   border: none !important;
   border-radius: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
+  overflow: visible !important;
 }
 
 .horizon-stage #graph-empty-hint {
-  top: 106px !important;
+  top: 112px !important;
 }
 
-/* Floating Top Chrome — 3-Column Non-Overlapping Grid + Full Empty-Area Window Dragging */
+/* Floating Top Chrome — Left Brand + Right Tools (flex space-between), with 50%-Centered Fixed Island */
 .horizon-top {
   position: fixed !important;
   top: 0;
   left: 0;
   right: 0;
-  height: 54px;
+  height: 52px;
   z-index: 32;
-  display: grid !important;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  display: flex !important;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   padding: 8px 16px !important;
   background: transparent !important;
-  border-bottom: none !important;
+  border: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   pointer-events: auto;
@@ -2209,12 +2214,13 @@ body.native-macos .horizon-top {
 }
 
 .horizon-top .brand-group {
+  justify-self: start;
   background: var(--bg-panel);
-  border: 1px solid var(--border);
+  border: none !important;
   border-radius: 999px;
   padding: 3px 12px 3px 3px;
   gap: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.20);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.16);
 }
 
 .horizon-top .brand-group .btn-icon,
@@ -2265,18 +2271,22 @@ body.glass-on .horizon-stage .bands-strip {
   -webkit-backdrop-filter: blur(26px) saturate(175%);
 }
 
-/* Floating Dynamic-Island Signal Pill */
+/* Floating Dynamic-Island Signal Pill (Borderless Liquid Glass, Pixel-Perfect 50% Window Center) */
 .horizon-island {
-  justify-self: center;
-  max-width: 100%;
+  position: fixed;
+  top: 9px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 34;
+  max-width: calc(100vw - 260px);
   display: inline-flex !important;
   align-items: center;
   gap: 4px;
   padding: 4px 5px 4px 8px !important;
   border-radius: 999px !important;
   background: var(--bg-panel);
-  border: 1px solid var(--border-strong) !important;
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.32);
+  border: none !important;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.24);
   overflow: hidden;
 }
 
@@ -2330,29 +2340,31 @@ body.glass-on .horizon-stage .bands-strip {
   margin-left: 2px;
 }
 
-/* Floating Top-Right Tools (Concentric Circular Capsule) */
+/* Floating Top-Right Tools (Borderless Concentric Circular Capsule) */
 .horizon-tools {
   justify-self: end;
   background: var(--bg-panel);
-  border: 1px solid var(--border);
+  border: none !important;
   border-radius: 999px;
   padding: 3px;
   gap: 2px !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.20);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.16);
 }
 
-/* Floating Graph Sub-Bar (Phase / Layers / FFT / Scale) */
+/* Floating Graph Sub-Bar (Centered Directly Below Dynamic-Island Pill) */
 .horizon-subbar {
   position: fixed !important;
-  top: 56px;
-  right: 16px;
+  top: 54px;
+  left: 50%;
+  right: auto !important;
+  transform: translateX(-50%);
   z-index: 26;
   height: auto !important;
-  padding: 3px 6px !important;
+  padding: 3px 8px !important;
   border-radius: 999px;
   background: var(--bg-panel);
-  border: 1px solid var(--border) !important;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.20);
+  border: none !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
 }
 
 .horizon-subbar .stage-title-wrap {
@@ -2419,37 +2431,38 @@ body.glass-on .spotlight-card {
   color: var(--text-muted) !important;
 }
 
-/* Floating Band Strip & Floating Band Inspector (Dynamic Collision-Free Stacking via --dock-h) */
+/* Floating Band Strip & Floating Band Inspector (Borderless, Dynamic Stacking via --dock-h) */
 .horizon-stage .bands-strip {
   position: fixed;
-  bottom: calc(var(--dock-h, 70px) + 22px);
+  bottom: calc(var(--dock-h, 54px) + 22px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 24;
   width: max-content;
   max-width: calc(100vw - 28px);
   height: auto !important;
-  min-height: 34px;
+  min-height: 32px;
   padding: 4px 10px !important;
   border-radius: 999px;
   background: var(--bg-panel);
-  border: 1px solid var(--border) !important;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  border: none !important;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.22);
   gap: 8px;
 }
 
 .horizon-stage #band-inspector {
   position: fixed !important;
-  bottom: calc(var(--dock-h, 70px) + 64px) !important;
+  bottom: calc(var(--dock-h, 54px) + 62px) !important;
   left: 50% !important;
   transform: translateX(-50%) !important;
   z-index: 25;
   max-width: calc(100vw - 28px);
-  border-radius: 16px !important;
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.42);
+  border: none !important;
+  border-radius: 18px !important;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.32);
 }
 
-/* Floating Bottom Liquid Glass Instrument Dock */
+/* Floating Bottom Liquid Glass Instrument Dock (Sleek Single-Row Option 01 Prototype Style) */
 .horizon-dock {
   position: fixed !important;
   bottom: 14px;
@@ -2459,20 +2472,59 @@ body.glass-on .spotlight-card {
   width: max-content;
   max-width: calc(100vw - 24px);
   height: auto !important;
-  min-height: 64px;
-  padding: 8px 14px !important;
-  border-radius: 18px;
+  min-height: 48px;
+  padding: 6px 14px !important;
+  border-radius: 20px;
   background: var(--bg-panel);
-  border: 1px solid var(--border-strong) !important;
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.40);
-  gap: 12px !important;
+  border: none !important;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28);
+  gap: 10px !important;
+  align-items: center !important;
+}
+
+.horizon-dock .dock-section {
+  gap: 2px;
+  max-width: none;
+}
+
+.horizon-dock #system-dock .dock-row:nth-child(2),
+.horizon-dock #standalone-dock:not(.has-file) .dock-row:nth-child(2) {
+  display: none !important;
+}
+
+.horizon-dock .btn,
+.horizon-dock .select-clean,
+.horizon-dock .segmented,
+.horizon-dock .headroom-readout-btn {
+  border-radius: 999px !important;
+  border-color: transparent !important;
+}
+
+.horizon-dock .select-clean {
+  background: var(--bg-elevated);
+  padding: 4px 10px;
+}
+
+.horizon-dock .knob-group {
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+
+.horizon-dock .knob-header {
+  gap: 5px;
+}
+
+.horizon-dock .meter-box {
+  min-width: 158px;
+  gap: 2px;
 }
 
 .dock-engine-seg {
   flex-shrink: 0;
 }
 
-/* Dual Meter True Peak Tick & Mode Badge */
+/* Dual Meter True Peak Tick & Clickable Mode Badge */
 .meter-track {
   position: relative;
 }
@@ -2493,12 +2545,23 @@ body.glass-on .spotlight-card {
 
 .meter-mode-tag {
   font-size: 9.5px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: none;
   color: var(--accent);
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.14s ease, transform 0.12s ease;
+}
+
+.meter-mode-tag:hover {
+  filter: brightness(1.15);
+}
+
+.meter-mode-tag:active {
+  transform: scale(0.95);
 }
 
 /* Zero-Overlap Responsive Breakpoints for Horizon Canvas */

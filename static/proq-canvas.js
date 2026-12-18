@@ -11,7 +11,7 @@ export const BAND_COLORS = [
   '#e879f9',
 ];
 
-const PAD = { left: 48, right: 24, top: 76, bottom: 118 };
+const PAD = { left: 48, right: 24, top: 96, bottom: 108 };
 const LOG_MIN = Math.log10(20);
 const LOG_MAX = Math.log10(20000);
 

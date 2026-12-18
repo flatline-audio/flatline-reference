@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FlatLine Reference — Calibration &amp; Parametric EQ Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=14" />
+  <link rel="stylesheet" href="/static/styles.css?v=15" />
 </head>
 <body class="glass-on">
   <!-- Minimal Launch Introduction Screen (Single Unified Intro, No Icon) -->
@@ -584,7 +584,9 @@
           <button id="clip-fix-btn" class="clip-pill hidden"
             data-help-title="True Peak Exceeded 0 dBTP — Click to Clean Trim"
             data-help="Automatically reduces Output Trim by the exact overshoot so your audio stays 100% uncompressed and clip-free.">CLIP · Fix</button>
-          <span id="meter-mode-tag" class="meter-mode-tag">VU+TP</span>
+          <button id="meter-mode-tag" class="meter-mode-tag" type="button"
+            data-help-title="Switch Output Metering Standard"
+            data-help="Click to cycle between Analog VU + True Peak (VU+TP), 4× True Peak (dBTP), and EBU R128 Momentary Loudness (LUFS).">VU+TP</button>
           <span id="engine-state">IDLE</span>
         </div>
       </div>
@@ -894,7 +896,7 @@
 
             <div class="setting-row" style="margin-top:4px;">
               <div class="setting-info">
-                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.1.1</span></span>
+                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.1.2</span></span>
                 <span class="setting-desc">8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap</span>
               </div>
               <a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>
@@ -915,6 +917,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=14"></script>
+  <script type="module" src="/static/app.js?v=15"></script>
 </body>
 </html>

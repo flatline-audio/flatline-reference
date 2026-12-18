@@ -5,6 +5,16 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.1.2] — 2026-12-18
+
+### Refined — True Centering, Borderless Liquid Glass & Option 01 Single-Row Dock
+- **True 50% Centered Top Architecture:** Centered the Dynamic-Island Signal Pill dead-center in the window (`1fr auto 1fr`) and centered the Phase / Layers / FFT / Scale pill directly beneath it.
+- **Borderless Window & Floating Glass:** Removed the stray `.graph-container` outer border behind the macOS traffic lights and removed heavy outer borders across floating capsules in favor of pure translucent Liquid Glass depth.
+- **Option 01 Single-Row Bottom Dock:** Streamlined the floating bottom dock into a sleek, compact single-row pill with rounded controls, inline Mix/Trim sliders, and zero verbose status lines (showing the scrubber only when a local audio file is loaded).
+- **1-Click Metering Mode Toggle:** Clicking the **`VU+TP` / `dBTP` / `LUFS`** badge right inside the stereo meter now cycles all 3 industry-standard metering engines live.
+
+---
+
 ## [v1.1.1] — 2026-12-18
 
 ### Polished
