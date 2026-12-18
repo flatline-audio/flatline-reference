@@ -1,6 +1,6 @@
 # FlatLine Reference
 
-A **cross-platform (macOS & Windows)** studio headphone calibration, reference simulation, and unlimited Pro-Q parametric EQ app—inspired by Sonarworks SoundID Reference & FabFilter Pro-Q4.
+A **cross-platform (macOS & Windows)** studio headphone calibration, reference simulation, and unlimited Parametric EQ app—built around an uncompressed 64-bit mastering DSP engine and the edge-to-edge Horizon Canvas interface.
 
 **Official Download Page:** https://flatline-audio.github.io/
 
@@ -10,7 +10,7 @@ A **cross-platform (macOS & Windows)** studio headphone calibration, reference s
 - **8,850+ AutoEq Headphone & IEM Profiles** — Searchable catalog (`oratory1990`, `crinacle`, `Rtings`, `Innerfidelity`, etc.) with local offline caching.
 - **Zero-Driver System Audio Calibration** — Calibrate Spotify, Apple Music, YouTube, and DAWs directly into any headphones, Bluetooth IEMs, USB DAC, or studio interface (native **CoreAudio Process Tap** on macOS 14.2+, **WASAPI / EqualizerAPO** on Windows 10/11).
 - **Headphone-to-Headphone Simulation** — Flatten your worn earphones/headphones and imprint another model's exact acoustic signature (e.g., Shure SE215 → Audeze LCD-2).
-- **Unlimited Pro-Q Parametric EQ** — Double-click to add bands, drag Freq/Gain, scroll wheel for Q, 8 filter shapes (`Bell`, `Low Shelf`, `High Shelf`, `Low Cut`, `High Cut`, `Notch`, `Band Pass`, `Tilt`), `12–48 dB/oct` slopes, Band Solo, and double-click-to-reset on every control.
+- **Unlimited Parametric EQ** — Double-click to add bands, drag Freq/Gain, scroll wheel for Q, 8 filter shapes (`Bell`, `Low Shelf`, `High Shelf`, `Low Cut`, `High Cut`, `Notch`, `Band Pass`, `Tilt`), `12–48 dB/oct` slopes, Band Solo, Undo/Redo, A/B compare, and double-click-to-reset on every control.
 - **Perceptual `Auto-Loud` + Transparent Limiter** — Matches bypass loudness with a bit-transparent `-0.5 dBFS` stereo-linked brickwall peak limiter (`Auto-Loud`, `Safe Peak`, and `Unity 0 dB` modes).
 - **Live FFT Spectrum with History Peaks** — `Slow / Normal / Fast` response speeds + `Auto Decay` and `Max Hold ∞` peak history.
 - **6 Studio Themes** — `Obsidian Dark`, `macOS Light`, `Black (OLED)`, `Warm Taupe`, `Direct (Metering)`, and `Custom…` with automatic WCAG font contrast and correlated curve saturation.
@@ -27,7 +27,7 @@ A **cross-platform (macOS & Windows)** studio headphone calibration, reference s
 4. For system-wide Mac audio: switch to **System macOS → Direct Tap**, pick your headphones or DAC, click **Start DSP**, and allow **System Audio Recording** when prompted.
 
 ### Windows (Windows 10 / 11)
-The DSP engine, 8,850+ AutoEq catalog, Pro-Q studio UI, and EqualizerAPO `.txt` export are cross-platform:
+The DSP engine, 8,850+ AutoEq catalog, Parametric EQ studio UI, and EqualizerAPO `.txt` export are cross-platform:
 ```powershell
 git clone https://github.com/flatline-audio/flatline-reference.git
 cd flatline-reference
@@ -36,7 +36,7 @@ python -m venv .venv
 pip install -r requirements.txt
 python -m uvicorn server:app --host 127.0.0.1 --port 8765
 ```
-Open **`http://127.0.0.1:8765`** in Edge/Chrome, or export your calibrated + custom Pro-Q curve directly into **EqualizerAPO** (`⚙ → Export ParametricEQ (.txt)`). *(A standalone Windows `.exe` installer is planned for upcoming releases.)*
+Open **`http://127.0.0.1:8765`** in Edge/Chrome, or export your calibrated + Parametric EQ curve directly into **EqualizerAPO** (`⚙ Settings → General & Data → Export ParametricEQ (.txt)`). *(A standalone Windows `.exe` installer is planned for upcoming releases.)*
 
 ---
 

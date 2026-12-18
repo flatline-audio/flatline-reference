@@ -49,6 +49,7 @@ const state = {
   autoHideTopChrome: localStorage.getItem('flatline_autohide_top') === 'true',
   sidebarAutoHide: localStorage.getItem('flatline_sidebar_autohide') === 'true',
   helpHintsEnabled: localStorage.getItem('flatline_help_hints') !== 'false',
+  meterMode: localStorage.getItem('flatline_meter_mode') || 'vu_tp', // 'vu_tp' | 'true_peak' | 'lufs'
   engineMode: 'standalone', // 'standalone' | 'system'
 
   sourceProfile: null,
@@ -374,6 +375,53 @@ const SETTINGS_TITLES = {
   general: 'General & Data',
   about: 'Shortcuts & About',
 };
+
+function openSpotlight(tab = 'source') {
+  closeAllPopovers();
+  const bd = $('spotlight-backdrop');
+  if (!bd) return;
+  bd.classList.remove('hidden');
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.sidebar-pane').forEach((p) => p.classList.toggle('active', p.id === `pane-${tab}`));
+  if (tab === 'source') setTimeout(() => $('source-search')?.focus(), 40);
+  else if (tab === 'simulate') setTimeout(() => $('sim-search')?.focus(), 40);
+}
+
+function closeSpotlight() {
+  $('spotlight-backdrop')?.classList.add('hidden');
+}
+
+function toggleSpotlight(tab = 'source') {
+  const bd = $('spotlight-backdrop');
+  if (!bd) return;
+  if (bd.classList.contains('hidden')) openSpotlight(tab);
+  else closeSpotlight();
+}
+
+const METER_META = {
+  vu_tp: {
+    tag: 'VU+TP',
+    desc: 'Smooth 300 ms moving-coil Analog VU bar (0 VU = -18 dBFS) paired with a 4× oversampled True Peak (dBTP) safety tick.',
+  },
+  true_peak: {
+    tag: 'dBTP',
+    desc: 'ITU-R BS.1770-4 4× oversampled True Peak metering — catches real inter-sample DAC clipping (Apple Music / Spotify mastering standard).',
+  },
+  lufs: {
+    tag: 'LUFS',
+    desc: 'EBU R128 400 ms K-weighted Momentary Loudness (LUFS) matching human ear perception, paired with a True Peak safety tick.',
+  },
+};
+
+function applyMeterMode(mode, announce = false) {
+  state.meterMode = METER_META[mode] ? mode : 'vu_tp';
+  localStorage.setItem('flatline_meter_mode', state.meterMode);
+  const meta = METER_META[state.meterMode];
+  if ($('settings-meter-select')) $('settings-meter-select').value = state.meterMode;
+  if ($('settings-meter-desc')) $('settings-meter-desc').textContent = meta.desc;
+  if ($('meter-mode-tag')) $('meter-mode-tag').textContent = meta.tag;
+  if (announce) showToast(`Metering: ${meta.tag}`);
+}
 
 function openSettingsModal(tab = 'audio') {
   closeAllPopovers();
@@ -1362,17 +1410,27 @@ function bindAllEvents() {
     });
   }
 
-  // Sidebar Auto-Hide / Focus Mode + Left-Edge Hover Reveal
-  $('sidebar-toggle-btn').addEventListener('click', () => {
-    applySidebarMode(!state.sidebarAutoHide, true);
+  // Dynamic --dock-h observer so Band Strip & Band Inspector NEVER overlap Bottom Dock at any window width
+  const dockEl = document.querySelector('.horizon-dock');
+  if (dockEl && typeof ResizeObserver !== 'undefined') {
+    const syncDockHeight = () => {
+      const h = Math.ceil(dockEl.getBoundingClientRect().height);
+      if (h > 0) document.documentElement.style.setProperty('--dock-h', `${h}px`);
+    };
+    new ResizeObserver(syncDockHeight).observe(dockEl);
+    syncDockHeight();
+  }
+
+  // Horizon Canvas ⌘K Spotlight Library + Dynamic-Island Signal Pill Triggers
+  $('sidebar-toggle-btn').addEventListener('click', () => toggleSpotlight('source'));
+  $('island-source-btn')?.addEventListener('click', () => openSpotlight('source'));
+  $('island-target-btn')?.addEventListener('click', () => openSpotlight('simulate'));
+  $('island-presets-btn')?.addEventListener('click', () => openSpotlight('presets'));
+  $('close-spotlight-btn')?.addEventListener('click', closeSpotlight);
+  $('spotlight-backdrop')?.addEventListener('click', (e) => {
+    if (e.target === $('spotlight-backdrop')) closeSpotlight();
   });
-  $('sidebar-hover-zone').addEventListener('mouseenter', showSidebarPeek);
-  $('sidebar-hover-zone').addEventListener('click', showSidebarPeek);
-  $('sidebar').addEventListener('mouseenter', showSidebarPeek);
-  $('sidebar').addEventListener('mouseleave', scheduleSidebarHide);
-  $('sidebar').addEventListener('focusout', () => {
-    if (!$('sidebar').matches(':hover')) scheduleSidebarHide();
-  });
+  $('settings-meter-select')?.addEventListener('change', (e) => applyMeterMode(e.target.value, true));
 
   // Native macOS Liquid Glass window dragging on empty topbar space + top-edge hover reveal
   if (window.__FLATLINE_NATIVE_MACOS__) {
@@ -1465,6 +1523,10 @@ function bindAllEvents() {
     if (e.key === 'Escape') {
       closeAllPopovers();
       closeSettingsModal();
+      closeSpotlight();
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      toggleSpotlight('source');
     } else if ((e.metaKey || e.ctrlKey) && e.key === ',') {
       e.preventDefault();
       toggleSettingsModal('audio');
@@ -2083,11 +2145,56 @@ function dbToMeterPct(db) {
   return Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
 }
 
-function updateMeters(lDb, rDb, activeLabel, srLabel) {
-  $('meter-l').style.width = `${dbToMeterPct(lDb)}%`;
-  $('meter-r').style.width = `${dbToMeterPct(rDb)}%`;
-  $('meter-l-db').textContent = lDb <= -60 ? '-∞' : `${lDb.toFixed(1)}`;
-  $('meter-r-db').textContent = rDb <= -60 ? '-∞' : `${rDb.toFixed(1)}`;
+function updateMeters(m, activeLabel, srLabel) {
+  const mode = state.meterMode || 'vu_tp';
+  const tpL = m.tpL ?? m.outL ?? -90;
+  const tpR = m.tpR ?? m.outR ?? -90;
+  const vuL = m.vuL ?? m.outL ?? -90;
+  const vuR = m.vuR ?? m.outR ?? -90;
+  const lufs = m.lufs ?? -70;
+
+  let barL = vuL;
+  let barR = vuR;
+  let txtL = '';
+  let txtR = '';
+
+  if (mode === 'true_peak') {
+    barL = tpL;
+    barR = tpR;
+    txtL = tpL <= -60 ? '-∞' : `${tpL.toFixed(1)}`;
+    txtR = tpR <= -60 ? '-∞' : `${tpR.toFixed(1)}`;
+  } else if (mode === 'lufs') {
+    // Map -60..0 LUFS cleanly onto stereo bars + display Momentary LUFS
+    barL = lufs;
+    barR = lufs;
+    txtL = lufs <= -58 ? '-∞' : `${lufs.toFixed(1)}`;
+    txtR = 'LUFS';
+  } else {
+    // Dual Analog VU (smooth 300ms bar) + True Peak tick
+    barL = vuL;
+    barR = vuR;
+    txtL = tpL <= -60 ? '-∞' : `${tpL.toFixed(1)}`;
+    txtR = tpR <= -60 ? '-∞' : `${tpR.toFixed(1)}`;
+  }
+
+  $('meter-l').style.width = `${dbToMeterPct(barL)}%`;
+  $('meter-r').style.width = `${dbToMeterPct(barR)}%`;
+
+  const tpLPct = dbToMeterPct(tpL);
+  const tpRPct = dbToMeterPct(tpR);
+  const tickL = $('meter-tp-l');
+  const tickR = $('meter-tp-r');
+  if (tickL) {
+    tickL.style.left = `${Math.min(98.5, tpLPct)}%`;
+    tickL.style.opacity = tpLPct > 1 ? '1' : '0';
+  }
+  if (tickR) {
+    tickR.style.left = `${Math.min(98.5, tpRPct)}%`;
+    tickR.style.opacity = tpRPct > 1 ? '1' : '0';
+  }
+
+  $('meter-l-db').textContent = txtL;
+  $('meter-r-db').textContent = txtR;
   $('engine-state').textContent = activeLabel;
   $('engine-sr').textContent = srLabel;
 }
@@ -2110,10 +2217,9 @@ function tickFrame() {
     telemetry = { mode: 'standalone', ...t };
     updateClipBadge(t.clipOverDb || 0);
     updateMeters(
-      t.outL,
-      t.outR,
+      { outL: t.outL, outR: t.outR, tpL: t.tpL, tpR: t.tpR, vuL: t.vuL, vuR: t.vuR, lufs: t.lufs },
       t.active ? (state.masterBypass ? 'BYPASSED' : 'PURE DSP') : 'IDLE',
-      `${(t.sampleRate / 1000).toFixed(1)} kHz · WebAudio`
+      `${(t.sampleRate / 1000).toFixed(1)} kHz`
     );
 
     const prog = webAudio.getProgress();
@@ -2125,12 +2231,11 @@ function tickFrame() {
     const st = state.systemTelemetry;
     telemetry = { mode: 'system', ...st };
     updateClipBadge(st.clip_over_db || 0);
-    const modeTag = { natural: '2× ANALOG', zero: 'ZERO LAT', linear: 'LIN PHASE' }[state.phaseMode] || 'PURE 64-BIT';
+    const modeTag = { natural: '2× ANALOG', zero: 'ZERO LAT', linear: 'LIN PHASE' }[state.phaseMode] || '64-BIT';
     updateMeters(
-      st.out_l,
-      st.out_r,
+      { outL: st.out_l, outR: st.out_r, tpL: st.tp_l, tpR: st.tp_r, vuL: st.vu_l, vuR: st.vu_r, lufs: st.lufs },
       st.running ? (state.masterBypass ? 'BYPASSED' : modeTag) : 'STOPPED',
-      state.phaseMode === 'natural' ? '96 kHz (2×) · 64-bit' : '48.0 kHz · 64-bit'
+      state.phaseMode === 'natural' ? '96 kHz' : '48 kHz'
     );
   }
 
@@ -2145,6 +2250,7 @@ async function init() {
   applyTheme(state.theme);
   applyGlassMode(state.glassEnabled, false);
   applyAutoHideTopChrome(state.autoHideTopChrome, false);
+  applyMeterMode(state.meterMode, false);
   initLaunchIntro();
 
   proqCanvas = new ProQCanvas($('eq-canvas'), {

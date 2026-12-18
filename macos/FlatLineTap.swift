@@ -378,6 +378,19 @@ final class RealTimeDSP: @unchecked Sendable {
     private var xfadeRemaining: Int = 0
     private var xfadeTotal: Int = 720
 
+    // Industry-standard metering states (4x True Peak dBTP, 300ms Analog VU, 400ms K-Weighted LUFS)
+    private var tpHistL: (Double, Double, Double, Double) = (0, 0, 0, 0)
+    private var tpHistR: (Double, Double, Double, Double) = (0, 0, 0, 0)
+    private var tpPeakL: Double = 1e-5
+    private var tpPeakR: Double = 1e-5
+    private var vuEnvL: Double = 1e-10
+    private var vuEnvR: Double = 1e-10
+    // ITU-R BS.1770-4 K-Weighting (48 kHz standard coefficients: Stage 1 High-Shelf + Stage 2 RLB High-Pass)
+    private var kw1L1: Double = 0, kw1L2: Double = 0, kw2L1: Double = 0, kw2L2: Double = 0
+    private var kw1R1: Double = 0, kw1R2: Double = 0, kw2R1: Double = 0, kw2R2: Double = 0
+    private var lufsMsL: Double = 1e-10
+    private var lufsMsR: Double = 1e-10
+
     // Rolling 2048-sample mono ring for FFT
     private let fftSize = 2048
     private var fftRing: [Float]
@@ -467,11 +480,15 @@ final class RealTimeDSP: @unchecked Sendable {
         let nSec = secs.count
         let targetGain = preampLin
         let gainAlpha = 1.0 - exp(-1.0 / max(1.0, 0.008 * sampleRate))
+        let vuAlpha = 1.0 - exp(-1.0 / max(1.0, 0.300 * sampleRate))
+        let lufsAlpha = 1.0 - exp(-1.0 / max(1.0, 0.400 * sampleRate))
 
         var pkInL: Float = 1e-5
         var pkInR: Float = 1e-5
         var pkOutL: Float = 1e-5
         var pkOutR: Float = 1e-5
+        var blockTpL: Double = 1e-5
+        var blockTpR: Double = 1e-5
         var maxOver: Double = 0.0
 
         for i in 0..<frames {
@@ -517,14 +534,58 @@ final class RealTimeDSP: @unchecked Sendable {
                 xfadeRemaining -= 1
             }
 
-            // ZERO compression / ZERO always-on limiter! Honest clip detection + DAC overflow clamp
-            let pk = max(abs(yL), abs(yR))
+            // 4x Oversampled Inter-Sample True Peak (Catmull-Rom cubic interpolation at t=0.25, 0.5, 0.75)
+            tpHistL = (tpHistL.1, tpHistL.2, tpHistL.3, yL)
+            tpHistR = (tpHistR.1, tpHistR.2, tpHistR.3, yR)
+            @inline(__always) func interpPeak(_ p: (Double, Double, Double, Double)) -> Double {
+                let p0 = p.0, p1 = p.1, p2 = p.2, p3 = p.3
+                var m = max(abs(p1), abs(p2))
+                let a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3
+                let b = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3
+                let c = -0.5 * p0 + 0.5 * p2
+                let d = p1
+                let v1 = abs(((a * 0.25 + b) * 0.25 + c) * 0.25 + d)
+                let v2 = abs(((a * 0.50 + b) * 0.50 + c) * 0.50 + d)
+                let v3 = abs(((a * 0.75 + b) * 0.75 + c) * 0.75 + d)
+                if v1 > m { m = v1 }
+                if v2 > m { m = v2 }
+                if v3 > m { m = v3 }
+                return m
+            }
+            let curTpL = interpPeak(tpHistL)
+            let curTpR = interpPeak(tpHistR)
+            if curTpL > blockTpL { blockTpL = curTpL }
+            if curTpR > blockTpR { blockTpR = curTpR }
+
+            // ZERO compression / ZERO always-on limiter! Honest True-Peak clip detection + DAC overflow clamp
+            let pk = max(curTpL, curTpR)
             if pk > 0.989 {
                 let ov = 20.0 * log10(pk / 0.989)
                 if ov > maxOver { maxOver = ov }
             }
             if yL > 0.999 { yL = 0.999 } else if yL < -0.999 { yL = -0.999 }
             if yR > 0.999 { yR = 0.999 } else if yR < -0.999 { yR = -0.999 }
+
+            // 300ms Analog VU ballistics (mean-square envelope)
+            vuEnvL += (yL * yL - vuEnvL) * vuAlpha
+            vuEnvR += (yR * yR - vuEnvR) * vuAlpha
+
+            // ITU-R BS.1770-4 K-Weighting (48kHz) -> 400ms Momentary LUFS
+            let k1L = 1.53512485958697 * yL + kw1L1
+            kw1L1 = -2.69169618940638 * yL - (-1.69065929318241) * k1L + kw1L2
+            kw1L2 = 1.19839281085285 * yL - (0.73248077421585) * k1L
+            let k2L = 1.0 * k1L + kw2L1
+            kw2L1 = -2.0 * k1L - (-1.99004745483398) * k2L + kw2L2
+            kw2L2 = 1.0 * k1L - (0.99007225036621) * k2L
+            lufsMsL += (k2L * k2L - lufsMsL) * lufsAlpha
+
+            let k1R = 1.53512485958697 * yR + kw1R1
+            kw1R1 = -2.69169618940638 * yR - (-1.69065929318241) * k1R + kw1R2
+            kw1R2 = 1.19839281085285 * yR - (0.73248077421585) * k1R
+            let k2R = 1.0 * k1R + kw2R1
+            kw2R1 = -2.0 * k1R - (-1.99004745483398) * k2R + kw2R2
+            kw2R2 = 1.0 * k1R - (0.99007225036621) * k2R
+            lufsMsR += (k2R * k2R - lufsMsR) * lufsAlpha
 
             let oLf = Float(yL)
             let oRf = Float(yR)
@@ -544,6 +605,8 @@ final class RealTimeDSP: @unchecked Sendable {
         inPeakR = pkInR
         outPeakL = pkOutL
         outPeakR = pkOutR
+        tpPeakL = blockTpL
+        tpPeakR = blockTpR
         if maxOver > blockClipOverDb { blockClipOverDb = maxOver }
         os_unfair_lock_unlock(&lock)
     }
@@ -556,6 +619,11 @@ final class RealTimeDSP: @unchecked Sendable {
         let inR = 20.0 * log10(Double(max(inPeakR, 1e-5)))
         let outL = 20.0 * log10(Double(max(outPeakL, 1e-5)))
         let outR = 20.0 * log10(Double(max(outPeakR, 1e-5)))
+        let tpL = 20.0 * log10(max(tpPeakL, 1e-5))
+        let tpR = 20.0 * log10(max(tpPeakR, 1e-5))
+        let vuL = 10.0 * log10(max(vuEnvL, 1e-9)) + 3.01
+        let vuR = 10.0 * log10(max(vuEnvR, 1e-9)) + 3.01
+        let lufs = -0.691 + 10.0 * log10(max(lufsMsL + lufsMsR, 1e-9))
         let clipOv = blockClipOverDb
         blockClipOverDb = 0.0
         let tailLen = fftSize - wIdx
@@ -591,6 +659,11 @@ final class RealTimeDSP: @unchecked Sendable {
             "in_r": (inR * 10.0).rounded() / 10.0,
             "out_l": (outL * 10.0).rounded() / 10.0,
             "out_r": (outR * 10.0).rounded() / 10.0,
+            "tp_l": (tpL * 10.0).rounded() / 10.0,
+            "tp_r": (tpR * 10.0).rounded() / 10.0,
+            "vu_l": (vuL * 10.0).rounded() / 10.0,
+            "vu_r": (vuR * 10.0).rounded() / 10.0,
+            "lufs": (lufs * 10.0).rounded() / 10.0,
             "clip_over_db": (clipOv * 10.0).rounded() / 10.0,
             "spectrum": spectrum,
         ]

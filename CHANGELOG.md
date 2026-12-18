@@ -5,6 +5,24 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.1.0] — 2026-12-18
+
+### Major Redesign — Horizon Canvas Interface · Industry-Standard Metering · Apple HIG Dock Icons
+- **Horizon Canvas Architectural Redesign:**
+  - Replaced the traditional sidebar/dock layout with a **100% edge-to-edge full-bleed Parametric EQ canvas**.
+  - Added a floating **Dynamic-Island Signal Pill** at top-center (`Headphone ▾ → Target / Sim ▾ · Presets · ACTIVE`) — click any segment or press **`⌘K`** to open the translucent **Spotlight Library** overlay (8,850+ headphones, Target/Simulation, Saved Presets, `+ Import .txt`).
+  - Added a floating **Liquid Glass Bottom Instrument Dock** (Audio Mode, Transport / Direct Tap, Cal/Mix/EQ/Headroom/Trim, Stereo Meters + `CLIP · Fix`), a floating **Band Strip**, and a collision-free floating **Band Inspector** above it.
+  - Strict collision-free responsive breakpoints (`1200px`, `980px`, `840px`) so zero UI elements overlap when resizing to any window size.
+- **3 Selectable Industry-Standard Metering Engines (`Settings → Graph & Analyzer`):**
+  - **Analog VU + True Peak *(Default)*:** Smooth `300 ms` moving-coil Analog VU bar (`0 VU = -18 dBFS`) paired with a crisp `4×` oversampled True Peak (`dBTP`) safety tick.
+  - **True Peak (`dBTP` · ITU-R BS.1770-4 `4×`):** `4×` oversampled inter-sample peak metering catching real DAC clipping, powering even more accurate **`CLIP +X.X · Fix`** restoration.
+  - **Momentary LUFS (`EBU R128`):** `400 ms` K-weighted perceived human loudness (`LUFS`) paired with a True Peak safety tick.
+- **Normalized Light & Dark Mode Dock Icons:** Re-rendered both `AppIconLight.icns` and `AppIcon.icns` to exact Apple macOS HIG proportions (`824×824` squircle inside `1024×1024`) so Light Mode's Dock icon matches Finder and Safari pixel-for-pixel.
+- **Clean CoreAudio Tap Shutdown:** Quitting or updating the app cleanly stops any active CoreAudio Process Tap first so macOS audio never stays muted.
+- **Original Terminology:** Replaced all legacy third-party EQ references across the app and website with **`Parametric EQ`**.
+
+---
+
 ## [v1.0.6] — 2026-12-18
 
 ### Fixed & Added — Studio Polish, Menu Bar Tray, Undo/Redo, A/B Compare & Profile Importer

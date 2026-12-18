@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FlatLine Reference — Calibration & Pro-Q Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=12" />
+  <title>FlatLine Reference — Calibration &amp; Parametric EQ Studio</title>
+  <link rel="stylesheet" href="/static/styles.css?v=13" />
 </head>
 <body class="glass-on">
   <!-- Minimal Launch Introduction Screen -->
@@ -28,64 +28,59 @@
   <!-- Top-edge hover trigger when Auto-Hide Top Bar & Traffic Lights is ON -->
   <div id="topbar-hover-zone" class="topbar-hover-zone"></div>
 
-  <div class="studio-app">
-    <!-- TOP CONSOLE BAR -->
-    <header id="topbar" class="topbar">
+  <div class="studio-app horizon-app">
+    <!-- FLOATING TOP HORIZON CHROME -->
+    <header id="topbar" class="topbar horizon-top">
       <div class="brand-group">
         <button id="sidebar-toggle-btn" class="btn btn-icon"
-          data-help-title="Focus Mode (Auto-Hide Sidebar)"
-          data-help="Collapses the left sidebar so the EQ graph spans 100% of the window. Hover your mouse on the left edge anytime to reveal the sidebar."
-          data-help-tip="Shortcut: S">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
-            <line x1="9" y1="3" x2="9" y2="21"></line>
+          data-help-title="Open Library & Presets"
+          data-help="Opens the floating Spotlight Library for 8,850+ AutoEq headphones, Target Simulation, and Saved Presets."
+          data-help-tip="Shortcut: ⌘K or S">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
           </svg>
         </button>
         <div class="brand-mark" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
             <path d="M2 14 C6 14, 7.5 6.5, 11.5 6.5 C15.5 6.5, 16.5 16.5, 22 10.5" stroke-opacity="0.45" stroke-width="1.8" />
             <line x1="2" y1="12" x2="22" y2="12" stroke-width="2.1" />
             <circle cx="12" cy="12" r="2.4" fill="var(--bg-panel)" stroke-width="1.9" />
           </svg>
         </div>
-        <span class="brand-title">FlatLine Reference</span>
+        <span class="brand-title">FlatLine</span>
       </div>
 
-      <!-- Signal Flow Breadcrumb -->
-      <div class="signal-chain"
-        data-help-title="Active Signal Chain"
-        data-help="Shows the live DSP path from your worn headphone (flattened) → your chosen target or simulated headphone → your custom Pro-Q bands.">
-        <span class="chain-node">
+      <!-- FLOATING DYNAMIC-ISLAND SIGNAL PILL (Click to open ⌘K Library!) -->
+      <div class="signal-chain horizon-island"
+        data-help-title="Active Signal Chain (Click to Switch)"
+        data-help="Click your headphone, target/simulation, or Presets to open the ⌘K Library overlay. Toggle ACTIVE/BYPASS anytime."
+        data-help-tip="Shortcut: ⌘K (Library) · B (Bypass)">
+        <button id="island-source-btn" class="island-seg" type="button">
           <span class="chain-dot" style="background: var(--color-raw)"></span>
           <span id="chain-source">Loading…</span>
-        </span>
+          <span class="island-caret">▾</span>
+        </button>
         <span class="chain-arrow">→</span>
-        <span class="chain-node">
+        <button id="island-target-btn" class="island-seg" type="button">
           <span id="chain-target-dot" class="chain-dot" style="background: var(--accent)"></span>
           <span id="chain-target">Flat Reference (0 dB)</span>
-        </span>
-        <span class="chain-arrow">→</span>
-        <span class="chain-node">
-          <span class="chain-dot" style="background: var(--color-custom)"></span>
+          <span class="island-caret">▾</span>
+        </button>
+        <span class="island-vdiv"></span>
+        <button id="island-presets-btn" class="island-seg island-presets" type="button">
           <span id="chain-eq" class="mono">0 Bands</span>
-        </span>
+          <span class="island-caret">· Presets</span>
+        </button>
+        <button id="master-bypass-btn" class="btn btn-master active"
+          data-help-title="Master Calibration & Parametric EQ Bypass"
+          data-help="Instantly A/B compare your full calibrated & Parametric EQ signal against raw uncalibrated audio."
+          data-help-tip="Shortcut: B">
+          ACTIVE
+        </button>
       </div>
 
-      <!-- Engine Switch, ? Help Hints, Studio Settings Menu, Master Bypass -->
-      <div class="topbar-actions">
-        <div class="segmented" role="group" aria-label="Audio Engine Mode">
-          <button id="mode-standalone" class="seg-btn active"
-            data-help-title="Standalone Player Mode"
-            data-help="Play local FLAC, WAV, MP3, or built-in studio test signals directly in the browser with zero driver setup.">Standalone</button>
-          <button id="mode-system" class="seg-btn"
-            data-help-title="System-Wide macOS CoreAudio Mode"
-            data-help="Routes Spotify, Apple Music, YouTube, and all Mac audio through BlackHole 2ch and a 64-bit real-time CoreAudio DSP engine.">
-            <span id="sys-dot" class="chain-dot" style="background: var(--text-muted)"></span>
-            System macOS
-          </button>
-        </div>
-
-        <!-- FabFilter-Style ? Interactive Hover Help Toggle -->
+      <!-- FLOATING TOP-RIGHT MICRO-TOOLS -->
+      <div class="topbar-actions horizon-tools">
         <button id="help-toggle-btn" class="btn btn-icon active-tool" aria-label="Toggle Interactive Help Hints"
           data-help-title="Interactive Help Hints (?)"
           data-help="Shows clean contextual descriptions whenever you hover over any control in the interface. Click to turn hover hints off or on."
@@ -93,46 +88,36 @@
           <span style="font-weight:700; font-size:13px;">?</span>
         </button>
 
-        <!-- Open Dedicated 5-Tab Settings Window -->
         <button id="studio-menu-btn" class="btn btn-icon" aria-label="Settings"
           data-help-title="Studio Settings (⌘,)"
-          data-help="Open the dedicated Settings view: Audio & DSP, Appearance & Liquid Glass, Graph & Analyzer, General & Data, and Shortcuts.">
+          data-help="Open Settings: Audio & DSP, Appearance & Liquid Glass, Metering & Graph, General & Data, and Shortcuts.">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
         </button>
-
-        <button id="master-bypass-btn" class="btn btn-master active"
-          data-help-title="Master Calibration & EQ Bypass"
-          data-help="Instantly A/B compare your full calibrated & custom-EQ signal against raw uncalibrated audio."
-          data-help-tip="Shortcut: B">
-          ACTIVE
-        </button>
       </div>
     </header>
 
-    <!-- MAIN STUDIO WORKSPACE -->
-    <div id="workspace" class="workspace">
-      <div id="sidebar-hover-zone" class="sidebar-hover-zone"
-        data-help-title="Reveal Sidebar"
-        data-help="Hover here to slide out Headphones, Target Simulation, and Saved Presets.">
-        <div class="sidebar-edge-tab"></div>
-      </div>
+    <!-- MAIN FULL-BLEED HORIZON WORKSPACE -->
+    <div id="workspace" class="workspace horizon-workspace">
+      <div id="sidebar-hover-zone" class="sidebar-hover-zone hidden"></div>
 
-      <!-- LEFT SIDEBAR -->
-      <aside id="sidebar" class="sidebar">
-        <div class="sidebar-tabs" role="tablist">
-          <button class="tab-btn active" data-tab="source"
-            data-help-title="Your Worn Headphones"
-            data-help="Search 8,850+ measured AutoEq profiles and pick the exact headphone or IEM you're wearing to flatten its native coloration.">Headphones</button>
-          <button class="tab-btn" data-tab="simulate"
-            data-help-title="Target & Headphone Simulation"
-            data-help="Choose a pure Flat 0 dB reference, a studio tilt curve, or simulate another headphone's exact acoustic tuning.">Target / Sim</button>
-          <button class="tab-btn" data-tab="presets"
-            data-help-title="Saved Preset Memory"
-            data-help="Save and recall complete setups including your headphone, target/simulation, Gain Mode, and unlimited custom EQ bands.">Presets</button>
-        </div>
+      <!-- FLOATING ⌘K SPOTLIGHT LIBRARY OVERLAY -->
+      <div id="spotlight-backdrop" class="spotlight-backdrop hidden">
+        <aside id="sidebar" class="sidebar spotlight-card">
+          <div class="sidebar-tabs" role="tablist">
+            <button class="tab-btn active" data-tab="source"
+              data-help-title="Your Worn Headphones"
+              data-help="Search 8,850+ measured AutoEq profiles and pick the exact headphone or IEM you're wearing to flatten its native coloration.">Headphones</button>
+            <button class="tab-btn" data-tab="simulate"
+              data-help-title="Target & Headphone Simulation"
+              data-help="Choose a pure Flat 0 dB reference, a studio tilt curve, or simulate another headphone's exact acoustic tuning.">Target / Sim</button>
+            <button class="tab-btn" data-tab="presets"
+              data-help-title="Saved Preset Memory"
+              data-help="Save and recall complete setups including your headphone, target/simulation, Headroom Mode, and unlimited Parametric EQ bands.">Presets</button>
+            <button id="close-spotlight-btn" class="btn btn-ghost spotlight-esc" type="button" title="Close Library (Esc)">Esc</button>
+          </div>
 
         <!-- TAB 1: SOURCE HEADPHONES -->
         <section id="pane-source" class="sidebar-pane active">
@@ -206,16 +191,17 @@
           <div id="presets-list" class="list-scroll"></div>
         </section>
       </aside>
+      </div>
 
-      <!-- CENTER MAIN PRO-Q4 STAGE -->
-      <main class="main-stage">
-        <div class="stage-header">
+      <!-- FULL-BLEED HORIZON PARAMETRIC EQ STAGE -->
+      <main class="main-stage horizon-stage">
+        <div class="stage-header horizon-subbar">
           <div class="stage-title-wrap">
             <span id="stage-title" class="stage-title">Calibration Studio</span>
             <span id="stage-subtitle" class="stage-subtitle"></span>
           </div>
 
-          <!-- Compact FabFilter-Style Phase, Analyzer & Layers Controls -->
+          <!-- Compact Phase, Analyzer & Layers Controls -->
           <div class="stage-tools">
             <!-- Studio Phase Engine Popover -->
             <div class="popover-anchor">
@@ -262,7 +248,7 @@
                   <span class="layer-check">✓</span>
                 </div>
                 <div class="layer-row on" data-layer="custom">
-                  <span class="layer-row-left"><span class="swatch" style="background:var(--color-custom)"></span>Custom Pro-Q</span>
+                  <span class="layer-row-left"><span class="swatch" style="background:var(--color-custom)"></span>Parametric EQ</span>
                   <span class="layer-check">✓</span>
                 </div>
                 <div class="layer-row on" data-layer="output">
@@ -327,12 +313,12 @@
           </div>
         </div>
 
-        <!-- PRO-Q4 INTERACTIVE EQ GRAPH -->
+        <!-- INTERACTIVE PARAMETRIC EQ GRAPH -->
         <div class="graph-container">
           <canvas id="eq-canvas"></canvas>
           <div id="graph-empty-hint" class="graph-empty-hint">Double-click anywhere on the graph to add an EQ band</div>
 
-          <!-- Compact Icon-Based Pro-Q4 Floating Band Inspector -->
+          <!-- Compact Floating Parametric EQ Band Inspector -->
           <div id="band-inspector" class="band-inspector hidden">
             <div class="inspector-top">
               <div class="inspector-band-id">
@@ -456,7 +442,7 @@
               data-help-tip="Or double-click anywhere on the graph">+ Band</button>
             <button id="clear-bands-btn" class="btn btn-ghost"
               data-help-title="Clear Custom EQ"
-              data-help="Removes all custom Pro-Q bands while keeping your headphone calibration active.">Clear</button>
+              data-help="Removes all custom Parametric EQ bands while keeping your headphone calibration active.">Clear</button>
             <button id="quick-save-btn" class="btn btn-ghost" style="color:var(--accent); font-weight:600;"
               data-help-title="Save Preset to Memory"
               data-help="Stores your current headphone, simulation target, Gain Mode, and custom EQ bands as a recallable preset.">Save Preset</button>
@@ -465,8 +451,20 @@
       </main>
     </div>
 
-    <!-- FLATTENED BOTTOM AUDIO DOCK -->
-    <footer class="dock">
+    <!-- FLOATING BOTTOM LIQUID GLASS INSTRUMENT DOCK -->
+    <footer class="dock horizon-dock">
+      <!-- ENGINE MODE SWITCH -->
+      <div class="segmented dock-engine-seg" role="group" aria-label="Audio Engine Mode">
+        <button id="mode-standalone" class="seg-btn active"
+          data-help-title="Standalone Player Mode"
+          data-help="Play local FLAC, WAV, MP3, or built-in studio test signals directly inside the app.">Standalone</button>
+        <button id="mode-system" class="seg-btn"
+          data-help-title="System-Wide macOS CoreAudio Mode"
+          data-help="Calibrate Spotify, Apple Music, YouTube, and all Mac audio in real time using Direct CoreAudio Tap or BlackHole.">
+          <span id="sys-dot" class="chain-dot" style="background: var(--text-muted)"></span>System
+        </button>
+      </div>
+
       <!-- LEFT: Standalone Player OR System-Wide macOS Audio Router -->
       <div class="dock-section" id="standalone-dock">
         <div class="dock-row">
@@ -528,11 +526,11 @@
 
       <div class="dock-vdiv"></div>
 
-      <!-- CENTER: Minimal LED Switches + Dry/Wet + Gain Mode + Trim -->
+      <!-- CENTER: Minimal LED Switches + Dry/Wet + Headroom + Trim -->
       <div class="dsp-controls-grid">
         <button id="cal-toggle" class="led-switch on"
           data-help-title="Headphone Calibration Stage"
-          data-help="Enables or bypasses your AutoEq flattening & headphone simulation while keeping custom Pro-Q bands active.">
+          data-help="Enables or bypasses your AutoEq flattening & headphone simulation while keeping custom Parametric EQ bands active.">
           <span class="led-dot"></span>Cal
         </button>
 
@@ -541,23 +539,23 @@
           data-help="Blends smoothly from 0% (uncalibrated native headphone) to 100% (full flat or simulated target)."
           data-help-tip="Double-click to reset to 100%">
           <div class="knob-header">
-            <span>Dry / Wet</span>
+            <span>Mix</span>
             <span id="drywet-val" class="mono knob-val">100%</span>
           </div>
           <input id="drywet-slider" class="slider-med" type="range" min="0" max="100" value="100" />
         </div>
 
         <button id="eq-toggle" class="led-switch on"
-          data-help-title="Custom Pro-Q EQ Stage"
-          data-help="Enables or bypasses your custom Pro-Q bands so you can A/B your tweaks against the pure flat base.">
+          data-help-title="Custom Parametric EQ Stage"
+          data-help="Enables or bypasses your custom Parametric EQ bands so you can A/B your tweaks against the pure flat base.">
           <span class="led-dot"></span>EQ
         </button>
 
         <button id="dock-headroom-btn" class="headroom-readout-btn"
           data-help-title="Uncompressed Calibration Headroom"
-          data-help="Shows your active static calibration headroom (Custom Pro-Q bands never duck the mix). Click to configure Headroom Mode in Audio Settings.">
-          <span style="font-size:9.5px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Headroom</span>
-          <span id="headroom-val" class="mono" style="font-size:11.5px; font-weight:600; color:var(--text);">0.0 dB</span>
+          data-help="Shows your active static calibration headroom (Custom Parametric EQ bands never duck the mix). Click to configure Headroom Mode in Audio Settings.">
+          <span style="font-size:9px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Headroom</span>
+          <span id="headroom-val" class="mono" style="font-size:11px; font-weight:600; color:var(--text);">0.0 dB</span>
         </button>
 
         <div class="knob-group"
@@ -568,31 +566,32 @@
             <span>Trim</span>
             <span id="trim-val" class="mono knob-val">0.0 dB</span>
           </div>
-          <input id="trim-slider" class="slider-med" style="width:72px;" type="range" min="-12" max="12" step="0.5" value="0" />
+          <input id="trim-slider" class="slider-med" style="width:66px;" type="range" min="-12" max="12" step="0.5" value="0" />
         </div>
       </div>
 
       <div class="dock-vdiv"></div>
 
-      <!-- RIGHT: Flat Borderless Stereo Peak Meter + Honest Clip Watch -->
+      <!-- RIGHT: Dual Studio Meter (Analog VU / 4x True Peak dBTP / LUFS R128) + Honest Clip Watch -->
       <div class="meter-box"
-        data-help-title="Stereo True-Peak Meters (Uncompressed)"
-        data-help="Real-time Left/Right peak levels with zero hidden compression. If manual boosts exceed 0 dBFS, click the red CLIP badge to trim cleanly.">
+        data-help-title="Studio Output Metering (Uncompressed)"
+        data-help="Switch between Analog VU + True Peak, 4x True Peak (dBTP), or Momentary LUFS (EBU R128) in Settings → Graph & Analyzer. Click CLIP to trim cleanly.">
         <div class="meter-row">
           <span class="mono" style="color:var(--text-muted)">L</span>
-          <div class="meter-track"><div id="meter-l" class="meter-fill"></div></div>
+          <div class="meter-track"><div id="meter-l" class="meter-fill"></div><div id="meter-tp-l" class="meter-tp-tick"></div></div>
           <span id="meter-l-db" class="mono" style="text-align:right; color:var(--text-secondary)">-∞</span>
         </div>
         <div class="meter-row">
           <span class="mono" style="color:var(--text-muted)">R</span>
-          <div class="meter-track"><div id="meter-r" class="meter-fill"></div></div>
+          <div class="meter-track"><div id="meter-r" class="meter-fill"></div><div id="meter-tp-r" class="meter-tp-tick"></div></div>
           <span id="meter-r-db" class="mono" style="text-align:right; color:var(--text-secondary)">-∞</span>
         </div>
         <div class="meter-footer mono">
           <span id="engine-sr">48.0 kHz</span>
           <button id="clip-fix-btn" class="clip-pill hidden"
-            data-help-title="Peak Exceeded 0 dBFS — Click to Clean Trim"
-            data-help="Automatically reduces Output Trim by the exact overshoot so your music stays 100% uncompressed and clip-free.">CLIP · Fix</button>
+            data-help-title="True Peak Exceeded 0 dBTP — Click to Clean Trim"
+            data-help="Automatically reduces Output Trim by the exact overshoot so your audio stays 100% uncompressed and clip-free.">CLIP · Fix</button>
+          <span id="meter-mode-tag" class="meter-mode-tag">VU+TP</span>
           <span id="engine-state">IDLE</span>
         </div>
       </div>
@@ -683,7 +682,7 @@
             <div class="setting-row">
               <div class="setting-info">
                 <span class="setting-name">Uncompressed Headroom Mode</span>
-                <span class="setting-desc">Smart Musical protects calibration peaks without ducking custom Pro-Q bands. Zero limiting.</span>
+                <span class="setting-desc">Smart Musical protects calibration peaks without ducking custom Parametric EQ bands. Zero limiting.</span>
               </div>
               <select id="loudness-mode-select" class="select-clean">
                 <option value="smart" selected>Smart Musical</option>
@@ -814,6 +813,18 @@
           <section id="spane-graph" class="settings-pane">
             <div class="setting-row">
               <div class="setting-info">
+                <span class="setting-name">Output Metering Standard</span>
+                <span id="settings-meter-desc" class="setting-desc">Smooth 300 ms moving-coil Analog VU bar (0 VU = -18 dBFS) with a 4× oversampled True Peak (dBTP) safety tick.</span>
+              </div>
+              <select id="settings-meter-select" class="select-clean" style="min-width:190px;">
+                <option value="vu_tp">Analog VU + True Peak</option>
+                <option value="true_peak">True Peak (dBTP · 4×)</option>
+                <option value="lufs">Momentary LUFS (R128)</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
                 <span class="setting-name">Live FFT Spectrum Analyzer</span>
                 <span class="setting-desc">Displays real-time frequency energy behind your EQ curves.</span>
               </div>
@@ -853,7 +864,7 @@
             <div class="setting-row">
               <div class="setting-info">
                 <span class="setting-name">Interactive Help Hints (?)</span>
-                <span class="setting-desc">Show contextual FabFilter-style hover descriptions over controls.</span>
+                <span class="setting-desc">Show contextual hover descriptions over every studio control.</span>
               </div>
               <button id="settings-help-switch" class="mac-switch on" aria-label="Toggle Help Hints"></button>
             </div>
@@ -861,7 +872,7 @@
             <div class="setting-row">
               <div class="setting-info">
                 <span class="setting-name">Export Parametric EQ (EqualizerAPO)</span>
-                <span class="setting-desc">Download your active calibration + simulation + Pro-Q chain as a universal .txt file.</span>
+                <span class="setting-desc">Download your active calibration + simulation + Parametric EQ chain as a universal .txt file.</span>
               </div>
               <button id="export-apo-btn" class="btn">Export .txt</button>
             </div>
@@ -890,7 +901,7 @@
 
             <div class="setting-row" style="margin-top:4px;">
               <div class="setting-info">
-                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.0.6</span></span>
+                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.1.0</span></span>
                 <span class="setting-desc">8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap</span>
               </div>
               <a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>
@@ -901,7 +912,7 @@
     </div>
   </div>
 
-  <!-- FabFilter-Style Floating ? Help Hint Tooltip -->
+  <!-- Floating ? Help Hint Tooltip -->
   <div id="help-tooltip" class="help-tooltip" role="tooltip" aria-hidden="true">
     <div id="help-tooltip-title" class="help-tooltip-title"></div>
     <div id="help-tooltip-body" class="help-tooltip-body"></div>
@@ -911,6 +922,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=12"></script>
+  <script type="module" src="/static/app.js?v=13"></script>
 </body>
 </html>

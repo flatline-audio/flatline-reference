@@ -49,7 +49,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var webView: WKWebView!
     private var serverProcess: Process?
     private var port: Int = 8765
-    private var appVersion: String = "1.0.6"
+    private var appVersion: String = "1.1.0"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
     private var autoHideTopChrome: Bool = false
@@ -202,6 +202,15 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Cleanly stop any active CoreAudio Process Tap so macOS coreaudiod never stays muted
+        if let url = URL(string: "http://127.0.0.1:\(port)/api/audio/stop") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 0.8
+            let sem = DispatchSemaphore(value: 0)
+            URLSession.shared.dataTask(with: req) { _, _, _ in sem.signal() }.resume()
+            _ = sem.wait(timeout: .now() + 0.8)
+        }
         if let proc = serverProcess, proc.isRunning {
             proc.terminate()
             let deadline = Date().addingTimeInterval(1.5)

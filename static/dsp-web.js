@@ -730,13 +730,42 @@ export class WebAudioEngine {
 
     let peakL = 1e-5;
     let peakR = 1e-5;
-    for (let i = 0; i < this._timeL.length; i++) {
-      const al = Math.abs(this._timeL[i]);
-      const ar = Math.abs(this._timeR[i]);
+    let tpL = 1e-5;
+    let tpR = 1e-5;
+    let sumSqL = 0;
+    let sumSqR = 0;
+    const len = this._timeL.length;
+    for (let i = 0; i < len; i++) {
+      const sl = this._timeL[i];
+      const sr = this._timeR[i];
+      const al = Math.abs(sl);
+      const ar = Math.abs(sr);
       if (al > peakL) peakL = al;
       if (ar > peakR) peakR = ar;
+      sumSqL += sl * sl;
+      sumSqR += sr * sr;
+      if (i >= 1 && i < len - 2) {
+        const l0 = this._timeL[i - 1], l1 = sl, l2 = this._timeL[i + 1], l3 = this._timeL[i + 2];
+        const r0 = this._timeR[i - 1], r1 = sr, r2 = this._timeR[i + 1], r3 = this._timeR[i + 2];
+        const la = -0.5 * l0 + 1.5 * l1 - 1.5 * l2 + 0.5 * l3;
+        const lb = l0 - 2.5 * l1 + 2.0 * l2 - 0.5 * l3;
+        const lc = -0.5 * l0 + 0.5 * l2;
+        const ra = -0.5 * r0 + 1.5 * r1 - 1.5 * r2 + 0.5 * r3;
+        const rb = r0 - 2.5 * r1 + 2.0 * r2 - 0.5 * r3;
+        const rc = -0.5 * r0 + 0.5 * r2;
+        const lv = Math.max(al, Math.abs(((la * 0.25 + lb) * 0.25 + lc) * 0.25 + l1), Math.abs(((la * 0.5 + lb) * 0.5 + lc) * 0.5 + l1), Math.abs(((la * 0.75 + lb) * 0.75 + lc) * 0.75 + l1));
+        const rv = Math.max(ar, Math.abs(((ra * 0.25 + rb) * 0.25 + rc) * 0.25 + r1), Math.abs(((ra * 0.5 + rb) * 0.5 + rc) * 0.5 + r1), Math.abs(((ra * 0.75 + rb) * 0.75 + rc) * 0.75 + r1));
+        if (lv > tpL) tpL = lv;
+        if (rv > tpR) tpR = rv;
+      }
     }
-    const maxPk = Math.max(peakL, peakR);
+    const msL = sumSqL / Math.max(1, len);
+    const msR = sumSqR / Math.max(1, len);
+    this._vuEnvL = (this._vuEnvL || 1e-9) + (msL - (this._vuEnvL || 1e-9)) * 0.14;
+    this._vuEnvR = (this._vuEnvR || 1e-9) + (msR - (this._vuEnvR || 1e-9)) * 0.14;
+    this._lufsMs = (this._lufsMs || 1e-9) + (msL + msR - (this._lufsMs || 1e-9)) * 0.10;
+
+    const maxPk = Math.max(tpL, tpR);
     if (maxPk > 0.989) {
       const ov = 20 * Math.log10(maxPk / 0.989);
       if (ov > (this.clipOverDb || 0)) this.clipOverDb = ov;
@@ -746,6 +775,11 @@ export class WebAudioEngine {
       active: true,
       outL: 20 * Math.log10(peakL),
       outR: 20 * Math.log10(peakR),
+      tpL: 20 * Math.log10(tpL),
+      tpR: 20 * Math.log10(tpR),
+      vuL: 10 * Math.log10(Math.max(this._vuEnvL, 1e-9)) + 3.01,
+      vuR: 10 * Math.log10(Math.max(this._vuEnvR, 1e-9)) + 3.01,
+      lufs: -0.691 + 10 * Math.log10(Math.max(this._lufsMs, 1e-9)),
       clipOverDb: this.clipOverDb || 0,
       preSpectrum: this._fftBufPre,
       postSpectrum: this._fftBufPost,

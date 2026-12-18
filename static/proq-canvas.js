@@ -11,7 +11,7 @@ export const BAND_COLORS = [
   '#e879f9',
 ];
 
-const PAD = { left: 48, right: 18, top: 24, bottom: 28 };
+const PAD = { left: 48, right: 24, top: 76, bottom: 118 };
 const LOG_MIN = Math.log10(20);
 const LOG_MAX = Math.log10(20000);
 
@@ -539,7 +539,7 @@ export class ProQCanvas {
 
       ctx.fillStyle = c.muted;
       ctx.textAlign = 'center';
-      ctx.fillText(label, x, this.height - 11);
+      ctx.fillText(label, x, this.height - PAD.bottom + 14);
     }
 
     // Live FFT Spectrum Analyzer + History Peak Hold behind curves
