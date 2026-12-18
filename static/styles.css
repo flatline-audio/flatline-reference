@@ -2264,6 +2264,7 @@ body.glass-on .horizon-top .brand-group,
 body.glass-on .horizon-island,
 body.glass-on .horizon-tools,
 body.glass-on .horizon-subbar,
+body.glass-on .horizon-history-pill,
 body.glass-on .horizon-dock,
 body.glass-on .horizon-stage .bands-strip {
   background: var(--glass-panel) !important;
@@ -2351,20 +2352,61 @@ body.glass-on .horizon-stage .bands-strip {
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.16);
 }
 
-/* Floating Graph Sub-Bar (Centered Directly Below Dynamic-Island Pill) */
-.horizon-subbar {
-  position: fixed !important;
+/* Centered Row Holding Phase/Layers/FFT Capsule + Separate Undo/Redo/A-B Capsule */
+.horizon-subbar-row {
+  position: fixed;
   top: 54px;
   left: 50%;
-  right: auto !important;
   transform: translateX(-50%);
   z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+}
+
+/* Floating Graph Sub-Bar (Centered Directly Below Dynamic-Island Pill) */
+.horizon-subbar {
+  position: relative !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  transform: none !important;
   height: auto !important;
   padding: 3px 8px !important;
   border-radius: 999px;
   background: var(--bg-panel);
   border: none !important;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+}
+
+/* Separate Floating Undo / Redo / A-B Capsule */
+.horizon-history-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  border: none !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+}
+
+.horizon-history-pill .btn {
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.horizon-history-pill .btn:disabled {
+  opacity: 0.34;
+}
+
+.history-vdiv {
+  width: 1px;
+  height: 14px;
+  background: var(--border);
+  margin: 0 2px;
 }
 
 .horizon-subbar .stage-title-wrap {
@@ -2495,7 +2537,7 @@ body.glass-on .spotlight-card {
 }
 
 .horizon-dock > * {
-  flex-shrink: 0 !important;
+  flex: 0 0 auto !important;
 }
 
 .horizon-dock .dock-section {
@@ -2503,8 +2545,38 @@ body.glass-on .spotlight-card {
   flex-direction: row !important;
   align-items: center !important;
   gap: 6px;
-  max-width: none;
-  flex-shrink: 0;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  max-width: none !important;
+}
+
+.horizon-dock .dock-section.hidden {
+  display: none !important;
+}
+
+.horizon-dock .dock-row {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex: 0 0 auto !important;
+  width: auto !important;
+}
+
+.horizon-dock .dock-row > * {
+  flex: 0 0 auto !important;
+  width: auto !important;
+}
+
+.horizon-dock .dock-row > .hidden {
+  display: none !important;
+}
+
+.horizon-dock .dsp-controls-grid {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  flex-wrap: nowrap !important;
+  gap: 10px !important;
 }
 
 .horizon-dock #system-dock .dock-row:nth-child(2),
@@ -2515,7 +2587,7 @@ body.glass-on .spotlight-card {
 .horizon-dock .dock-vdiv {
   display: block !important;
   height: 22px;
-  flex-shrink: 0;
+  flex: 0 0 auto !important;
 }
 
 .horizon-dock .btn,
@@ -2524,7 +2596,19 @@ body.glass-on .spotlight-card {
 .horizon-dock .headroom-readout-btn {
   border-radius: 999px !important;
   border-color: transparent !important;
-  white-space: nowrap;
+  white-space: nowrap !important;
+  flex: 0 0 auto !important;
+}
+
+.horizon-dock #sys-toggle-btn {
+  padding: 6px 14px !important;
+  min-width: max-content !important;
+  width: max-content !important;
+}
+
+.horizon-dock #sys-tap-out-select,
+.horizon-dock #sys-out-select {
+  max-width: 175px !important;
 }
 
 .horizon-dock .select-clean {
@@ -2537,6 +2621,7 @@ body.glass-on .spotlight-card {
   background: #34d399 !important;
   color: #051811 !important;
   font-weight: 700 !important;
+  padding: 6px 14px !important;
   box-shadow: 0 0 18px rgba(52, 211, 153, 0.28);
 }
 

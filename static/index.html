@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FlatLine Reference — Calibration &amp; Parametric EQ Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=16" />
+  <link rel="stylesheet" href="/static/styles.css?v=17" />
 </head>
 <body class="glass-on">
   <!-- Minimal Launch Introduction Screen (Single Unified Intro, No Icon) -->
@@ -188,6 +188,7 @@
 
       <!-- FULL-BLEED HORIZON PARAMETRIC EQ STAGE -->
       <main class="main-stage horizon-stage">
+        <div class="horizon-subbar-row">
         <div class="stage-header horizon-subbar">
           <div class="stage-title-wrap">
             <span id="stage-title" class="stage-title">Calibration Studio</span>
@@ -304,6 +305,24 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- SEPARATE FLOATING UNDO / REDO / A-B CAPSULE -->
+        <div class="horizon-history-pill" role="group" aria-label="EQ History and A/B Compare">
+          <button id="eq-undo-btn" class="btn btn-ghost" disabled
+            data-help-title="Undo EQ Change"
+            data-help="Step backward through Parametric EQ edits."
+            data-help-tip="Shortcut: ⌘Z">↶</button>
+          <button id="eq-redo-btn" class="btn btn-ghost" disabled
+            data-help-title="Redo EQ Change"
+            data-help="Step forward through Parametric EQ edits."
+            data-help-tip="Shortcut: ⌘⇧Z">↷</button>
+          <span class="history-vdiv"></span>
+          <button id="eq-ab-btn" class="btn btn-ghost mono" style="font-weight:700;"
+            data-help-title="A / B Compare Parametric EQ"
+            data-help="Toggle between Slot A and Slot B. Double-click to copy the active slot into the other."
+            data-help-tip="Click: Switch A↔B · Dbl-Click: Copy">A</button>
+        </div>
         </div>
 
         <!-- INTERACTIVE PARAMETRIC EQ GRAPH -->
@@ -462,7 +481,7 @@
 
       <div class="dock-section hidden" id="system-dock">
         <div class="dock-row">
-          <button id="sys-toggle-btn" class="btn btn-primary" style="min-width:82px; justify-content:center;"
+          <button id="sys-toggle-btn" class="btn btn-primary"
             data-help-title="System-Wide CoreAudio DSP"
             data-help="Starts or stops the 64-bit real-time CoreAudio processor. Direct Tap requires no BlackHole driver — just pick your headphones or DAC.">Start DSP</button>
           <select id="sys-capture-mode" class="select-clean" style="max-width:118px;"
@@ -548,18 +567,6 @@
         <button id="clear-bands-btn" class="btn dock-subtle-pill"
           data-help-title="Clear Parametric EQ"
           data-help="Removes all custom Parametric EQ bands while keeping your headphone calibration active.">Clear</button>
-        <button id="eq-undo-btn" class="btn btn-ghost" style="padding:4px 6px;" disabled
-          data-help-title="Undo EQ Change"
-          data-help="Step backward through custom EQ edits."
-          data-help-tip="Shortcut: ⌘Z">↶</button>
-        <button id="eq-redo-btn" class="btn btn-ghost" style="padding:4px 6px;" disabled
-          data-help-title="Redo EQ Change"
-          data-help="Step forward through custom EQ edits."
-          data-help-tip="Shortcut: ⌘⇧Z">↷</button>
-        <button id="eq-ab-btn" class="btn dock-subtle-pill mono" style="font-weight:700;"
-          data-help-title="A / B Compare Parametric EQ"
-          data-help="Toggle between Slot A and Slot B. Double-click to copy the active slot into the other."
-          data-help-tip="Click: Switch A↔B · Dbl-Click: Copy">A</button>
         <button id="quick-save-btn" class="btn dock-subtle-pill" style="color:var(--accent); font-weight:600;"
           data-help-title="Save Preset to Memory"
           data-help="Stores your current headphone, target/simulation, Headroom Mode, and Parametric EQ bands.">Save</button>
@@ -898,7 +905,7 @@
 
             <div class="setting-row" style="margin-top:4px;">
               <div class="setting-info">
-                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.1.3</span></span>
+                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.1.4</span></span>
                 <span class="setting-desc">8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap</span>
               </div>
               <a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>
@@ -919,6 +926,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=16"></script>
+  <script type="module" src="/static/app.js?v=17"></script>
 </body>
 </html>

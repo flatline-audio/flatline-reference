@@ -5,6 +5,15 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.1.4] — 2026-12-18
+
+### Fixed
+- **Fixed Standalone / System Mode Visibility & Small-Window Gap Bug:** Fixed a CSS specificity override where both `Standalone` (`Play`, `Reference Groove`, `Load…`) and `System macOS` controls appeared simultaneously and stretched on narrow windows. `Play / Reference Groove / Load…` now appear strictly in `Standalone` mode with zero empty gaps at any window width.
+- **Fixed `● Direct Tap Live` Pill Sizing:** Locked `width: max-content` and `flex: 0 0 auto` across all dock controls so the emerald `● Direct Tap Live` text never overflows its pill and device dropdowns never crowd `↻`.
+- **Separated Floating `Undo / Redo / A-B` Capsule:** Moved `↶`, `↷`, and `A / B` into their own separate floating Liquid Glass pill positioned cleanly to the right of the `Phase / Layers / FFT / Scale` capsule.
+
+---
+
 ## [v1.1.3] — 2026-12-18
 
 ### Refined — Option 01 Unified Scrollable Bottom Dock & Emerald Direct Tap Live Pill
