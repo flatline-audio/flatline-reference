@@ -5,6 +5,15 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.1.3] — 2026-12-18
+
+### Refined — Option 01 Unified Scrollable Bottom Dock & Emerald Direct Tap Live Pill
+- **Unified Single-Row Horizontally Scrollable Bottom Dock:** Merged the Parametric EQ numbered band dots (`1`, `2`, `3`…), `+ Band`, `Clear`, `↶ ↷ A`, and `Save` right into the floating bottom glass dock.
+- **Fixed Compact Dock Height Across All Window Sizes (`54px`):** The bottom dock never wraps into a tall multi-row box on small windows—simply swipe or scroll horizontally to glide smoothly through all controls at the exact same sleek proportion as full-screen.
+- **Option 01 `● Direct Tap Live` Pill:** Active System macOS Direct Tap now lights up as a crisp emerald **`● Direct Tap Live`** pill beside `System macOS`, matching the Horizon Canvas prototype.
+
+---
+
 ## [v1.1.2] — 2026-12-18
 
 ### Refined — True Centering, Borderless Liquid Glass & Option 01 Single-Row Dock

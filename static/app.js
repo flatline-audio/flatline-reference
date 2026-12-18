@@ -983,18 +983,19 @@ function renderBandsStrip() {
       const color = BAND_COLORS[idx % BAND_COLORS.length];
       const noGain = ['low_cut', 'high_cut', 'notch', 'band_pass'].includes(b.type);
       const valTxt = noGain ? `${b.slope || 12}dB` : `${b.gain >= 0 ? '+' : ''}${b.gain.toFixed(1)}dB`;
+      const isSel = b.id === state.selectedBandId;
       return `
-        <button class="band-pill ${b.id === state.selectedBandId ? 'selected' : ''} ${b.enabled ? '' : 'disabled'}" data-id="${b.id}">
-          <span class="chain-dot" style="background:${color}"></span>
-          <span class="mono">#${idx + 1}</span>
-          <span>${TYPE_LABELS[b.type] || b.type}</span>
-          <span class="mono" style="color:var(--text-muted)">${formatFreq(b.freq)} · ${valTxt}</span>
+        <button class="dock-band-dot ${isSel ? 'selected' : ''} ${b.enabled ? '' : 'disabled'}"
+          data-id="${b.id}"
+          style="color:${color}; border-color:${color}; background:${isSel ? color : 'transparent'};"
+          title="Band #${idx + 1}: ${TYPE_LABELS[b.type] || b.type} · ${formatFreq(b.freq)} · ${valTxt}">
+          ${idx + 1}
         </button>
       `;
     })
     .join('');
 
-  el.querySelectorAll('.band-pill').forEach((pill) => {
+  el.querySelectorAll('.dock-band-dot').forEach((pill) => {
     pill.addEventListener('click', () => selectBand(pill.dataset.id));
   });
 }
@@ -1273,9 +1274,9 @@ function updateSystemStatusUI(status, hasBlackhole = true, defaultOutName = null
   const outIsBlackhole = (defaultOutName || '').toLowerCase().includes('blackhole');
 
   if (state.systemRunning) {
-    btn.textContent = 'Stop DSP';
-    btn.classList.remove('btn-primary');
-    btn.classList.add('btn-danger');
+    btn.textContent = status?.mode === 'tap' ? '● Direct Tap Live' : '● DSP Live';
+    btn.classList.remove('btn-primary', 'btn-danger');
+    btn.classList.add('btn-tap-live');
     dot.style.background = 'var(--color-success)';
     if (status?.mode === 'tap') {
       $('sys-status-text').textContent = `DIRECT TAP LIVE · ${status.output_name || 'Output'} · ${(status.sample_rate / 1000).toFixed(1)} kHz`;
@@ -1287,7 +1288,7 @@ function updateSystemStatusUI(status, hasBlackhole = true, defaultOutName = null
   } else {
     btn.textContent = 'Start DSP';
     btn.classList.add('btn-primary');
-    btn.classList.remove('btn-danger');
+    btn.classList.remove('btn-danger', 'btn-tap-live');
     dot.style.background = 'var(--text-muted)';
     if (isTap && state.systemDevices?.tap_available) {
       $('sys-status-text').textContent = 'Direct CoreAudio Tap ready · Pick your headphones/DAC & press Start DSP';
@@ -1410,15 +1411,19 @@ function bindAllEvents() {
     });
   }
 
-  // Dynamic --dock-h observer so Band Strip & Band Inspector NEVER overlap Bottom Dock at any window width
+  // Smooth horizontal scroll on the compact single-row bottom dock (wheel + trackpad)
   const dockEl = document.querySelector('.horizon-dock');
-  if (dockEl && typeof ResizeObserver !== 'undefined') {
-    const syncDockHeight = () => {
-      const h = Math.ceil(dockEl.getBoundingClientRect().height);
-      if (h > 0) document.documentElement.style.setProperty('--dock-h', `${h}px`);
-    };
-    new ResizeObserver(syncDockHeight).observe(dockEl);
-    syncDockHeight();
+  if (dockEl) {
+    dockEl.addEventListener(
+      'wheel',
+      (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && dockEl.scrollWidth > dockEl.clientWidth) {
+          e.preventDefault();
+          dockEl.scrollLeft += e.deltaY;
+        }
+      },
+      { passive: false }
+    );
   }
 
   // Horizon Canvas ⌘K Spotlight Library + Dynamic-Island Signal Pill Triggers
