@@ -2233,10 +2233,10 @@ function dbToMeterPct(db) {
 }
 
 function vuDbToAngle(db) {
-  // Maps -38 dBFS (-20 VU) .. -18 dBFS (0 VU) .. -12 dBFS (+3 VU) onto -44 deg .. +44 deg
-  if (!isFinite(db) || db <= -42) return -44;
+  // Maps -42 dBFS (-20 VU) .. -18 dBFS (0 VU, +14°) .. -12 dBFS (+3 VU, +38°) onto -38° .. +38°
+  if (!isFinite(db) || db <= -42) return -38;
   const norm = Math.max(0, Math.min(1, (db + 42) / 30));
-  return -44 + norm * 88;
+  return -38 + norm * 76;
 }
 
 function updateMeters(m, activeLabel, srLabel) {
@@ -2248,12 +2248,12 @@ function updateMeters(m, activeLabel, srLabel) {
   const lufs = m.lufs ?? -70;
   const corr = m.corr ?? 1.0;
 
-  // Update Analog VU needles when in VU+TP mode
+  // Update Stereo Twin Analog VU needles when in VU+TP mode (pivot at 44, 58)
   if (mode === 'vu_tp') {
     const nL = $('vu-needle-l');
     const nR = $('vu-needle-r');
-    if (nL) nL.setAttribute('transform', `rotate(${vuDbToAngle(vuL).toFixed(1)} 58 42)`);
-    if (nR) nR.setAttribute('transform', `rotate(${vuDbToAngle(vuR).toFixed(1)} 58 42)`);
+    if (nL) nL.setAttribute('transform', `rotate(${vuDbToAngle(vuL).toFixed(1)} 44 58)`);
+    if (nR) nR.setAttribute('transform', `rotate(${vuDbToAngle(vuR).toFixed(1)} 44 58)`);
   } else {
     let barL = tpL, barR = tpR, txtL = '', txtR = '';
     if (mode === 'lufs') {

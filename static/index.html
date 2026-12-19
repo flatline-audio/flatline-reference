@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FlatLine Reference — Calibration &amp; Parametric EQ Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=18" />
+  <link rel="stylesheet" href="/static/styles.css?v=19" />
 </head>
 <body class="glass-on">
   <!-- Minimal Launch Introduction Screen (Single Unified Intro, No Icon) -->
@@ -587,24 +587,56 @@
       <div class="meter-box" id="meter-box"
         data-help-title="Studio Output Metering (Uncompressed)"
         data-help="Click VU+TP / dBTP / LUFS to switch between Analog VU Needle, 4× True Peak bars, or Momentary LUFS bars. Click CLIP to trim cleanly.">
-        <!-- Analog VU Needle Faceplate (Shown when VU+TP is active) -->
+        <!-- Stereo Twin Analog VU Needle Meters (Shown when VU+TP is active) -->
         <div id="vu-analog-wrap" class="vu-analog-wrap">
-          <svg class="vu-svg" viewBox="0 0 116 34" aria-label="Analog VU Meter">
-            <!-- Subtle VU Scale Arc (-20 to 0 VU) -->
-            <path d="M 14 29 A 46 46 0 0 1 82 10.5" fill="none" stroke="currentColor" stroke-opacity="0.28" stroke-width="1.6" stroke-linecap="round" />
-            <!-- Red Overload Arc (0 to +3 VU) -->
-            <path d="M 83.5 11.2 A 46 46 0 0 1 102 29" fill="none" stroke="#fb7185" stroke-opacity="0.88" stroke-width="2.0" stroke-linecap="round" />
-            <!-- Tick Marks -->
-            <text x="14" y="21" fill="currentColor" fill-opacity="0.45" font-size="6.5" font-weight="600">-20</text>
-            <text x="53" y="9" fill="currentColor" fill-opacity="0.55" font-size="6.5" font-weight="600">-7</text>
-            <text x="79" y="9.5" fill="#fb7185" font-size="6.8" font-weight="700">0</text>
-            <text x="97" y="20" fill="#fb7185" font-size="6.5" font-weight="700">+3</text>
-            <text x="58" y="24" text-anchor="middle" fill="currentColor" fill-opacity="0.35" font-size="7" font-weight="700" letter-spacing="0.08em">VU</text>
-            <!-- Animated L & R Needles (Pivot at 58, 42) -->
-            <line id="vu-needle-r" x1="58" y1="42" x2="58" y2="9" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="1.4" stroke-linecap="round" transform="rotate(-44 58 42)" />
-            <line id="vu-needle-l" x1="58" y1="42" x2="58" y2="8" stroke="var(--text)" stroke-width="1.6" stroke-linecap="round" transform="rotate(-44 58 42)" />
-            <circle cx="58" cy="34" r="3" fill="var(--text-muted)" />
-          </svg>
+          <div class="vu-dial-box" aria-label="Left Analog VU Meter">
+            <svg class="vu-svg" viewBox="0 0 88 28">
+              <defs><clipPath id="vu-clip-l"><rect x="0" y="0" width="88" height="28" rx="5" /></clipPath></defs>
+              <g clip-path="url(#vu-clip-l)">
+                <text x="5" y="9" fill="currentColor" fill-opacity="0.48" font-size="6.5" font-weight="700">L</text>
+                <!-- Gentle Polar Arc (-38° to +14° neutral, +14° to +38° red overload) -->
+                <path d="M 18.1 24.9 A 42 42 0 0 1 54.2 17.3" fill="none" stroke="currentColor" stroke-opacity="0.32" stroke-width="1.2" stroke-linecap="round" />
+                <path d="M 54.8 17.4 A 42 42 0 0 1 69.9 24.9" fill="none" stroke="#fb7185" stroke-opacity="0.92" stroke-width="1.8" stroke-linecap="round" />
+                <!-- Radial Tick Marks -->
+                <line x1="20.5" y1="23.2" x2="18.6" y2="20.3" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9" />
+                <line x1="28.3" y1="19.1" x2="27.0" y2="15.8" stroke="currentColor" stroke-opacity="0.32" stroke-width="0.8" />
+                <line x1="36.7" y1="16.6" x2="36.1" y2="13.2" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.9" />
+                <line x1="45.5" y1="16.0" x2="45.6" y2="12.5" stroke="currentColor" stroke-opacity="0.32" stroke-width="0.8" />
+                <line x1="54.2" y1="17.3" x2="55.0" y2="13.9" stroke="#fb7185" stroke-opacity="0.85" stroke-width="1.0" />
+                <line x1="61.1" y1="19.6" x2="62.5" y2="16.4" stroke="#fb7185" stroke-opacity="0.65" stroke-width="0.8" />
+                <line x1="67.5" y1="23.2" x2="69.4" y2="20.3" stroke="#fb7185" stroke-opacity="0.9" stroke-width="0.9" />
+                <!-- Crisp Polar-Aligned Labels -->
+                <text x="15.5" y="18.2" text-anchor="middle" fill="currentColor" fill-opacity="0.52" font-size="5.6" font-weight="600">-20</text>
+                <text x="35.6" y="10.4" text-anchor="middle" fill="currentColor" fill-opacity="0.58" font-size="5.6" font-weight="600">-7</text>
+                <text x="55.6" y="11.2" text-anchor="middle" fill="#fb7185" font-size="5.8" font-weight="700">0</text>
+                <text x="72.5" y="18.2" text-anchor="middle" fill="#fb7185" font-size="5.6" font-weight="700">+3</text>
+                <!-- Clipped Precision Needle (Pivot below frame at 44, 58) -->
+                <line id="vu-needle-l" x1="44" y1="58" x2="44" y2="15" stroke="var(--text)" stroke-width="1.25" stroke-linecap="round" transform="rotate(-38 44 58)" />
+              </g>
+            </svg>
+          </div>
+          <div class="vu-dial-box" aria-label="Right Analog VU Meter">
+            <svg class="vu-svg" viewBox="0 0 88 28">
+              <defs><clipPath id="vu-clip-r"><rect x="0" y="0" width="88" height="28" rx="5" /></clipPath></defs>
+              <g clip-path="url(#vu-clip-r)">
+                <text x="5" y="9" fill="currentColor" fill-opacity="0.48" font-size="6.5" font-weight="700">R</text>
+                <path d="M 18.1 24.9 A 42 42 0 0 1 54.2 17.3" fill="none" stroke="currentColor" stroke-opacity="0.32" stroke-width="1.2" stroke-linecap="round" />
+                <path d="M 54.8 17.4 A 42 42 0 0 1 69.9 24.9" fill="none" stroke="#fb7185" stroke-opacity="0.92" stroke-width="1.8" stroke-linecap="round" />
+                <line x1="20.5" y1="23.2" x2="18.6" y2="20.3" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9" />
+                <line x1="28.3" y1="19.1" x2="27.0" y2="15.8" stroke="currentColor" stroke-opacity="0.32" stroke-width="0.8" />
+                <line x1="36.7" y1="16.6" x2="36.1" y2="13.2" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.9" />
+                <line x1="45.5" y1="16.0" x2="45.6" y2="12.5" stroke="currentColor" stroke-opacity="0.32" stroke-width="0.8" />
+                <line x1="54.2" y1="17.3" x2="55.0" y2="13.9" stroke="#fb7185" stroke-opacity="0.85" stroke-width="1.0" />
+                <line x1="61.1" y1="19.6" x2="62.5" y2="16.4" stroke="#fb7185" stroke-opacity="0.65" stroke-width="0.8" />
+                <line x1="67.5" y1="23.2" x2="69.4" y2="20.3" stroke="#fb7185" stroke-opacity="0.9" stroke-width="0.9" />
+                <text x="15.5" y="18.2" text-anchor="middle" fill="currentColor" fill-opacity="0.52" font-size="5.6" font-weight="600">-20</text>
+                <text x="35.6" y="10.4" text-anchor="middle" fill="currentColor" fill-opacity="0.58" font-size="5.6" font-weight="600">-7</text>
+                <text x="55.6" y="11.2" text-anchor="middle" fill="#fb7185" font-size="5.8" font-weight="700">0</text>
+                <text x="72.5" y="18.2" text-anchor="middle" fill="#fb7185" font-size="5.6" font-weight="700">+3</text>
+                <line id="vu-needle-r" x1="44" y1="58" x2="44" y2="15" stroke="var(--text)" stroke-width="1.25" stroke-linecap="round" transform="rotate(-38 44 58)" />
+              </g>
+            </svg>
+          </div>
         </div>
 
         <!-- Horizontal Stereo Bars (Shown when dBTP or LUFS is active) -->
@@ -1019,7 +1051,7 @@
 
             <div class="setting-row" style="margin-top:4px;">
               <div class="setting-info">
-                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.1.5</span></span>
+                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.1.6</span></span>
                 <span class="setting-desc">8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap</span>
               </div>
               <a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>
@@ -1040,6 +1072,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=18"></script>
+  <script type="module" src="/static/app.js?v=19"></script>
 </body>
 </html>

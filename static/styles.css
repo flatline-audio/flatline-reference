@@ -2735,13 +2735,25 @@ body.glass-on .spotlight-card {
   gap: 2px;
 }
 
-/* Analog VU Needle Faceplate inside Dock Meter */
+/* Stereo Twin Analog VU Needle Meters inside Dock Meter */
 .vu-analog-wrap {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 28px;
-  padding: 0 2px;
+  gap: 5px;
+  height: 27px;
+}
+
+.vu-dial-box {
+  width: 82px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.22);
 }
 
 .vu-analog-wrap.hidden,
@@ -2750,10 +2762,9 @@ body.glass-on .spotlight-card {
 }
 
 .vu-svg {
-  width: 112px;
-  height: 30px;
+  width: 82px;
+  height: 26px;
   display: block;
-  overflow: visible;
 }
 
 .meter-bars-wrap {

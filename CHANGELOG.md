@@ -5,6 +5,13 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.1.6] — 2026-12-19
+
+### Refined
+- **Stereo Twin Analog VU Needle Meters (`[ L ] [ R ]`):** Replaced the single VU arc with two precision side-by-side stereo analog VU windows matched to FlatLine Reference's Liquid Glass aesthetic—complete with polar-aligned radial ticks (`-20`, `-7`, `0`, `+3`), red overload arcs, and cleanly clipped needles whose pivots sit below the bezel so nothing ever pokes outside the meter.
+
+---
+
 ## [v1.1.5] — 2026-12-19
 
 ### Added & Refined — Analog VU Needle Meter, Phase Focus Mode, FFT Dropdown & Spotlight Fix
