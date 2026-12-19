@@ -943,18 +943,67 @@
               <button id="toggle-autohide-side-btn" class="mac-switch" aria-label="Toggle Auto-Hide Sidebar"></button>
             </div>
 
-            <!-- Dedicated Strip Window Color Mode & Modules Section -->
-            <div class="settings-subhead" style="margin-top:8px;">Strip Window Color Mode &amp; Modules</div>
+            <!-- Dedicated Strip Window Color Mode, LUFS Baseline, Waveform & Modules Section -->
+            <div class="settings-subhead" style="margin-top:8px;">Strip Window Metering, Waveform &amp; Per-Module Colors</div>
             <div class="setting-row">
               <div class="setting-info">
-                <span class="setting-name">Strip Meter Color Mode</span>
-                <span id="settings-strip-color-desc" class="setting-desc">True frequency-mapped RGB: Bass = Red → Mids = Emerald → Highs = Cyan/Blue.</span>
+                <span class="setting-name">Metering Baseline (0 VU / LUFS Target)</span>
+                <span class="setting-desc">Calibrates 0 VU on Twin Analog VU meters and target coloring on Loudness LUFS so modern tracks sit cleanly around 0 VU.</span>
+              </div>
+              <select id="settings-lufs-baseline" class="select-clean">
+                <option value="-23">-23 LUFS (Broadcast)</option>
+                <option value="-18">-18 LUFS (Classic 0 VU)</option>
+                <option value="-16">-16 LUFS (Apple Music)</option>
+                <option value="-14" selected>-14 LUFS (Streaming)</option>
+                <option value="-12">-12 LUFS (Modern Pop)</option>
+                <option value="-9">-9 LUFS (Loud Master)</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Waveform Channels &amp; Time Zoom</span>
+                <span class="setting-desc">Choose Mono, Stereo Split (L/R), or Mid/Side waveform display and time window (2 sec to 2 min).</span>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <select id="settings-wf-channels" class="select-clean">
+                  <option value="mono">Mono (L+R)</option>
+                  <option value="stereo">Stereo Split (L/R)</option>
+                  <option value="ms">Mid / Side (M/S)</option>
+                </select>
+                <select id="settings-wf-zoom" class="select-clean">
+                  <option value="2">2 sec</option>
+                  <option value="5" selected>5 sec</option>
+                  <option value="15">15 sec</option>
+                  <option value="30">30 sec</option>
+                  <option value="60">1 min</option>
+                  <option value="120">2 min</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Waveform Visual Trim</span>
+                <span class="setting-desc">Adjusts visual waveform amplitude only (-12 dB to +18 dB) without affecting audio volume.</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input id="settings-wf-trim" class="slider-med" type="range" min="-12" max="18" step="1" value="0" style="width:110px;" />
+                <span id="settings-wf-trim-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">0 dB</span>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Apply Global Strip Color Preset</span>
+                <span id="settings-strip-color-desc" class="setting-desc">Set all modules at once—or pick an independent color mode per module in the list below.</span>
               </div>
               <select id="settings-strip-color-select" class="select-clean">
-                <option value="rgb">RGB (True Additive)</option>
+                <option value="spectral_pro">FlatLine Pro (Spectral Core)</option>
+                <option value="rgb">Linear RGB (MiniMeters)</option>
                 <option value="dj3">3-Band Split (DJ)</option>
-                <option value="greyscale">Greyscale</option>
                 <option value="thermal">Thermal / Inferno</option>
+                <option value="greyscale">Greyscale</option>
                 <option value="phosphor">Phosphor Scope</option>
                 <option value="nordic">Nordic Ice</option>
                 <option value="theme">Theme Sync</option>
@@ -968,7 +1017,7 @@
               <label class="strip-color-pick"><span>Peak</span><input id="strip-cust-peak" type="color" value="#fde047" /></label>
             </div>
 
-            <div class="setting-desc" style="margin-top:2px; margin-bottom:6px;">Toggle modules inside the floating Strip Window, or drag any module's right edge (and bottom edge) to resize freely. Also accessible via the <strong>⊞</strong> button directly on the Strip Window.</div>
+            <div class="setting-desc" style="margin-top:2px; margin-bottom:6px;">Toggle each Strip Window module and pick its own independent color mode. Also accessible via the <strong>⊞</strong> button directly on the Strip Window.</div>
             <div id="settings-strip-modules-list" class="strip-modules-settings-list"></div>
           </section>
 
@@ -1315,6 +1364,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=23"></script>
+  <script type="module" src="/static/app.js?v=24"></script>
 </body>
 </html>

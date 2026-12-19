@@ -57,6 +57,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var stripAlwaysOnTop: Bool = true
     private var minimizeToStrip: Bool = true
     private var savedFullFrame: NSRect = NSRect(x: 0, y: 0, width: 1380, height: 860)
+    private var savedStripFrame: NSRect? = nil
+    private var stripMenuPanel: NSPanel?
+    private var stripMenuWebView: WKWebView?
+    private var stripMenuEventMonitor: Any?
     private var statusItem: NSStatusItem?
     private var trayStatusMenuItem: NSMenuItem?
     private var trayBypassMenuItem: NSMenuItem?
@@ -427,13 +431,32 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
             case "updateStripLayout":
                 guard self.isStripMode else { return }
-                let minW = CGFloat((body["minWidth"] as? Double) ?? 560.0)
-                let idealW = CGFloat((body["idealWidth"] as? Double) ?? 760.0)
-                let maxW = CGFloat((body["maxWidth"] as? Double) ?? 760.0)
-                let idealH = CGFloat((body["idealHeight"] as? Double) ?? 68.0)
-                let resizable = (body["resizable"] as? Bool) ?? true
-                let animate = (body["animate"] as? Bool) ?? true
-                self.updateStripWindowConstraints(minW: minW, idealW: idealW, maxW: maxW, idealH: idealH, resizable: resizable, animate: animate)
+                let idealH = CGFloat((body["idealHeight"] as? Double) ?? Double(self.window.frame.height))
+                let resizeWindow = (body["resizeWindow"] as? Bool) ?? false
+                let animate = (body["animate"] as? Bool) ?? false
+                if resizeWindow {
+                    self.updateStripHeightOnly(idealH: idealH, animate: animate)
+                }
+
+            case "showCustomStripMenu":
+                if let payload = body["payload"] as? [String: Any] {
+                    self.showCustomStripMenuPanel(payload: payload)
+                }
+
+            case "closeCustomStripMenu":
+                self.closeCustomStripMenuPanel()
+
+            case "stripMenuSelect":
+                let kind = (body["kind"] as? String) ?? ""
+                let id = (body["id"] as? String) ?? ""
+                let keepOpen = (body["keepOpen"] as? Bool) ?? true
+                if !keepOpen {
+                    self.closeCustomStripMenuPanel()
+                }
+                let safeKind = kind.replacingOccurrences(of: "'", with: "\\'")
+                let safeId = id.replacingOccurrences(of: "'", with: "\\'")
+                let js = "window.__onNativePopupSelect && window.__onNativePopupSelect('\(safeKind)', '\(safeId)');"
+                self.webView.evaluateJavaScript(js, completionHandler: nil)
 
             case "showNativePopupMenu":
                 let kind = (body["kind"] as? String) ?? "modules"
@@ -569,23 +592,66 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
+    private func persistStripFrame(_ frame: NSRect) {
+        savedStripFrame = frame
+        UserDefaults.standard.set(NSStringFromRect(frame), forKey: "FlatLineSavedStripFrame")
+    }
+
+    private func loadPersistedStripFrame() -> NSRect? {
+        if let f = savedStripFrame { return f }
+        if let str = UserDefaults.standard.string(forKey: "FlatLineSavedStripFrame") {
+            let r = NSRectFromString(str)
+            if r.width >= 400 && r.height >= 64 {
+                savedStripFrame = r
+                return r
+            }
+        }
+        return nil
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        if isStripMode, (notification.object as? NSWindow) === window {
+            persistStripFrame(window.frame)
+        }
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        if isStripMode, (notification.object as? NSWindow) === window {
+            persistStripFrame(window.frame)
+        }
+    }
+
     private func applyStripWindowFrame(_ enabled: Bool) {
         guard enabled != isStripMode else { return }
+        closeCustomStripMenuPanel()
+        if !enabled && isStripMode {
+            persistStripFrame(window.frame)
+        }
         isStripMode = enabled
         if enabled {
             savedFullFrame = window.frame
             setTrafficLightsVisible(false, animated: true)
             window.level = stripAlwaysOnTop ? .floating : .normal
             let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-            let stripW: CGFloat = min(760, screenFrame.width - 40)
-            let stripH: CGFloat = 68
-            // Lock compact Strip Window size so no empty gaps appear while short (ready to unlock when extensions are added)
-            window.styleMask.remove(.resizable)
-            window.minSize = NSSize(width: stripW, height: stripH)
-            window.maxSize = NSSize(width: stripW, height: stripH)
-            let x = screenFrame.origin.x + (screenFrame.width - stripW) * 0.5
-            let y = screenFrame.origin.y + 18
-            window.setFrame(NSRect(x: x, y: y, width: stripW, height: stripH), display: true, animate: true)
+            window.styleMask.insert(.resizable)
+            window.minSize = NSSize(width: 460, height: 68)
+            window.maxSize = NSSize(width: screenFrame.width - 16, height: 220)
+
+            var targetRect: NSRect
+            if var saved = loadPersistedStripFrame() {
+                saved.size.width = min(screenFrame.width - 20, max(460, saved.size.width))
+                saved.size.height = min(220, max(68, saved.size.height))
+                saved.origin.x = max(screenFrame.origin.x + 8, min(screenFrame.maxX - saved.size.width - 8, saved.origin.x))
+                saved.origin.y = max(screenFrame.origin.y + 8, min(screenFrame.maxY - saved.size.height - 8, saved.origin.y))
+                targetRect = saved
+            } else {
+                let stripW: CGFloat = min(940, screenFrame.width - 40)
+                let stripH: CGFloat = 68
+                let x = screenFrame.origin.x + (screenFrame.width - stripW) * 0.5
+                let y = screenFrame.origin.y + 18
+                targetRect = NSRect(x: x, y: y, width: stripW, height: stripH)
+            }
+            window.setFrame(targetRect, display: true, animate: true)
         } else {
             window.level = .normal
             window.styleMask.insert(.resizable)
@@ -599,34 +665,160 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
-    private func updateStripWindowConstraints(minW: CGFloat, idealW: CGFloat, maxW: CGFloat, idealH: CGFloat, resizable: Bool, animate: Bool) {
+    private func updateStripHeightOnly(idealH: CGFloat, animate: Bool) {
         let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let capW = screenFrame.width - 24
         let stripH = min(220, max(68, idealH))
-        let clampedIdeal = min(capW, max(380, idealW))
-        let clampedMin = min(clampedIdeal, max(380, minW))
-        let clampedMax = min(capW, max(clampedIdeal, maxW))
-
-        if resizable {
-            window.styleMask.insert(.resizable)
-            window.minSize = NSSize(width: clampedMin, height: 68)
-            window.maxSize = NSSize(width: clampedMax, height: 220)
-        } else {
-            window.styleMask.remove(.resizable)
-            window.minSize = NSSize(width: clampedIdeal, height: stripH)
-            window.maxSize = NSSize(width: clampedIdeal, height: stripH)
-        }
-
         let cur = window.frame
-        var newX = cur.origin.x
-        if newX + clampedIdeal > screenFrame.maxX - 10 {
-            newX = max(screenFrame.origin.x + 10, screenFrame.maxX - clampedIdeal - 10)
-        }
-        // Keep top edge anchored when resizing height downward
         let topY = cur.origin.y + cur.height
-        var newY = topY - stripH
-        newY = max(screenFrame.origin.y + 8, min(screenFrame.maxY - stripH - 8, newY))
-        window.setFrame(NSRect(x: newX, y: newY, width: clampedIdeal, height: stripH), display: true, animate: animate)
+        let newY = max(screenFrame.origin.y + 8, min(screenFrame.maxY - stripH - 8, topY - stripH))
+        let next = NSRect(x: cur.origin.x, y: newY, width: cur.width, height: stripH)
+        window.setFrame(next, display: true, animate: animate)
+        persistStripFrame(next)
+    }
+
+    private func closeCustomStripMenuPanel() {
+        if let mon = stripMenuEventMonitor {
+            NSEvent.removeMonitor(mon)
+            stripMenuEventMonitor = nil
+        }
+        stripMenuPanel?.orderOut(nil)
+    }
+
+    private func showCustomStripMenuPanel(payload: [String: Any]) {
+        if let p = stripMenuPanel, p.isVisible {
+            closeCustomStripMenuPanel()
+            return
+        }
+
+        let panelW: CGFloat = 468
+        let panelH: CGFloat = 310
+        let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let mouse = NSEvent.mouseLocation
+        var px = min(screenFrame.maxX - panelW - 10, max(screenFrame.origin.x + 10, mouse.x - panelW + 36))
+        var py = window.frame.maxY + 8
+        if py + panelH > screenFrame.maxY - 8 {
+            py = max(screenFrame.origin.y + 8, window.frame.minY - panelH - 8)
+        }
+        let rect = NSRect(x: px, y: py, width: panelW, height: panelH)
+
+        if stripMenuPanel == nil {
+            let panel = NSPanel(
+                contentRect: rect,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.level = .popUpMenu
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+            let cfg = WKWebViewConfiguration()
+            cfg.userContentController.add(self, name: "flatlineWindow")
+            let wv = WKWebView(frame: NSRect(origin: .zero, size: rect.size), configuration: cfg)
+            wv.autoresizingMask = [.width, .height]
+            wv.setValue(false, forKey: "drawsBackground")
+            panel.contentView = wv
+
+            stripMenuPanel = panel
+            stripMenuWebView = wv
+        } else {
+            stripMenuPanel?.setFrame(rect, display: true)
+        }
+
+        let jsonData = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data("{}".utf8)
+        let jsonStr = String(data: jsonData, encoding: .utf8) ?? "{}"
+
+        let html = """
+        <!doctype html><html><head><meta charset="utf-8"><style>
+        *{box-sizing:border-box;user-select:none;-webkit-user-select:none;margin:0;padding:0}
+        html,body{width:100%;height:100%;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;color:#f1f5f9;overflow:hidden}
+        .wrap{display:flex;align-items:flex-start;gap:8px;padding:6px;width:100%;height:100%}
+        .pane{background:rgba(15,17,23,0.96);border:1px solid rgba(255,255,255,0.11);border-radius:14px;padding:6px;box-shadow:0 16px 40px rgba(0,0,0,0.52);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+        .left{width:196px;flex:0 0 196px;display:flex;flex-direction:column;gap:2px}
+        .right{flex:1;max-height:296px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+        .right::-webkit-scrollbar{width:4px}.right::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.16);border-radius:4px}
+        .row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border-radius:9px;border:none;background:transparent;color:#e2e8f0;font-size:12.5px;font-weight:500;cursor:pointer;text-align:left;transition:background 0.1s ease}
+        .row:hover{background:rgba(255,255,255,0.07)}
+        .row.active{background:#2f7cf6;color:#ffffff;font-weight:600}
+        .chk{color:#3b82f6;font-weight:800;font-size:13px;min-width:14px;text-align:right}
+        .row.active .chk{color:#ffffff}
+        .sep{height:1px;background:rgba(255,255,255,0.08);margin:4px 6px}
+        .sublbl{font-size:10.5px;color:#94a3b8;font-weight:600;padding:4px 10px 2px;text-transform:uppercase;letter-spacing:0.05em}
+        .trim-row{display:flex;align-items:center;gap:8px;padding:6px 10px}
+        .trim-row input{flex:1;accent-color:#3b82f6}
+        .trim-val{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;min-width:44px;text-align:right;color:#f8fafc}
+        </style></head><body>
+        <div class="wrap">
+          <div class="pane left" id="left"></div>
+          <div class="pane right" id="right"></div>
+        </div>
+        <script>
+        const DATA = \(jsonStr);
+        let activeCat = (DATA.categories && DATA.categories[0]) ? DATA.categories[0].id : '';
+        function post(obj){ window.webkit.messageHandlers.flatlineWindow.postMessage(obj); }
+        function render(){
+          const lEl = document.getElementById('left');
+          const rEl = document.getElementById('right');
+          lEl.innerHTML = '';
+          (DATA.categories || []).forEach(c => {
+            if (c.sep) { const d=document.createElement('div'); d.className='sep'; lEl.appendChild(d); return; }
+            const b = document.createElement('button');
+            b.className = 'row' + (c.id === activeCat ? ' active' : '');
+            b.innerHTML = '<span>'+c.label+'</span><span style="opacity:0.75;font-size:10px">▸</span>';
+            b.onmouseenter = () => { if (activeCat !== c.id) { activeCat = c.id; render(); } };
+            b.onclick = () => { activeCat = c.id; render(); };
+            lEl.appendChild(b);
+          });
+          rEl.innerHTML = '';
+          const cat = (DATA.categories || []).find(c => c.id === activeCat);
+          if (!cat) return;
+          (cat.items || []).forEach(it => {
+            if (it.sep) { const d=document.createElement('div'); d.className='sep'; rEl.appendChild(d); return; }
+            if (it.header) { const d=document.createElement('div'); d.className='sublbl'; d.textContent=it.header; rEl.appendChild(d); return; }
+            if (it.slider) {
+              const w = document.createElement('div'); w.className = 'trim-row';
+              const inp = document.createElement('input'); inp.type='range'; inp.min=it.min; inp.max=it.max; inp.step=it.step; inp.value=it.value;
+              const val = document.createElement('span'); val.className='trim-val'; val.textContent=(it.value>0?'+':'')+it.value+' dB';
+              inp.oninput = () => {
+                it.value = Number(inp.value);
+                val.textContent = (it.value>0?'+':'')+it.value+' dB';
+                post({ action:'stripMenuSelect', kind: it.kind, id: String(it.value), keepOpen: true });
+              };
+              w.append(inp, val); rEl.appendChild(w); return;
+            }
+            const b = document.createElement('button');
+            b.className = 'row';
+            b.innerHTML = '<span>'+it.title+'</span><span class="chk">'+(it.checked ? '✓' : '')+'</span>';
+            b.onclick = () => {
+              if (it.radioGroup) {
+                (cat.items || []).forEach(x => { if (x.radioGroup === it.radioGroup) x.checked = (x.id === it.id); });
+              } else if (it.toggle) {
+                it.checked = !it.checked;
+              }
+              post({ action:'stripMenuSelect', kind: it.kind || cat.kind, id: it.id, keepOpen: it.keepOpen !== false });
+              render();
+            };
+            rEl.appendChild(b);
+          });
+        }
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') post({ action:'closeCustomStripMenu' }); });
+        render();
+        </script></body></html>
+        """
+
+        stripMenuWebView?.loadHTMLString(html, baseURL: nil)
+        stripMenuPanel?.orderFront(nil)
+
+        // Auto-close when clicking outside the menu panel
+        stripMenuEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] evt in
+            guard let self = self, let panel = self.stripMenuPanel, panel.isVisible else { return evt }
+            if evt.window !== panel {
+                self.closeCustomStripMenuPanel()
+            }
+            return evt
+        }
     }
 
     private func buildNativeMenu(title: String, kind: String, items: [[String: Any]]) -> NSMenu {

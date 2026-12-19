@@ -1,37 +1,45 @@
 // ============================================================
-// FlatLine Reference v1.3.2 — Pro Metering & Debug Canvases
-// - Option A: True Additive RGB (Serato / MiniMeters — Rec.709 green-tamed
-//   + pink-slope compensated so Kick+Hat = Magenta, never green-washed!)
-// - 32-Band IEC 61260 RTA, 45° M/S Goniometer, Dual-Envelope Waveform,
-//   Centered Stereo VU Canvas
-// - NEW: Live Scrolling Spectrogram, Per-Frequency Stereo Pan Field,
-//   Live Impulse Response Debugger, and DSP Callback Load Sparkline
+// FlatLine Reference v1.3.3 — Pro Metering & Debug Canvases
+// - FlatLine Pro True Spectral Core (4th-Order Linkwitz-Riley Linear Power
+//   Crossover RMS + Dominant Transient Halo + High-Freq Air Core)
+// - MiniMeters Linear 3-Band RGB, 3-Band DJ Split, Thermal, Greyscale,
+//   Phosphor Scope, Nordic Ice, Theme Sync, Custom
+// - Per-Module Independent Color Palettes
+// - Selectable LUFS / 0 VU Baseline (-23, -18, -16, -14, -12, -9 LUFS)
+// - Waveform Channels (Mono / Stereo Split / Mid-Side), Visual Trim (±dB)
+//   & Time Zoom (2s, 5s, 15s, 30s, 1m, 2m)
 // ============================================================
 
 export const STRIP_COLOR_MODES = [
   {
+    id: 'spectral_pro',
+    name: 'FlatLine Pro (Spectral Core)',
+    desc: 'Linear LR4 crossover RMS body + dominant transient halo + high-frequency air core.',
+    low: '#ff2e55', mid: '#22c55e', high: '#38bdf8', peak: '#ffffff', clip: '#ff2e55',
+  },
+  {
     id: 'rgb',
-    name: 'RGB (True Additive)',
-    desc: 'True 3-channel additive RGB (Rec.709 green-tamed + pink-slope boosted): Kick = Red · Mids = Emerald · Air = Blue · Kick+Air = Magenta.',
+    name: 'Linear RGB (MiniMeters)',
+    desc: 'True linear 3-band LR4 RMS power mapped to Red (Low), Green (Mid), Blue (High).',
     low: '#ef4444', mid: '#22c55e', high: '#38bdf8', peak: '#ffffff', clip: '#ff3b5c',
   },
   {
     id: 'dj3',
     name: '3-Band Split (DJ)',
-    desc: 'Layered 3-band DJ waveform & RTA: Low = Crimson · Mid = Amber · High = Electric Blue.',
+    desc: 'Layered 3-band DJ separation: Low = Crimson · Mid = Amber · High = Electric Blue.',
     low: '#f43f5e', mid: '#f59e0b', high: '#0ea5e9', peak: '#fef08a', clip: '#ff2e55',
-  },
-  {
-    id: 'greyscale',
-    name: 'Greyscale',
-    desc: 'Zero-distraction studio monochrome in neutral silvers and crisp white peaks.',
-    low: '#9ca3af', mid: '#d1d5db', high: '#f9fafb', peak: '#ffffff', clip: '#f87171',
   },
   {
     id: 'thermal',
     name: 'Thermal / Inferno',
     desc: 'Mastering heat-map gradient: Deep Indigo → Magenta → Molten Orange → White-Hot.',
     low: '#6366f1', mid: '#ec4899', high: '#fb923c', peak: '#fef3c7', clip: '#ffffff',
+  },
+  {
+    id: 'greyscale',
+    name: 'Greyscale',
+    desc: 'Zero-distraction studio monochrome in neutral silvers and crisp white peaks.',
+    low: '#9ca3af', mid: '#d1d5db', high: '#f9fafb', peak: '#ffffff', clip: '#f87171',
   },
   {
     id: 'phosphor',
@@ -54,9 +62,27 @@ export const STRIP_COLOR_MODES = [
   {
     id: 'custom',
     name: 'Custom…',
-    desc: 'Custom Low / Mid / High / Peak colors applied live across every Strip module.',
+    desc: 'Custom Low / Mid / High / Peak colors applied live.',
     low: '#f43f5e', mid: '#a855f7', high: '#38bdf8', peak: '#fde047', clip: '#ff3b5c',
   },
+];
+
+export const LUFS_BASELINES = [
+  { val: -23, label: '-23 LUFS (EBU R128 Broadcast)' },
+  { val: -18, label: '-18 LUFS (Classic Analog 0 VU)' },
+  { val: -16, label: '-16 LUFS (Apple Music / Podcast)' },
+  { val: -14, label: '-14 LUFS (Spotify / YouTube)' },
+  { val: -12, label: '-12 LUFS (Modern Pop / Hip-Hop)' },
+  { val: -9,  label: '-9 LUFS (Club / Loud Master)' },
+];
+
+export const WAVEFORM_ZOOMS = [
+  { sec: 2,   label: '2 sec (Transient)' },
+  { sec: 5,   label: '5 sec (Standard)' },
+  { sec: 15,  label: '15 sec (Phrase)' },
+  { sec: 30,  label: '30 sec (Verse)' },
+  { sec: 60,  label: '1 min (Section)' },
+  { sec: 120, label: '2 min (Overview)' },
 ];
 
 function clamp01(x) {
@@ -76,17 +102,60 @@ function mixRgb(c1, c2, f) {
   return `rgb(${Math.round(c1[0] + (c2[0] - c1[0]) * k)}, ${Math.round(c1[1] + (c2[1] - c1[1]) * k)}, ${Math.round(c1[2] + (c2[2] - c1[2]) * k)})`;
 }
 
-// Option A — True 3-Channel Additive RGB (Serato / MiniMeters studio calibration)
-export function additiveRgbFromBands(lowE, midE, highE, pk = 0.85) {
-  const rRaw = Math.pow(clamp01(lowE * 1.18), 1.22);
-  const gRaw = Math.pow(clamp01(midE * 0.76), 1.35); // Rec.709 green luminance taming
-  const bRaw = Math.pow(clamp01(highE * 1.48), 1.18); // +4.5 dB/oct pink-slope high boost
-  const mx = Math.max(rRaw, gRaw, bRaw, 0.001);
-  const gain = 0.72 + 0.28 * clamp01(pk);
-  const r = Math.round(clamp01((rRaw / mx) * gain * 1.05) * 255);
-  const g = Math.round(clamp01((gRaw / mx) * gain * 0.88) * 255);
-  const b = Math.round(clamp01((bRaw / mx) * gain * 1.08) * 255);
-  return `rgb(${r},${g},${b})`;
+// True Linear 4th-Order Linkwitz-Riley (LR4) RMS Crossover Power from 32-band RTA
+const RTA_LOG_MIN = Math.log10(20);
+const RTA_LOG_MAX = Math.log10(20000);
+const RTA_LR4_WEIGHTS = Array.from({ length: 32 }, (_, i) => {
+  const hz = Math.pow(10, RTA_LOG_MIN + ((RTA_LOG_MAX - RTA_LOG_MIN) * i) / 31);
+  const wLow = 1 / (1 + Math.pow(hz / 240, 4));
+  const wHigh = 1 / (1 + Math.pow(2400 / Math.max(1, hz), 4));
+  const wMid = Math.max(0, 1 - wLow - wHigh);
+  return { wLow, wMid, wHigh };
+});
+
+export function computeBandEnergiesFromRta(rtaBins) {
+  if (!rtaBins || rtaBins.length < 32) {
+    return { lowE: 0, midE: 0, highE: 0, centroid: 0.5, highFrac: 0 };
+  }
+  let pL = 0, pM = 0, pH = 0;
+  for (let i = 0; i < 32; i++) {
+    const db = isFinite(rtaBins[i]) ? rtaBins[i] : -100;
+    if (db <= -88) continue;
+    const pwr = Math.pow(10, db / 10);
+    const w = RTA_LR4_WEIGHTS[i];
+    pL += pwr * w.wLow;
+    pM += pwr * w.wMid;
+    pH += pwr * w.wHigh;
+  }
+  // True linear RMS amplitude per band
+  const lowE = Math.sqrt(pL);
+  const midE = Math.sqrt(pM);
+  const highE = Math.sqrt(pH);
+  const sum = lowE + midE + highE * 1.8 + 1e-7;
+  const centroid = (lowE * 0.1 + midE * 0.5 + highE * 1.8 * 0.94) / sum;
+  const highFrac = clamp01((highE * 2.2) / (lowE + midE + highE * 2.2 + 1e-7));
+  return { lowE, midE, highE, centroid, highFrac };
+}
+
+// Linear LR4-weighted RGB color with saturation preservation (zero muddy midtones!)
+export function linearRgbFromBands(lowE, midE, highE, boostBlue = 1.75) {
+  const r = Math.pow(clamp01(lowE * 1.25), 0.78);
+  const g = Math.pow(clamp01(midE * 1.05), 0.85) * 0.82;
+  const b = Math.pow(clamp01(highE * boostBlue), 0.74);
+  const mx = Math.max(r, g, b, 1e-5);
+  const nr = Math.pow(r / mx, 1.35);
+  const ng = Math.pow(g / mx, 1.45);
+  const nb = Math.pow(b / mx, 1.28);
+  return `rgb(${Math.round(nr * 255)}, ${Math.round(ng * 238)}, ${Math.round(nb * 255)})`;
+}
+
+function dominantTransientColor(lowE, midE, highE) {
+  const r = lowE * 1.15;
+  const g = midE * 1.0;
+  const b = highE * 2.15;
+  if (b >= r && b >= g) return '#38bdf8';
+  if (r >= g && r >= b) return '#ff2e55';
+  return '#fbbf24';
 }
 
 export function readThemePalette() {
@@ -104,7 +173,7 @@ export function readThemePalette() {
   };
 }
 
-export function resolveStripPalette(modeId = 'rgb', customColors = null) {
+export function resolveStripPalette(modeId = 'spectral_pro', customColors = null) {
   const base = readThemePalette();
   const def = STRIP_COLOR_MODES.find((m) => m.id === modeId) || STRIP_COLOR_MODES[0];
   if (def.id === 'theme') {
@@ -124,12 +193,12 @@ export function resolveStripPalette(modeId = 'rgb', customColors = null) {
   return { id: def.id, low: def.low, mid: def.mid, high: def.high, peak: def.peak, clip: def.clip, base };
 }
 
-export function freqToPaletteColor(u, pal, amp = 0.7) {
-  if (pal.id === 'rgb') {
+export function freqToPaletteColor(u, pal, amp = 0.75) {
+  if (pal.id === 'spectral_pro' || pal.id === 'rgb') {
     const lowE = Math.max(0, 1 - u * 2.35);
     const midE = Math.max(0, 1 - Math.abs(u - 0.48) * 2.45);
     const highE = Math.max(0, (u - 0.44) * 1.9);
-    return additiveRgbFromBands(lowE, midE, highE, amp);
+    return linearRgbFromBands(lowE, midE, highE, 1.65);
   }
   if (pal.id === 'dj3') {
     if (u < 0.30) return pal.low;
@@ -147,27 +216,9 @@ export function freqToPaletteColor(u, pal, amp = 0.7) {
   return u < 0.5 ? mixRgb(cLow, cMid, u * 2) : mixRgb(cMid, cHi, (u - 0.5) * 2);
 }
 
-// Compute live Low (<250Hz), Mid (250-2.5kHz), High (>2.5kHz) energies & spectral color from 32-band RTA
-export function computeBandEnergiesFromRta(rtaBins) {
-  if (!rtaBins || rtaBins.length < 32) {
-    return { lowE: 0, midE: 0, highE: 0, centroid: 0.5 };
-  }
-  const norm = (db) => (isFinite(db) ? clamp01((db + 66) / 60) : 0);
-  let lowS = 0, midS = 0, highS = 0;
-  for (let i = 0; i < 11; i++) lowS += norm(rtaBins[i]);
-  for (let i = 11; i < 22; i++) midS += norm(rtaBins[i]);
-  for (let i = 22; i < 32; i++) highS += norm(rtaBins[i]);
-  const lowE = lowS / 11;
-  const midE = midS / 11;
-  const highE = highS / 10;
-  const sum = lowE + midE + highE + 1e-5;
-  const centroid = (lowE * 0.1 + midE * 0.52 + highE * 0.94) / sum;
-  return { lowE, midE, highE, centroid };
-}
-
 function bandSliceColor(be, pal, pk = 0.8) {
-  if (pal.id === 'rgb') {
-    return additiveRgbFromBands(be.lowE, be.midE, be.highE, pk);
+  if (pal.id === 'spectral_pro' || pal.id === 'rgb') {
+    return linearRgbFromBands(be.lowE, be.midE, be.highE, pal.id === 'spectral_pro' ? 1.75 : 1.65);
   }
   return freqToPaletteColor(be.centroid, pal, pk);
 }
@@ -372,16 +423,19 @@ export class GoniometerCanvas {
 }
 
 // ------------------------------------------------------------
-// 3. Dual-Envelope & Option A Additive RGB Scrolling Waveform
+// 3. FlatLine Pro True Spectral Core Scrolling Waveform
+//    Supports Channels (mono / stereo / ms), Visual Trim (±dB) & Time Zoom (2s..120s)
 // ------------------------------------------------------------
 export class WaveformCanvas {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.width = 160;
+    this.width = 220;
     this.height = 50;
     this.dpr = window.devicePixelRatio || 1;
+    // Store up to 120 seconds of time-stamped slices (ring capped at ~3600 entries @ ~30Hz)
     this.history = [];
+    this._lastPushMs = 0;
     this.resize();
   }
 
@@ -396,77 +450,171 @@ export class WaveformCanvas {
     this.canvas.height = Math.round(this.height * this.dpr);
   }
 
-  render(peakDb, rmsDb, isClip, active, pal, bandEnergies = null) {
+  render(sampleInfo, active, pal, bandEnergies, opts = {}) {
     const ctx = this.ctx;
     const p = pal.base;
-    const dbToAmp = (db) => (!active || !isFinite(db) || db <= -72 ? 0 : Math.pow(clamp01((db + 54) / 54), 1.28));
-    const pk = dbToAmp(peakDb);
-    const rms = dbToAmp(rmsDb);
-    const be = bandEnergies || { lowE: pk, midE: rms, highE: rms * 0.6, centroid: 0.5 };
+    const now = performance.now();
+    const trimDb = Number(opts.trimDb ?? 0);
+    const zoomSec = Number(opts.zoomSec ?? 5);
+    const channelMode = opts.channels || 'mono'; // 'mono' | 'stereo' | 'ms'
 
-    this.history.push({
-      pk,
-      rms,
-      be: { ...be },
-      lowH: Math.min(1, pk * (0.45 + be.lowE * 0.75)),
-      midH: Math.min(1, pk * (0.35 + be.midE * 0.65)),
-      highH: Math.min(1, pk * (0.22 + be.highE * 0.55)),
-      clip: !!isClip,
-    });
-    while (this.history.length > 560) this.history.shift();
+    const dbToLin = (db) => {
+      if (!active || !isFinite(db) || db <= -72) return 0;
+      const adjusted = db + trimDb;
+      return clamp01(Math.pow(10, adjusted / 20));
+    };
+
+    const pkL = dbToLin(sampleInfo.outL);
+    const pkR = dbToLin(sampleInfo.outR);
+    const rmsL = dbToLin(sampleInfo.rmsL);
+    const rmsR = dbToLin(sampleInfo.rmsR);
+    const pkMono = Math.max(pkL, pkR);
+    const rmsMono = Math.max(rmsL, rmsR);
+    const corr = isFinite(sampleInfo.corr) ? sampleInfo.corr : 1.0;
+    const sideEst = clamp01(pkMono * Math.sqrt(Math.max(0, (1 - corr) * 0.5)));
+    const be = bandEnergies || { lowE: pkMono, midE: rmsMono, highE: rmsMono * 0.5, centroid: 0.5, highFrac: 0 };
+
+    // Push at ~30 fps so 120 seconds = 3600 lightweight frames
+    if (now - this._lastPushMs >= 30) {
+      this._lastPushMs = now;
+      this.history.push({
+        ts: now,
+        pkL, pkR, rmsL, rmsR,
+        pk: pkMono,
+        rms: rmsMono,
+        mid: pkMono * Math.sqrt(Math.max(0, (1 + corr) * 0.5)),
+        side: sideEst,
+        be: { ...be },
+        clip: !!sampleInfo.isClip,
+      });
+      const cutoff = now - 125000;
+      while (this.history.length > 0 && this.history[0].ts < cutoff) {
+        this.history.shift();
+      }
+    }
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
     ctx.clearRect(0, 0, this.width, this.height);
 
-    const midY = this.height * 0.5;
-    const maxH = this.height * 0.44;
-    ctx.strokeStyle = p.grid;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, Math.round(midY) + 0.5);
-    ctx.lineTo(this.width, Math.round(midY) + 0.5);
-    ctx.stroke();
-
-    const cols = Math.max(50, Math.floor(this.width / 2.1));
-    const slice = this.history.slice(-cols);
+    const cols = Math.max(48, Math.floor(this.width / 2.2));
     const colW = this.width / cols;
-    const startX = this.width - slice.length * colW;
+    const windowMs = zoomSec * 1000;
+    const startMs = now - windowMs;
+    const bucketMs = windowMs / cols;
 
-    for (let i = 0; i < slice.length; i++) {
-      const h = slice[i];
-      const x = startX + i * colW;
-      const w = Math.max(1.2, colW - 0.55);
-      if (h.pk <= 0.01) continue;
-
-      if (pal.id === 'dj3') {
-        ctx.fillStyle = pal.low;
-        ctx.globalAlpha = 0.78;
-        ctx.fillRect(x, midY - h.lowH * maxH, w, h.lowH * maxH * 2);
-        ctx.fillStyle = pal.mid;
-        ctx.globalAlpha = 0.86;
-        ctx.fillRect(x, midY - h.midH * maxH * 0.8, w, h.midH * maxH * 1.6);
-        ctx.fillStyle = pal.high;
-        ctx.globalAlpha = 0.95;
-        ctx.fillRect(x, midY - h.highH * maxH * 0.55, w, h.highH * maxH * 1.1);
-      } else {
-        const col = h.clip ? pal.clip : bandSliceColor(h.be, pal, h.pk);
-        ctx.fillStyle = col;
-        ctx.globalAlpha = h.clip ? 0.95 : 0.36;
-        ctx.fillRect(x, midY - h.pk * maxH, w, h.pk * maxH * 2);
-        if (h.rms > 0.01) {
-          ctx.globalAlpha = 0.95;
-          ctx.fillRect(x, midY - h.rms * maxH, w, h.rms * maxH * 2);
-        }
+    // Bin history into `cols` time buckets across [startMs .. now] so Zoom (2s..120s) is 100% accurate!
+    const buckets = new Array(cols).fill(null);
+    for (let i = this.history.length - 1; i >= 0; i--) {
+      const h = this.history[i];
+      if (h.ts < startMs) break;
+      const idx = Math.min(cols - 1, Math.max(0, Math.floor((h.ts - startMs) / bucketMs)));
+      const cur = buckets[idx];
+      if (!cur || h.pk > cur.pk) {
+        buckets[idx] = h;
       }
     }
+
+    const drawBar = (x, bw, centerY, maxH, pkVal, rmsVal, h) => {
+      if (pkVal <= 0.008) return;
+      if (pal.id === 'spectral_pro') {
+        // FlatLine Pro True Spectral Core: Dominant Transient Halo + Linear LR4 RMS Body + Air Core
+        ctx.fillStyle = h.clip ? pal.clip : dominantTransientColor(h.be.lowE, h.be.midE, h.be.highE);
+        ctx.globalAlpha = 0.42;
+        ctx.fillRect(x, centerY - pkVal * maxH, bw, pkVal * maxH * 2);
+
+        ctx.fillStyle = h.clip ? pal.clip : linearRgbFromBands(h.be.lowE, h.be.midE, h.be.highE, 1.75);
+        ctx.globalAlpha = 0.96;
+        ctx.fillRect(x, centerY - rmsVal * maxH, bw, rmsVal * maxH * 2);
+
+        if (h.be.highFrac > 0.26) {
+          const airH = pkVal * h.be.highFrac * maxH * 0.56;
+          ctx.fillStyle = '#e0f2fe';
+          ctx.globalAlpha = 0.78;
+          ctx.fillRect(x, centerY - airH, bw, airH * 2);
+        }
+      } else if (pal.id === 'dj3') {
+        const tot = h.be.lowE + h.be.midE + h.be.highE + 1e-6;
+        const lH = pkVal * clamp01(0.45 + (h.be.lowE / tot) * 0.75);
+        const mH = pkVal * clamp01(0.32 + (h.be.midE / tot) * 0.65);
+        const hiH = pkVal * clamp01(0.18 + (h.be.highE / tot) * 0.55);
+        ctx.fillStyle = pal.low; ctx.globalAlpha = 0.8; ctx.fillRect(x, centerY - lH * maxH, bw, lH * maxH * 2);
+        ctx.fillStyle = pal.mid; ctx.globalAlpha = 0.88; ctx.fillRect(x, centerY - mH * maxH * 0.82, bw, mH * maxH * 1.64);
+        ctx.fillStyle = pal.high; ctx.globalAlpha = 0.95; ctx.fillRect(x, centerY - hiH * maxH * 0.56, bw, hiH * maxH * 1.12);
+      } else {
+        const col = h.clip ? pal.clip : bandSliceColor(h.be, pal, pkVal);
+        ctx.fillStyle = col;
+        ctx.globalAlpha = h.clip ? 0.95 : 0.36;
+        ctx.fillRect(x, centerY - pkVal * maxH, bw, pkVal * maxH * 2);
+        if (rmsVal > 0.008) {
+          ctx.globalAlpha = 0.95;
+          ctx.fillRect(x, centerY - rmsVal * maxH, bw, rmsVal * maxH * 2);
+        }
+      }
+    };
+
+    if (channelMode === 'stereo' || channelMode === 'ms') {
+      const topY = this.height * 0.26;
+      const botY = this.height * 0.74;
+      const halfMax = this.height * 0.21;
+      ctx.strokeStyle = p.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(topY) + 0.5); ctx.lineTo(this.width, Math.round(topY) + 0.5);
+      ctx.moveTo(0, Math.round(botY) + 0.5); ctx.lineTo(this.width, Math.round(botY) + 0.5);
+      ctx.stroke();
+
+      for (let i = 0; i < cols; i++) {
+        const h = buckets[i];
+        if (!h) continue;
+        const x = i * colW;
+        const bw = Math.max(1.2, colW - 0.5);
+        if (channelMode === 'stereo') {
+          drawBar(x, bw, topY, halfMax, h.pkL, h.rmsL, h);
+          drawBar(x, bw, botY, halfMax, h.pkR, h.rmsR, h);
+        } else {
+          drawBar(x, bw, topY, halfMax, h.mid, h.mid * 0.75, h);
+          drawBar(x, bw, botY, halfMax, h.side, h.side * 0.75, h);
+        }
+      }
+
+      ctx.fillStyle = p.muted;
+      ctx.globalAlpha = 0.65;
+      ctx.font = '700 8px ui-monospace, Menlo, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(channelMode === 'stereo' ? 'L' : 'M', this.width - 5, topY - halfMax + 9);
+      ctx.fillText(channelMode === 'stereo' ? 'R' : 'S', this.width - 5, botY + halfMax - 2);
+    } else {
+      const midY = this.height * 0.5;
+      const maxH = this.height * 0.44;
+      ctx.strokeStyle = p.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(midY) + 0.5);
+      ctx.lineTo(this.width, Math.round(midY) + 0.5);
+      ctx.stroke();
+
+      for (let i = 0; i < cols; i++) {
+        const h = buckets[i];
+        if (!h) continue;
+        drawBar(i * colW, Math.max(1.2, colW - 0.5), midY, maxH, h.pk, h.rms, h);
+      }
+    }
+
+    // Subtle zoom indicator in top-right corner
+    ctx.fillStyle = p.muted;
+    ctx.globalAlpha = 0.6;
+    ctx.font = '600 8px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'right';
+    const zLbl = zoomSec >= 60 ? `${zoomSec / 60}m` : `${zoomSec}s`;
+    ctx.fillText(trimDb !== 0 ? `${zLbl} · ${trimDb > 0 ? '+' : ''}${trimDb}dB` : zLbl, this.width - 5, 10);
 
     ctx.restore();
   }
 }
 
 // ------------------------------------------------------------
-// 4. Adaptive Centered Twin Stereo Analog VU Canvas (Never Sinks!)
+// 4. Adaptive Centered Twin Stereo Analog VU Canvas (Calibrated to LUFS Baseline!)
 // ------------------------------------------------------------
 export class StereoVuCanvas {
   constructor(canvas) {
@@ -489,12 +637,13 @@ export class StereoVuCanvas {
     this.canvas.height = Math.round(this.height * this.dpr);
   }
 
-  render(vuL, vuR, pal) {
+  render(vuL, vuR, pal, refBaselineDb = -14) {
     const ctx = this.ctx;
     const p = pal.base;
     const w = this.width;
     const h = this.height;
     const tall = h >= 88;
+    const offset = Math.abs(refBaselineDb || -14); // 0 VU = refBaselineDb (e.g. -14 LUFS/dBFS)
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -513,7 +662,7 @@ export class StereoVuCanvas {
       const ox = gap + idx * (dialW + gap);
       const cx = ox + dialW * 0.5;
       const val = isFinite(vals[idx]) ? vals[idx] : -90;
-      const vu = Math.max(-20, Math.min(3, val + 18));
+      const vu = Math.max(-20, Math.min(3, val + offset));
 
       ctx.save();
       ctx.beginPath();

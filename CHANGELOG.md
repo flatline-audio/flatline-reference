@@ -5,6 +5,21 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.3] — 2026-12-19
+
+### Added — FlatLine Pro Spectral Core RGB, Per-Module Colors, LUFS Baseline, Waveform Upgrades & Custom Floating Two-Pane Menu
+- **FlatLine Pro True Spectral Core RGB (Linear LR4 Crossover):** Upgraded multi-band coloring from log-dB averages to true **4th-order Linkwitz-Riley (`LR4`) linear RMS power integration** (`240 Hz` / `2.4 kHz`) with dominant transient peak halo, linear RMS tonal body, and high-frequency air core.
+- **Per-Module Independent Color Palettes:** Every Strip Window module now has its own independent color selector (e.g., `FlatLine Pro Spectral Core` on Waveform + `Thermal / Inferno` on Spectrogram simultaneously), alongside the quick Global Color preset.
+- **Selectable LUFS / 0 VU Baseline (`-23`, `-18`, `-16`, `-14`, `-12`, `-9 LUFS`):** Calibrates `0 VU` on both Main Window & Strip Window Stereo Analog VU meters and target coloring on the Studio Loudness Block so modern tracks hover cleanly around `0 VU` instead of pinning red.
+- **Waveform Pro Controls:**
+  - **Channels:** `Mono (L+R)`, `Stereo Split (L / R)`, and `Mid / Side (M / S)`
+  - **Visual Amplitude Trim:** `-12 dB` to `+18 dB` display gain (never alters audio)
+  - **Time Zoom:** `2 sec`, `5 sec`, `15 sec`, `30 sec`, `1 min`, and `2 min` circular time-bucket history
+- **Fixated Strip Window on Module Resize + Memorized Position/Size:** Resizing a module inside the Strip Window now grows/shrinks only that module without moving the outer Strip Window frame; Strip Window `x, y, width, height` is automatically memorized and restored across toggles.
+- **Custom Dark Two-Pane Floating Strip Menu (`⊞`):** Replaced generic macOS system `NSMenu` with a sleek custom borderless dark two-pane floating glass panel (`NSPanel`) featuring active blue category pills, blue `✓` checkmarks, multi-toggle without closing, and inline Waveform Trim slider.
+
+---
+
 ## [v1.3.2] — 2026-12-19
 
 ### Added & Fixed — Option A True Additive RGB, 4 Pro Debug Modules, Grouped Minimal Strip Menu & Pinned Actions Fix
