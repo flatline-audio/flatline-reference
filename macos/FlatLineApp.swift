@@ -425,6 +425,19 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             case "setMinimizeToStrip":
                 self.minimizeToStrip = (body["enabled"] as? Bool) ?? true
 
+            case "updateStripLayout":
+                guard self.isStripMode else { return }
+                let minW = CGFloat((body["minWidth"] as? Double) ?? 560.0)
+                let idealW = CGFloat((body["idealWidth"] as? Double) ?? 760.0)
+                let maxW = CGFloat((body["maxWidth"] as? Double) ?? 760.0)
+                let resizable = (body["resizable"] as? Bool) ?? false
+                self.updateStripWindowConstraints(minW: minW, idealW: idealW, maxW: maxW, resizable: resizable)
+
+            case "showNativePopupMenu":
+                let kind = (body["kind"] as? String) ?? "modules"
+                let items = (body["items"] as? [[String: Any]]) ?? []
+                self.showNativePopupMenu(kind: kind, items: items)
+
             default:
                 break
             }
@@ -582,6 +595,81 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             window.setFrame(restore, display: true, animate: true)
             setTrafficLightsVisible(!autoHideTopChrome, animated: true)
         }
+    }
+
+    private func updateStripWindowConstraints(minW: CGFloat, idealW: CGFloat, maxW: CGFloat, resizable: Bool) {
+        let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let capW = screenFrame.width - 28
+        let stripH: CGFloat = 68
+        let clampedIdeal = min(capW, max(380, idealW))
+        let clampedMin = min(clampedIdeal, max(380, minW))
+        let clampedMax = min(capW, max(clampedIdeal, maxW))
+
+        if resizable && clampedMax > clampedMin + 10 {
+            window.styleMask.insert(.resizable)
+            window.minSize = NSSize(width: clampedMin, height: stripH)
+            window.maxSize = NSSize(width: clampedMax, height: stripH)
+        } else {
+            window.styleMask.remove(.resizable)
+            window.minSize = NSSize(width: clampedIdeal, height: stripH)
+            window.maxSize = NSSize(width: clampedIdeal, height: stripH)
+        }
+
+        let cur = window.frame
+        var newX = cur.origin.x + (cur.width - clampedIdeal) * 0.5
+        newX = max(screenFrame.origin.x + 12, min(screenFrame.maxX - clampedIdeal - 12, newX))
+        window.setFrame(NSRect(x: newX, y: cur.origin.y, width: clampedIdeal, height: stripH), display: true, animate: true)
+    }
+
+    private func showNativePopupMenu(kind: String, items: [[String: Any]]) {
+        let menu = NSMenu(title: kind)
+        menu.autoenablesItems = false
+        for raw in items {
+            if (raw["separator"] as? Bool) == true {
+                menu.addItem(NSMenuItem.separator())
+                continue
+            }
+            let title = (raw["title"] as? String) ?? ""
+            let subtitle = (raw["subtitle"] as? String) ?? ""
+            let itemId = (raw["id"] as? String) ?? ""
+            let checked = (raw["checked"] as? Bool) ?? false
+            let disabled = (raw["disabled"] as? Bool) ?? false
+
+            let mi = NSMenuItem(title: title, action: disabled ? nil : #selector(handleNativePopupClick(_:)), keyEquivalent: "")
+            mi.target = disabled ? nil : self
+            mi.isEnabled = !disabled
+            mi.state = checked ? .on : .off
+            mi.representedObject = ["kind": kind, "id": itemId]
+
+            if !subtitle.isEmpty {
+                let attr = NSMutableAttributedString(
+                    string: title,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 12.5, weight: disabled ? .semibold : .medium),
+                        .foregroundColor: disabled ? NSColor.secondaryLabelColor : NSColor.labelColor,
+                    ]
+                )
+                attr.append(NSAttributedString(
+                    string: "\n" + subtitle,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 10.5, weight: .regular),
+                        .foregroundColor: NSColor.secondaryLabelColor,
+                    ]
+                ))
+                mi.attributedTitle = attr
+            }
+            menu.addItem(mi)
+        }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    @objc private func handleNativePopupClick(_ sender: NSMenuItem) {
+        guard let info = sender.representedObject as? [String: String],
+              let kind = info["kind"], let id = info["id"] else { return }
+        let safeKind = kind.replacingOccurrences(of: "'", with: "\\'")
+        let safeId = id.replacingOccurrences(of: "'", with: "\\'")
+        let js = "window.__onNativePopupSelect && window.__onNativePopupSelect('\(safeKind)', '\(safeId)');"
+        webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     @objc private func showAbout() {

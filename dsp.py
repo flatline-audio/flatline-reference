@@ -794,11 +794,15 @@ class NativeTapEngine:
                         "tp_r": data.get("tp_r", data.get("out_r", -90.0)),
                         "vu_l": data.get("vu_l", data.get("out_l", -90.0)),
                         "vu_r": data.get("vu_r", data.get("out_r", -90.0)),
+                        "rms_l": data.get("rms_l", data.get("out_l", -90.0)),
+                        "rms_r": data.get("rms_r", data.get("out_r", -90.0)),
                         "lufs": data.get("lufs", -70.0),
                         "corr": data.get("corr", 1.0),
                         "clip_over_db": round(self._clip_over_db, 1),
                         "phase_mode": self._phase_mode,
                         "spectrum": data.get("spectrum", [-90.0] * 64),
+                        "rta": data.get("rta", [-90.0] * 32),
+                        "vec": data.get("vec", []),
                     }
             with self._lock:
                 if self._proc is proc:
@@ -826,11 +830,15 @@ class NativeTapEngine:
                 "tp_r": -90.0,
                 "vu_l": -90.0,
                 "vu_r": -90.0,
+                "rms_l": -90.0,
+                "rms_r": -90.0,
                 "lufs": -70.0,
                 "corr": 1.0,
                 "clip_over_db": 0.0,
                 "phase_mode": self._phase_mode,
                 "spectrum": [-90.0] * 64,
+                "rta": [-90.0] * 32,
+                "vec": [],
             }
         if proc and proc.poll() is None:
             try:

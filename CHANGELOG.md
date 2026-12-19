@@ -5,6 +5,25 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.0] — 2026-12-19
+
+### Added — Modular Pro Metering Strip Window, Native Strip Menus & Studio RMS FFT Engine
+- **Modular Strip Window (`⊞` Shortcut + Dedicated Settings Panel):**
+  - **Reference EQ Preview (`eq`, elastic):** Clean Final Result curve only—FFT is completely separated into its own dedicated RTA module.
+  - **32-Band Live RTA / FFT (`rta`, elastic):** IEC 61260 1/3-octave Hann-windowed FFT with RMS band energy integration, ballistic decay, and floating peak caps.
+  - **Stereo Goniometer (`goniometer`):** Real-time 45° M/S Lissajous vectorscope (`(L−R)/√2`, `(L+R)/√2`) with phosphor persistence decay and out-of-phase tinting.
+  - **Scrolling Live Waveform (`waveform`, elastic):** Dual-envelope Peak + RMS scrolling time-domain trace with red inter-sample clip markers.
+  - **Studio Loudness Block (`loudness`):** Simultaneous ITU-R BS.1770-4 / EBU R128 Momentary LUFS, 4× Catmull-Rom True Peak (`dBTP`), and Peak-to-Loudness Ratio (`PLR`) dynamic range.
+  - **Output Metering (`meter`)** & **Stereo Phase Correlation (`corr`)**: Toggleable independently.
+  - **Quick Mix & Trim Micro-Sliders (`controls`)**, **Instant A/B & Phase Engine Switcher (`ab_phase`)**, and **Target / Simulation Quick Cycle (`target`)**.
+- **Smart Zero-Gap Elastic Resizing:** When only fixed compact modules are enabled, the Strip Window locks cleanly to their exact width (zero empty gaps). When elastic visual analyzers (`EQ`, `RTA`, `Waveform`) or extra modules are enabled, resizing unlocks automatically so pulling the strip longer stretches the analyzers seamlessly.
+- **Native macOS Strip Menus (Zero Clipping Outside `68px` Bar):**
+  - **`⊞` Strip Modules Button:** Opens a native macOS menu right on the Strip Window showing every module with checkmarks AND its short algorithm description—no need to open Settings.
+  - **Fixed Profile & Preset Switcher (`▾`):** Clicking the active headphone pill in the Strip Window now opens a native macOS switcher listing all **Saved Presets**, **Quick Headphones**, and **Open Full 8,850+ Library…**.
+- **Live FFT Fix & RMS Band Integration:** Upgraded `FlatLineTap.swift` from single-bin FFT sampling to true RMS band energy integration + Hann coherent-gain compensation, added crisp contour strokes to main-window Live FFT for both Light & Dark Liquid Glass visibility, and persisted FFT ON/OFF state.
+
+---
+
 ## [v1.2.1] — 2026-12-19
 
 ### Fixed — Strip Window FFT, Final-Result-Only Graph, Locked Size & Static Zero-Jitter Sliders

@@ -392,17 +392,24 @@ final class RealTimeDSP: @unchecked Sendable {
     private var lufsMsR: Double = 1e-10
     private var corrSmooth: Double = 1.0
 
-    // Rolling 2048-sample mono ring for FFT
+    // Rolling 2048-sample stereo rings for FFT, IEC 1/3-Octave RTA, Waveform & M/S Goniometer
     private let fftSize = 2048
     private var fftRing: [Float]
+    private var fftRingL: [Float]
+    private var fftRingR: [Float]
     private var fftWriteIdx = 0
     private var fftSetup: vDSP_DFT_Setup?
     private var hannWin: [Float]
     private var logFreqs: [Double]
+    private var rtaFreqs: [Double]
+    private var rmsPeakL: Double = 1e-5
+    private var rmsPeakR: Double = 1e-5
 
     init(sampleRate: Double) {
         self.sampleRate = sampleRate
         self.fftRing = [Float](repeating: 0, count: 2048)
+        self.fftRingL = [Float](repeating: 0, count: 2048)
+        self.fftRingR = [Float](repeating: 0, count: 2048)
         self.hannWin = [Float](repeating: 0, count: 2048)
         vDSP_hann_window(&self.hannWin, vDSP_Length(2048), Int32(vDSP_HANN_NORM))
         self.fftSetup = vDSP_DFT_zop_CreateSetup(nil, vDSP_Length(2048), .FORWARD)
@@ -411,6 +418,10 @@ final class RealTimeDSP: @unchecked Sendable {
         let logMax = log10(20000.0)
         self.logFreqs = (0..<64).map { i in
             pow(10.0, logMin + (logMax - logMin) * Double(i) / 63.0)
+        }
+        // IEC 61260 32-band 1/3-octave center frequencies (20 Hz -> 20 kHz)
+        self.rtaFreqs = (0..<32).map { i in
+            pow(10.0, logMin + (logMax - logMin) * Double(i) / 31.0)
         }
     }
 
@@ -605,6 +616,8 @@ final class RealTimeDSP: @unchecked Sendable {
             if aoR > pkOutR { pkOutR = aoR }
 
             fftRing[fftWriteIdx] = 0.5 * (oLf + oRf)
+            fftRingL[fftWriteIdx] = oLf
+            fftRingR[fftWriteIdx] = oRf
             fftWriteIdx = (fftWriteIdx + 1) & (fftSize - 1)
         }
 
@@ -614,6 +627,9 @@ final class RealTimeDSP: @unchecked Sendable {
         outPeakR = pkOutR
         tpPeakL = blockTpL
         tpPeakR = blockTpR
+        let nF = Double(max(1, frames))
+        rmsPeakL = sqrt(sumLL / nF)
+        rmsPeakR = sqrt(sumRR / nF)
         let denom = sqrt(sumLL * sumRR)
         if denom > 1e-9 {
             let blockCorr = max(-1.0, min(1.0, sumLR / denom))
@@ -625,6 +641,8 @@ final class RealTimeDSP: @unchecked Sendable {
 
     func snapshotTelemetry() -> [String: Any] {
         var ringCopy = [Float](repeating: 0, count: fftSize)
+        var vecPairs = [[Double]]()
+        vecPairs.reserveCapacity(32)
         os_unfair_lock_lock(&lock)
         let wIdx = fftWriteIdx
         let inL = 20.0 * log10(Double(max(inPeakL, 1e-5)))
@@ -635,6 +653,8 @@ final class RealTimeDSP: @unchecked Sendable {
         let tpR = 20.0 * log10(max(tpPeakR, 1e-5))
         let vuL = 10.0 * log10(max(vuEnvL, 1e-9)) + 3.01
         let vuR = 10.0 * log10(max(vuEnvR, 1e-9)) + 3.01
+        let rmsL = 20.0 * log10(max(rmsPeakL, 1e-5))
+        let rmsR = 20.0 * log10(max(rmsPeakR, 1e-5))
         let lufs = -0.691 + 10.0 * log10(max(lufsMsL + lufsMsR, 1e-9))
         let corrVal = corrSmooth
         let clipOv = blockClipOverDb
@@ -642,9 +662,17 @@ final class RealTimeDSP: @unchecked Sendable {
         let tailLen = fftSize - wIdx
         for i in 0..<tailLen { ringCopy[i] = fftRing[wIdx + i] }
         for i in 0..<wIdx { ringCopy[tailLen + i] = fftRing[i] }
+        // Decimate 32 stereo pairs from the most recent 256 samples for the M/S Lissajous Goniometer
+        for k in 0..<32 {
+            let idx = (wIdx - 256 + k * 8 + fftSize) & (fftSize - 1)
+            let lv = (Double(fftRingL[idx]) * 1000.0).rounded() / 1000.0
+            let rv = (Double(fftRingR[idx]) * 1000.0).rounded() / 1000.0
+            vecPairs.append([lv, rv])
+        }
         os_unfair_lock_unlock(&lock)
 
         var spectrum = [Double](repeating: -90.0, count: 64)
+        var rta = [Double](repeating: -90.0, count: 32)
         if let setup = fftSetup {
             var realIn = [Float](repeating: 0, count: fftSize)
             let imagIn = [Float](repeating: 0, count: fftSize)
@@ -655,14 +683,39 @@ final class RealTimeDSP: @unchecked Sendable {
 
             let half = fftSize / 2
             let binHz = sampleRate / Double(fftSize)
-            let norm = Double(fftSize) * 0.5
+            // Hann window coherent gain compensation (0.5 * N -> 0.25 * N for single-sided RMS)
+            let normSq = pow(Double(fftSize) * 0.25, 2.0)
+
+            // 64-band log-spaced RMS energy-integrated spectrum (studio-accurate across 20 Hz - 20 kHz)
             for (idx, hz) in logFreqs.enumerated() {
-                let bin = min(half - 1, max(1, Int(round(hz / binHz))))
-                let r = Double(realOut[bin])
-                let im = Double(imagOut[bin])
-                let mag = sqrt(r * r + im * im) / norm
-                let db = 20.0 * log10(max(mag, 1e-5))
-                spectrum[idx] = (db * 10.0).rounded() / 10.0
+                let loHz = hz / 1.055
+                let hiHz = hz * 1.055
+                let b0 = min(half - 1, max(1, Int(floor(loHz / binHz))))
+                let b1 = min(half - 1, max(b0, Int(ceil(hiHz / binHz))))
+                var power = 0.0
+                for b in b0...b1 {
+                    let r = Double(realOut[b])
+                    let im = Double(imagOut[b])
+                    power += (r * r + im * im) / normSq
+                }
+                let db = 10.0 * log10(max(power, 1e-10))
+                spectrum[idx] = max(-90.0, min(0.0, (db * 10.0).rounded() / 10.0))
+            }
+
+            // IEC 61260 32-band 1/3-octave RTA (2^(1/6) = 1.12246 half-band factor)
+            for (idx, hz) in rtaFreqs.enumerated() {
+                let loHz = hz / 1.122462
+                let hiHz = hz * 1.122462
+                let b0 = min(half - 1, max(1, Int(floor(loHz / binHz))))
+                let b1 = min(half - 1, max(b0, Int(ceil(hiHz / binHz))))
+                var power = 0.0
+                for b in b0...b1 {
+                    let r = Double(realOut[b])
+                    let im = Double(imagOut[b])
+                    power += (r * r + im * im) / normSq
+                }
+                let db = 10.0 * log10(max(power, 1e-10))
+                rta[idx] = max(-90.0, min(0.0, (db * 10.0).rounded() / 10.0))
             }
         }
 
@@ -676,10 +729,14 @@ final class RealTimeDSP: @unchecked Sendable {
             "tp_r": (tpR * 10.0).rounded() / 10.0,
             "vu_l": (vuL * 10.0).rounded() / 10.0,
             "vu_r": (vuR * 10.0).rounded() / 10.0,
+            "rms_l": (rmsL * 10.0).rounded() / 10.0,
+            "rms_r": (rmsR * 10.0).rounded() / 10.0,
             "lufs": (lufs * 10.0).rounded() / 10.0,
             "corr": (corrVal * 100.0).rounded() / 100.0,
             "clip_over_db": (clipOv * 10.0).rounded() / 10.0,
             "spectrum": spectrum,
+            "rta": rta,
+            "vec": vecPairs,
         ]
     }
 }

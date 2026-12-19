@@ -777,6 +777,31 @@ export class WebAudioEngine {
     const instCorr = corrDen > 1e-8 ? Math.max(-1, Math.min(1, sumLR / corrDen)) : 1.0;
     this._corrSmooth = (this._corrSmooth ?? 1.0) + (instCorr - (this._corrSmooth ?? 1.0)) * 0.22;
 
+    // 32 stereo [L, R] vector pairs for M/S Lissajous Goniometer
+    const vec = [];
+    const step = Math.max(1, Math.floor(len / 32));
+    for (let i = 0; i < len && vec.length < 32; i += step) {
+      vec.push([this._timeL[i], this._timeR[i]]);
+    }
+
+    // IEC 61260 32-band 1/3-octave RTA from postAnalyser FFT
+    const rta = new Array(32);
+    const sr = this.ctx.sampleRate || 48000;
+    const binHz = (sr / 2) / this._fftBufPost.length;
+    const logMin = Math.log10(20);
+    const logMax = Math.log10(20000);
+    for (let b = 0; b < 32; b++) {
+      const hz = Math.pow(10, logMin + ((logMax - logMin) * b) / 31);
+      const b0 = Math.max(1, Math.min(this._fftBufPost.length - 1, Math.floor((hz / 1.122462) / binHz)));
+      const b1 = Math.max(b0, Math.min(this._fftBufPost.length - 1, Math.ceil((hz * 1.122462) / binHz)));
+      let pwr = 0;
+      for (let k = b0; k <= b1; k++) {
+        const dbv = isFinite(this._fftBufPost[k]) ? this._fftBufPost[k] : -100;
+        pwr += Math.pow(10, dbv / 10);
+      }
+      rta[b] = Math.max(-90, Math.min(0, 10 * Math.log10(Math.max(pwr, 1e-10))));
+    }
+
     return {
       active: true,
       outL: 20 * Math.log10(peakL),
@@ -785,12 +810,16 @@ export class WebAudioEngine {
       tpR: 20 * Math.log10(tpR),
       vuL: 10 * Math.log10(Math.max(this._vuEnvL, 1e-9)) + 3.01,
       vuR: 10 * Math.log10(Math.max(this._vuEnvR, 1e-9)) + 3.01,
+      rmsL: 10 * Math.log10(Math.max(msL, 1e-9)),
+      rmsR: 10 * Math.log10(Math.max(msR, 1e-9)),
       lufs: -0.691 + 10 * Math.log10(Math.max(this._lufsMs, 1e-9)),
       corr: this._corrSmooth,
       clipOverDb: this.clipOverDb || 0,
       preSpectrum: this._fftBufPre,
       postSpectrum: this._fftBufPost,
-      sampleRate: this.ctx.sampleRate,
+      rta,
+      vec,
+      sampleRate: sr,
     };
   }
 }

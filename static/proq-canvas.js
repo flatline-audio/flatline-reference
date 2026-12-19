@@ -335,14 +335,17 @@ export class ProQCanvas {
     let prev = this[cacheKey];
     if (!prev || prev.length !== target.length) {
       prev = new Float32Array(target.length);
-      for (let i = 0; i < target.length; i++) prev[i] = target[i];
+      for (let i = 0; i < target.length; i++) {
+        prev[i] = isFinite(target[i]) ? target[i] : -96;
+      }
       this[cacheKey] = prev;
       return prev;
     }
     for (let i = 0; i < target.length; i++) {
       const v = isFinite(target[i]) ? target[i] : -96;
-      const a = v > prev[i] ? attack : release;
-      prev[i] = prev[i] + a * (v - prev[i]);
+      const pVal = isFinite(prev[i]) ? prev[i] : -96;
+      const a = v > pVal ? attack : release;
+      prev[i] = pVal + a * (v - pVal);
     }
     return prev;
   }
@@ -379,6 +382,11 @@ export class ProQCanvas {
     ctx.closePath();
     ctx.fillStyle = color;
     ctx.fill();
+    // Crisp top contour so Live FFT stays clearly legible in both Light & Dark Liquid Glass
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -495,6 +503,10 @@ export class ProQCanvas {
     ctx.closePath();
     ctx.fillStyle = color;
     ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -572,7 +584,15 @@ export class ProQCanvas {
       }
     }
 
-    // Live FFT Spectrum Analyzer + History Peak Hold behind curves
+    // Compact Strip Window mode: dedicated Reference EQ Preview ONLY (FFT is separated into its own 32-Band RTA module)
+    if (this.compactMode) {
+      const outColor = state.masterBypass ? c.raw : c.accent;
+      this._drawCurve(curves.outputDb, outColor, 2.2, [], 0.14);
+      ctx.restore();
+      return curves;
+    }
+
+    // Live FFT Spectrum Analyzer + History Peak Hold behind curves (Main Window)
     const nowMs = performance.now();
     const dtSec = Math.min(0.1, Math.max(0.001, (nowMs - this._lastPeakFrameTs) / 1000));
     this._lastPeakFrameTs = nowMs;
@@ -594,14 +614,6 @@ export class ProQCanvas {
           this._drawSystemPeakLine(peaks, c.accent);
         }
       }
-    }
-
-    // Compact Strip Window mode: show ONLY the clean Final Result curve (plus optional Live FFT behind it)
-    if (this.compactMode) {
-      const outColor = state.masterBypass ? c.raw : c.accent;
-      this._drawCurve(curves.outputDb, outColor, 2.2, [], 0.12);
-      ctx.restore();
-      return curves;
     }
 
     // Tonal Balance Tilt Slope Guide (optional overlay over FFT)
