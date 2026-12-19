@@ -390,6 +390,7 @@ final class RealTimeDSP: @unchecked Sendable {
     private var kw1R1: Double = 0, kw1R2: Double = 0, kw2R1: Double = 0, kw2R2: Double = 0
     private var lufsMsL: Double = 1e-10
     private var lufsMsR: Double = 1e-10
+    private var corrSmooth: Double = 1.0
 
     // Rolling 2048-sample mono ring for FFT
     private let fftSize = 2048
@@ -490,6 +491,9 @@ final class RealTimeDSP: @unchecked Sendable {
         var blockTpL: Double = 1e-5
         var blockTpR: Double = 1e-5
         var maxOver: Double = 0.0
+        var sumLR: Double = 0.0
+        var sumLL: Double = 0.0
+        var sumRR: Double = 0.0
 
         for i in 0..<frames {
             smoothGain += (targetGain - smoothGain) * gainAlpha
@@ -566,9 +570,12 @@ final class RealTimeDSP: @unchecked Sendable {
             if yL > 0.999 { yL = 0.999 } else if yL < -0.999 { yL = -0.999 }
             if yR > 0.999 { yR = 0.999 } else if yR < -0.999 { yR = -0.999 }
 
-            // 300ms Analog VU ballistics (mean-square envelope)
+            // 300ms Analog VU ballistics (mean-square envelope) & stereo correlation accumulators
             vuEnvL += (yL * yL - vuEnvL) * vuAlpha
             vuEnvR += (yR * yR - vuEnvR) * vuAlpha
+            sumLR += yL * yR
+            sumLL += yL * yL
+            sumRR += yR * yR
 
             // ITU-R BS.1770-4 K-Weighting (48kHz) -> 400ms Momentary LUFS
             let k1L = 1.53512485958697 * yL + kw1L1
@@ -607,6 +614,11 @@ final class RealTimeDSP: @unchecked Sendable {
         outPeakR = pkOutR
         tpPeakL = blockTpL
         tpPeakR = blockTpR
+        let denom = sqrt(sumLL * sumRR)
+        if denom > 1e-9 {
+            let blockCorr = max(-1.0, min(1.0, sumLR / denom))
+            corrSmooth += (blockCorr - corrSmooth) * 0.25
+        }
         if maxOver > blockClipOverDb { blockClipOverDb = maxOver }
         os_unfair_lock_unlock(&lock)
     }
@@ -624,6 +636,7 @@ final class RealTimeDSP: @unchecked Sendable {
         let vuL = 10.0 * log10(max(vuEnvL, 1e-9)) + 3.01
         let vuR = 10.0 * log10(max(vuEnvR, 1e-9)) + 3.01
         let lufs = -0.691 + 10.0 * log10(max(lufsMsL + lufsMsR, 1e-9))
+        let corrVal = corrSmooth
         let clipOv = blockClipOverDb
         blockClipOverDb = 0.0
         let tailLen = fftSize - wIdx
@@ -664,6 +677,7 @@ final class RealTimeDSP: @unchecked Sendable {
             "vu_l": (vuL * 10.0).rounded() / 10.0,
             "vu_r": (vuR * 10.0).rounded() / 10.0,
             "lufs": (lufs * 10.0).rounded() / 10.0,
+            "corr": (corrVal * 100.0).rounded() / 100.0,
             "clip_over_db": (clipOv * 10.0).rounded() / 10.0,
             "spectrum": spectrum,
         ]

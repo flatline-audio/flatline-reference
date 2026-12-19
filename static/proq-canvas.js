@@ -566,7 +566,30 @@ export class ProQCanvas {
       }
     }
 
-    // Highlight hovered or selected custom band individual curve (FabFilter Pro-Q4 style!)
+    // Tonal Balance Tilt Slope Guide (optional overlay over FFT)
+    if (state.tonalSlopeEnabled) {
+      const slope = Number(state.tonalSlopeDbOct ?? -4.5);
+      const yA = this.dbToY(-2 + Math.log2(20 / 1000) * slope);
+      const yB = this.dbToY(-2 + Math.log2(20000 / 1000) * slope);
+      ctx.save();
+      ctx.strokeStyle = c.cal || '#a78bfa';
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(this.freqToX(20), yA);
+      ctx.lineTo(this.freqToX(20000), yB);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = c.cal || '#a78bfa';
+      ctx.font = `10.5px ${c.mono}`;
+      ctx.textAlign = 'left';
+      const lblY = Math.max(PAD.top + 14, Math.min(this.height - PAD.bottom - 14, yA + (yB - yA) * 0.14 - 8));
+      ctx.fillText(slope === 0 ? 'Tilt Flat (0 dB/oct)' : `Tilt ${slope.toFixed(1)} dB/oct`, this.freqToX(32), lblY);
+      ctx.restore();
+    }
+
+    // Highlight hovered or selected custom band individual curve
     const activeBandId = this.draggingBandId || this.hoveredBandId || state.selectedBandId;
     if (activeBandId && state.customEqEnabled) {
       const bandIdx = state.customBands.findIndex((b) => b.id === activeBandId);
@@ -602,10 +625,99 @@ export class ProQCanvas {
     // Layer 5: Final Resulting Calibrated Output Curve
     if (state.layers.output) {
       const outColor = state.masterBypass ? c.raw : c.accent;
-      this._drawCurve(curves.outputDb, outColor, 2.6, [], 0.11);
+      this._drawCurve(curves.outputDb, outColor, state.phaseFocusMode ? 1.8 : 2.6, [], state.phaseFocusMode ? 0.05 : 0.11);
     }
 
-    // Render Pro-Q4 Band Nodes
+    // Layer 6: Phase Response Overlay (-180° to +180°)
+    if (state.phaseOverlayEnabled) {
+      const isLinear = state.phaseMode === 'linear' || state.masterBypass;
+      const fsPhase = state.phaseMode === 'natural' ? 96000 : 48000;
+      const allSecs = [];
+      if (!isLinear) {
+        const wet = state.calibrationEnabled ? (state.dryWet ?? 100) / 100 : 0;
+        if (wet > 0.001) {
+          for (const f of state.sourceFilters || []) {
+            if (f.enabled === false) continue;
+            allSecs.push(...designBiquadSections(f.type, f.freq, (f.gain || 0) * wet, f.q || 1.0, fsPhase, f.slope || 12));
+          }
+          if (state.targetMode === 'simulate') {
+            for (const f of state.simFilters || []) {
+              if (f.enabled === false) continue;
+              allSecs.push(...designBiquadSections(f.type, f.freq, -(f.gain || 0) * wet, f.q || 1.0, fsPhase, f.slope || 12));
+            }
+          }
+        }
+        if (state.customEqEnabled) {
+          for (const b of state.customBands || []) {
+            if (b.enabled === false) continue;
+            allSecs.push(...designBiquadSections(b.type, b.freq, b.gain || 0, b.q || 1.0, fsPhase, b.slope || 12));
+          }
+        }
+      }
+
+      const degToY = (deg) => {
+        const clamped = Math.max(-180, Math.min(180, deg));
+        return PAD.top + ((180 - clamped) / 360) * (this.height - PAD.top - PAD.bottom);
+      };
+
+      // Subtle right-hand degree labels (+180°, +90°, 0°, -90°, -180°)
+      ctx.save();
+      ctx.font = `10px ${c.mono}`;
+      ctx.fillStyle = c.sim || '#f59e0b';
+      ctx.globalAlpha = 0.78;
+      ctx.textAlign = 'right';
+      for (const deg of [180, 90, 0, -90, -180]) {
+        ctx.fillText(`${deg > 0 ? '+' : ''}${deg}°`, this.width - PAD.right - 2, degToY(deg) - 7);
+      }
+      ctx.restore();
+
+      // Plot Phase Curve
+      ctx.save();
+      ctx.strokeStyle = c.sim || '#f59e0b';
+      ctx.lineWidth = state.phaseFocusMode ? 2.4 : 1.7;
+      ctx.globalAlpha = state.phaseFocusMode ? 0.96 : 0.78;
+      ctx.setLineDash(isLinear ? [5, 4] : []);
+      if (state.phaseFocusMode) {
+        ctx.shadowColor = c.sim || '#f59e0b';
+        ctx.shadowBlur = 8;
+      }
+      ctx.beginPath();
+      let prevDeg = null;
+      for (let i = 0; i < PLOT_FREQS.length; i++) {
+        const freq = PLOT_FREQS[i];
+        let rad = 0;
+        if (!isLinear && allSecs.length) {
+          const w = (2 * Math.PI * freq) / fsPhase;
+          const c1 = Math.cos(w), s1 = -Math.sin(w);
+          const c2 = Math.cos(2 * w), s2 = -Math.sin(2 * w);
+          for (let s = 0; s < allSecs.length; s++) {
+            const sec = allSecs[s];
+            const nRe = sec.b0 + sec.b1 * c1 + sec.b2 * c2;
+            const nIm = sec.b1 * s1 + sec.b2 * s2;
+            const dRe = 1 + sec.a1 * c1 + sec.a2 * c2;
+            const dIm = sec.a1 * s1 + sec.a2 * s2;
+            rad += Math.atan2(nIm * dRe - nRe * dIm, nRe * dRe + nIm * dIm);
+          }
+        }
+        // Wrap cleanly to [-180, 180]
+        let deg = ((rad * 180) / Math.PI) % 360;
+        if (deg > 180) deg -= 360;
+        if (deg < -180) deg += 360;
+
+        const x = this.freqToX(freq);
+        const y = degToY(deg);
+        if (i === 0 || (prevDeg !== null && Math.abs(deg - prevDeg) > 160)) {
+          ctx.moveTo(x, y);
+        } else {
+          ctx.lineTo(x, y);
+        }
+        prevDeg = deg;
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Render Parametric EQ Band Nodes
     if (state.customBands && state.customBands.length > 0) {
       state.customBands.forEach((band, idx) => {
         const { x, y } = this._getBandPos(band);

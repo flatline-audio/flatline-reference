@@ -734,6 +734,7 @@ export class WebAudioEngine {
     let tpR = 1e-5;
     let sumSqL = 0;
     let sumSqR = 0;
+    let sumLR = 0;
     const len = this._timeL.length;
     for (let i = 0; i < len; i++) {
       const sl = this._timeL[i];
@@ -744,6 +745,7 @@ export class WebAudioEngine {
       if (ar > peakR) peakR = ar;
       sumSqL += sl * sl;
       sumSqR += sr * sr;
+      sumLR += sl * sr;
       if (i >= 1 && i < len - 2) {
         const l0 = this._timeL[i - 1], l1 = sl, l2 = this._timeL[i + 1], l3 = this._timeL[i + 2];
         const r0 = this._timeR[i - 1], r1 = sr, r2 = this._timeR[i + 1], r3 = this._timeR[i + 2];
@@ -771,6 +773,10 @@ export class WebAudioEngine {
       if (ov > (this.clipOverDb || 0)) this.clipOverDb = ov;
     }
 
+    const corrDen = Math.sqrt(sumSqL * sumSqR);
+    const instCorr = corrDen > 1e-8 ? Math.max(-1, Math.min(1, sumLR / corrDen)) : 1.0;
+    this._corrSmooth = (this._corrSmooth ?? 1.0) + (instCorr - (this._corrSmooth ?? 1.0)) * 0.22;
+
     return {
       active: true,
       outL: 20 * Math.log10(peakL),
@@ -780,6 +786,7 @@ export class WebAudioEngine {
       vuL: 10 * Math.log10(Math.max(this._vuEnvL, 1e-9)) + 3.01,
       vuR: 10 * Math.log10(Math.max(this._vuEnvR, 1e-9)) + 3.01,
       lufs: -0.691 + 10 * Math.log10(Math.max(this._lufsMs, 1e-9)),
+      corr: this._corrSmooth,
       clipOverDb: this.clipOverDb || 0,
       preSpectrum: this._fftBufPre,
       postSpectrum: this._fftBufPost,

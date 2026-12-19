@@ -5,6 +5,19 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.1.5] — 2026-12-19
+
+### Added & Refined — Analog VU Needle Meter, Phase Focus Mode, FFT Dropdown & Spotlight Fix
+- **Analog VU Needle Meter (`VU+TP`):** Upgraded `Analog VU + True Peak` into a compact dual-needle analog VU dial (`-20` to `+3 VU` with red overload arc & `300 ms` ballistics), while `True Peak (dBTP)` and `Momentary LUFS (R128)` continue using sleek horizontal stereo bars.
+- **Phase Response Overlay (`-180°` ↔ `+180°`), Tonal Balance Tilt Slope & Phase Focus Mode:**
+  - Toggle **Phase Response Overlay** and **Tonal Balance Tilt Slope** (`-3.0 / -4.5 / Flat dB/oct`) inside `Settings → Graph & Analyzer`.
+  - When Phase Overlay is **ON**, a separate **`Phase °`** pill appears to the left of the Phase/Layers/FFT capsule; when **OFF**, it hides completely so the latency & A/B capsules stay dead-center.
+  - Clicking **`Phase °`** switches the bottom dock into **Phase Focus Mode** with live **Stereo Phase Correlation (`-1` ↔ `+1`)** and Tilt Slope controls; clicking again returns to the general dock.
+- **Collapsible FFT Dropdown in Settings:** Grouped Live FFT, History Peaks, and Response Speed into one clean expandable dropdown—and automatically un-toggles/disables History Peaks & Response Speed whenever Live FFT is turned off.
+- **Fixed Spotlight Library Cut-Off on Small Windows:** Shortened the Spotlight card height (`calc(100vh - 148px)`) so it always ends cleanly above the floating bottom dock with zero overlap.
+
+---
+
 ## [v1.1.4] — 2026-12-18
 
 ### Fixed

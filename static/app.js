@@ -50,6 +50,10 @@ const state = {
   sidebarAutoHide: localStorage.getItem('flatline_sidebar_autohide') === 'true',
   helpHintsEnabled: localStorage.getItem('flatline_help_hints') !== 'false',
   meterMode: localStorage.getItem('flatline_meter_mode') || 'vu_tp', // 'vu_tp' | 'true_peak' | 'lufs'
+  phaseOverlayEnabled: localStorage.getItem('flatline_phase_overlay') === 'true',
+  phaseFocusMode: false,
+  tonalSlopeEnabled: localStorage.getItem('flatline_tonal_slope') === 'true',
+  tonalSlopeDbOct: Number(localStorage.getItem('flatline_tonal_slope_val') ?? -4.5),
   engineMode: 'standalone', // 'standalone' | 'system'
 
   sourceProfile: null,
@@ -401,15 +405,15 @@ function toggleSpotlight(tab = 'source') {
 const METER_META = {
   vu_tp: {
     tag: 'VU+TP',
-    desc: 'Smooth 300 ms moving-coil Analog VU bar (0 VU = -18 dBFS) paired with a 4× oversampled True Peak (dBTP) safety tick.',
+    desc: 'Analog VU needle meter (300 ms ballistics · 0 VU = -18 dBFS) paired with 4× oversampled True Peak clip protection.',
   },
   true_peak: {
     tag: 'dBTP',
-    desc: 'ITU-R BS.1770-4 4× oversampled True Peak metering — catches real inter-sample DAC clipping (Apple Music / Spotify mastering standard).',
+    desc: 'ITU-R BS.1770-4 4× oversampled True Peak horizontal bars — catches real inter-sample DAC clipping (Apple Music / Spotify mastering standard).',
   },
   lufs: {
     tag: 'LUFS',
-    desc: 'EBU R128 400 ms K-weighted Momentary Loudness (LUFS) matching human ear perception, paired with a True Peak safety tick.',
+    desc: 'EBU R128 400 ms K-weighted Momentary Loudness (LUFS) horizontal bars matching human ear perception, paired with a True Peak safety tick.',
   },
 };
 
@@ -420,7 +424,63 @@ function applyMeterMode(mode, announce = false) {
   if ($('settings-meter-select')) $('settings-meter-select').value = state.meterMode;
   if ($('settings-meter-desc')) $('settings-meter-desc').textContent = meta.desc;
   if ($('meter-mode-tag')) $('meter-mode-tag').textContent = meta.tag;
+  const isVu = state.meterMode === 'vu_tp';
+  $('vu-analog-wrap')?.classList.toggle('hidden', !isVu);
+  $('meter-bars-wrap')?.classList.toggle('hidden', isVu);
   if (announce) showToast(`Metering: ${meta.tag}`);
+}
+
+function syncFftSubControlsDisabled() {
+  const on = !!state.layers.spectrum;
+  const body = $('fft-sub-controls');
+  if (body) body.classList.toggle('is-disabled', !on);
+  if ($('settings-peak-switch')) $('settings-peak-switch').disabled = !on;
+  if ($('settings-fft-speed')) $('settings-fft-speed').disabled = !on;
+  if (!on && state.layers.peakHold) {
+    state.layers.peakHold = false;
+    localStorage.setItem('flatline_fft_peak_hold', 'false');
+    $('settings-peak-switch')?.classList.remove('on');
+    document.querySelectorAll('.layer-row[data-layer="peakHold"]').forEach((r) => r.classList.remove('on'));
+    proqCanvas?.resetPeaks();
+  }
+}
+
+function applyPhaseFocusMode(active) {
+  state.phaseFocusMode = !!active && !!state.phaseOverlayEnabled;
+  $('horizon-phase-pill')?.classList.toggle('active-focus', state.phaseFocusMode);
+  const mainDock = document.querySelector('footer.horizon-dock:not(#phase-focus-dock)');
+  const phaseDock = $('phase-focus-dock');
+  if (mainDock) mainDock.classList.toggle('hidden', state.phaseFocusMode);
+  if (phaseDock) phaseDock.classList.toggle('hidden', !state.phaseFocusMode);
+  if (state.phaseFocusMode) {
+    const names = { natural: 'Natural 2×', zero: 'Zero Latency', linear: 'Linear Phase (0°)' };
+    if ($('phase-focus-engine')) $('phase-focus-engine').textContent = names[state.phaseMode] || 'Natural 2×';
+  }
+}
+
+function applyPhaseOverlay(enabled, announce = false) {
+  state.phaseOverlayEnabled = !!enabled;
+  localStorage.setItem('flatline_phase_overlay', String(state.phaseOverlayEnabled));
+  $('settings-phase-overlay-switch')?.classList.toggle('on', state.phaseOverlayEnabled);
+  $('horizon-phase-pill')?.classList.toggle('hidden', !state.phaseOverlayEnabled);
+  if (!state.phaseOverlayEnabled) {
+    applyPhaseFocusMode(false);
+  }
+  if (announce) showToast(state.phaseOverlayEnabled ? 'Phase Response Overlay ON (Phase ° pill active)' : 'Phase Response Overlay OFF');
+}
+
+function applyTonalSlope(enabled, slopeVal = state.tonalSlopeDbOct, announce = false) {
+  state.tonalSlopeEnabled = !!enabled;
+  state.tonalSlopeDbOct = Number(slopeVal);
+  localStorage.setItem('flatline_tonal_slope', String(state.tonalSlopeEnabled));
+  localStorage.setItem('flatline_tonal_slope_val', String(state.tonalSlopeDbOct));
+  $('settings-slope-switch')?.classList.toggle('on', state.tonalSlopeEnabled);
+  $('dock-slope-toggle')?.classList.toggle('on', state.tonalSlopeEnabled);
+  if ($('settings-slope-select')) $('settings-slope-select').value = String(state.tonalSlopeDbOct);
+  if ($('dock-slope-select')) $('dock-slope-select').value = String(state.tonalSlopeDbOct);
+  if (announce) {
+    showToast(state.tonalSlopeEnabled ? `Tilt Slope ON (${state.tonalSlopeDbOct} dB/oct)` : 'Tilt Slope OFF');
+  }
 }
 
 function openSettingsModal(tab = 'audio') {
@@ -1441,6 +1501,13 @@ function bindAllEvents() {
     const next = order[(order.indexOf(state.meterMode) + 1) % order.length];
     applyMeterMode(next, true);
   });
+  $('settings-phase-overlay-switch')?.addEventListener('click', () => applyPhaseOverlay(!state.phaseOverlayEnabled, true));
+  $('phase-focus-btn')?.addEventListener('click', () => applyPhaseFocusMode(!state.phaseFocusMode));
+  $('phase-focus-done-btn')?.addEventListener('click', () => applyPhaseFocusMode(false));
+  $('settings-slope-switch')?.addEventListener('click', () => applyTonalSlope(!state.tonalSlopeEnabled, state.tonalSlopeDbOct, true));
+  $('dock-slope-toggle')?.addEventListener('click', () => applyTonalSlope(!state.tonalSlopeEnabled, state.tonalSlopeDbOct, true));
+  $('settings-slope-select')?.addEventListener('change', (e) => applyTonalSlope(true, Number(e.target.value), true));
+  $('dock-slope-select')?.addEventListener('change', (e) => applyTonalSlope(true, Number(e.target.value), true));
 
   // Native macOS Liquid Glass window dragging on empty topbar space + top-edge hover reveal
   if (window.__FLATLINE_NATIVE_MACOS__) {
@@ -1484,13 +1551,17 @@ function bindAllEvents() {
       state.systemDevices?.default_output_name
     );
   });
-  $('settings-fft-switch').addEventListener('click', () => {
+  $('settings-fft-switch').addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     state.layers.spectrum = !state.layers.spectrum;
     document.querySelectorAll('.layer-row[data-layer="spectrum"]').forEach((r) => r.classList.toggle('on', state.layers.spectrum));
     $('settings-fft-switch').classList.toggle('on', state.layers.spectrum);
+    syncFftSubControlsDisabled();
     syncFftBtnLabel();
   });
   $('settings-peak-switch').addEventListener('click', () => {
+    if (!state.layers.spectrum) return;
     state.layers.peakHold = !state.layers.peakHold;
     localStorage.setItem('flatline_fft_peak_hold', String(state.layers.peakHold));
     document.querySelectorAll('.layer-row[data-layer="peakHold"]').forEach((r) => r.classList.toggle('on', state.layers.peakHold));
@@ -1695,6 +1766,7 @@ function bindAllEvents() {
       row.classList.toggle('on', state.layers[key]);
       if (key === 'spectrum') {
         $('settings-fft-switch')?.classList.toggle('on', state.layers.spectrum);
+        syncFftSubControlsDisabled();
         syncFftBtnLabel();
       }
       if (key === 'peakHold') {
@@ -1757,6 +1829,10 @@ function bindAllEvents() {
     const shortLabels = { natural: 'Natural 2× ▾', zero: 'Zero Lat ▾', linear: 'Linear Phase ▾' };
     $('phase-btn-label').textContent = shortLabels[mode] || 'Natural 2× ▾';
     if ($('settings-phase-select')) $('settings-phase-select').value = mode;
+    if ($('phase-focus-engine')) {
+      const fNames = { natural: 'Natural 2×', zero: 'Zero Latency', linear: 'Linear Phase (0°)' };
+      $('phase-focus-engine').textContent = fNames[mode] || 'Natural 2×';
+    }
     document.querySelectorAll('.phase-opt').forEach((btn) => {
       const active = btn.dataset.phase === mode;
       const existingDot = btn.querySelector('.phase-dot');
@@ -2156,6 +2232,13 @@ function dbToMeterPct(db) {
   return Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
 }
 
+function vuDbToAngle(db) {
+  // Maps -38 dBFS (-20 VU) .. -18 dBFS (0 VU) .. -12 dBFS (+3 VU) onto -44 deg .. +44 deg
+  if (!isFinite(db) || db <= -42) return -44;
+  const norm = Math.max(0, Math.min(1, (db + 42) / 30));
+  return -44 + norm * 88;
+}
+
 function updateMeters(m, activeLabel, srLabel) {
   const mode = state.meterMode || 'vu_tp';
   const tpL = m.tpL ?? m.outL ?? -90;
@@ -2163,49 +2246,56 @@ function updateMeters(m, activeLabel, srLabel) {
   const vuL = m.vuL ?? m.outL ?? -90;
   const vuR = m.vuR ?? m.outR ?? -90;
   const lufs = m.lufs ?? -70;
+  const corr = m.corr ?? 1.0;
 
-  let barL = vuL;
-  let barR = vuR;
-  let txtL = '';
-  let txtR = '';
-
-  if (mode === 'true_peak') {
-    barL = tpL;
-    barR = tpR;
-    txtL = tpL <= -60 ? '-∞' : `${tpL.toFixed(1)}`;
-    txtR = tpR <= -60 ? '-∞' : `${tpR.toFixed(1)}`;
-  } else if (mode === 'lufs') {
-    // Map -60..0 LUFS cleanly onto stereo bars + display Momentary LUFS
-    barL = lufs;
-    barR = lufs;
-    txtL = lufs <= -58 ? '-∞' : `${lufs.toFixed(1)}`;
-    txtR = 'LUFS';
+  // Update Analog VU needles when in VU+TP mode
+  if (mode === 'vu_tp') {
+    const nL = $('vu-needle-l');
+    const nR = $('vu-needle-r');
+    if (nL) nL.setAttribute('transform', `rotate(${vuDbToAngle(vuL).toFixed(1)} 58 42)`);
+    if (nR) nR.setAttribute('transform', `rotate(${vuDbToAngle(vuR).toFixed(1)} 58 42)`);
   } else {
-    // Dual Analog VU (smooth 300ms bar) + True Peak tick
-    barL = vuL;
-    barR = vuR;
-    txtL = tpL <= -60 ? '-∞' : `${tpL.toFixed(1)}`;
-    txtR = tpR <= -60 ? '-∞' : `${tpR.toFixed(1)}`;
+    let barL = tpL, barR = tpR, txtL = '', txtR = '';
+    if (mode === 'lufs') {
+      barL = lufs; barR = lufs;
+      txtL = lufs <= -58 ? '-∞' : `${lufs.toFixed(1)}`;
+      txtR = 'LUFS';
+    } else {
+      barL = tpL; barR = tpR;
+      txtL = tpL <= -60 ? '-∞' : `${tpL.toFixed(1)}`;
+      txtR = tpR <= -60 ? '-∞' : `${tpR.toFixed(1)}`;
+    }
+    $('meter-l').style.width = `${dbToMeterPct(barL)}%`;
+    $('meter-r').style.width = `${dbToMeterPct(barR)}%`;
+
+    const tpLPct = dbToMeterPct(tpL);
+    const tpRPct = dbToMeterPct(tpR);
+    const tickL = $('meter-tp-l');
+    const tickR = $('meter-tp-r');
+    if (tickL) { tickL.style.left = `${Math.min(98.5, tpLPct)}%`; tickL.style.opacity = tpLPct > 1 ? '1' : '0'; }
+    if (tickR) { tickR.style.left = `${Math.min(98.5, tpRPct)}%`; tickR.style.opacity = tpRPct > 1 ? '1' : '0'; }
+    $('meter-l-db').textContent = txtL;
+    $('meter-r-db').textContent = txtR;
   }
 
-  $('meter-l').style.width = `${dbToMeterPct(barL)}%`;
-  $('meter-r').style.width = `${dbToMeterPct(barR)}%`;
-
-  const tpLPct = dbToMeterPct(tpL);
-  const tpRPct = dbToMeterPct(tpR);
-  const tickL = $('meter-tp-l');
-  const tickR = $('meter-tp-r');
-  if (tickL) {
-    tickL.style.left = `${Math.min(98.5, tpLPct)}%`;
-    tickL.style.opacity = tpLPct > 1 ? '1' : '0';
+  // Update Phase Focus Stereo Correlation Bar (-1 <-> +1)
+  if (state.phaseFocusMode) {
+    const cClamped = Math.max(-1, Math.min(1, corr));
+    const pct = ((cClamped + 1) / 2) * 100;
+    const dot = $('corr-dot');
+    const val = $('corr-val');
+    const col = cClamped < 0 ? '#fb7185' : cClamped < 0.3 ? '#f59e0b' : '#34d399';
+    if (dot) {
+      dot.style.left = `${pct.toFixed(1)}%`;
+      dot.style.background = col;
+      dot.style.boxShadow = `0 0 8px ${col}`;
+    }
+    if (val) {
+      val.textContent = `${cClamped >= 0 ? '+' : ''}${cClamped.toFixed(2)}`;
+      val.style.color = col;
+    }
   }
-  if (tickR) {
-    tickR.style.left = `${Math.min(98.5, tpRPct)}%`;
-    tickR.style.opacity = tpRPct > 1 ? '1' : '0';
-  }
 
-  $('meter-l-db').textContent = txtL;
-  $('meter-r-db').textContent = txtR;
   $('engine-state').textContent = activeLabel;
   $('engine-sr').textContent = srLabel;
 }
@@ -2228,7 +2318,7 @@ function tickFrame() {
     telemetry = { mode: 'standalone', ...t };
     updateClipBadge(t.clipOverDb || 0);
     updateMeters(
-      { outL: t.outL, outR: t.outR, tpL: t.tpL, tpR: t.tpR, vuL: t.vuL, vuR: t.vuR, lufs: t.lufs },
+      { outL: t.outL, outR: t.outR, tpL: t.tpL, tpR: t.tpR, vuL: t.vuL, vuR: t.vuR, lufs: t.lufs, corr: t.corr },
       t.active ? (state.masterBypass ? 'BYPASSED' : 'PURE DSP') : 'IDLE',
       `${(t.sampleRate / 1000).toFixed(1)} kHz`
     );
@@ -2244,7 +2334,7 @@ function tickFrame() {
     updateClipBadge(st.clip_over_db || 0);
     const modeTag = { natural: '2× ANALOG', zero: 'ZERO LAT', linear: 'LIN PHASE' }[state.phaseMode] || '64-BIT';
     updateMeters(
-      { outL: st.out_l, outR: st.out_r, tpL: st.tp_l, tpR: st.tp_r, vuL: st.vu_l, vuR: st.vu_r, lufs: st.lufs },
+      { outL: st.out_l, outR: st.out_r, tpL: st.tp_l, tpR: st.tp_r, vuL: st.vu_l, vuR: st.vu_r, lufs: st.lufs, corr: st.corr },
       st.running ? (state.masterBypass ? 'BYPASSED' : modeTag) : 'STOPPED',
       state.phaseMode === 'natural' ? '96 kHz' : '48 kHz'
     );
@@ -2262,6 +2352,9 @@ async function init() {
   applyGlassMode(state.glassEnabled, false);
   applyAutoHideTopChrome(state.autoHideTopChrome, false);
   applyMeterMode(state.meterMode, false);
+  applyPhaseOverlay(state.phaseOverlayEnabled, false);
+  applyTonalSlope(state.tonalSlopeEnabled, state.tonalSlopeDbOct, false);
+  syncFftSubControlsDisabled();
   initLaunchIntro();
 
   proqCanvas = new ProQCanvas($('eq-canvas'), {

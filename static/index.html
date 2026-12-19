@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FlatLine Reference — Calibration &amp; Parametric EQ Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=17" />
+  <link rel="stylesheet" href="/static/styles.css?v=18" />
 </head>
 <body class="glass-on">
   <!-- Minimal Launch Introduction Screen (Single Unified Intro, No Icon) -->
@@ -189,6 +189,15 @@
       <!-- FULL-BLEED HORIZON PARAMETRIC EQ STAGE -->
       <main class="main-stage horizon-stage">
         <div class="horizon-subbar-row">
+        <!-- OPTIONAL PHASE RESPONSE OVERLAY PILL (Visible only when Phase Overlay is ON in Settings; sits left of subbar!) -->
+        <div id="horizon-phase-pill" class="horizon-phase-pill hidden">
+          <button id="phase-focus-btn" class="btn btn-ghost" type="button"
+            data-help-title="Phase Response Focus Mode"
+            data-help="Click to focus the bottom bar on Phase Response, Tonal Tilt Slope, and Stereo Phase Correlation. Click again to return to the general dock.">
+            <span class="phase-pill-dot"></span>Phase °
+          </button>
+        </div>
+
         <div class="stage-header horizon-subbar">
           <div class="stage-title-wrap">
             <span id="stage-title" class="stage-title">Calibration Studio</span>
@@ -574,31 +583,102 @@
 
       <div class="dock-vdiv"></div>
 
-      <!-- RIGHT: Dual Studio Meter (Analog VU / 4x True Peak dBTP / LUFS R128) + Honest Clip Watch -->
-      <div class="meter-box"
+      <!-- RIGHT: Dual Studio Meter (Analog VU Needle OR Horizontal dBTP/LUFS Bars) + Honest Clip Watch -->
+      <div class="meter-box" id="meter-box"
         data-help-title="Studio Output Metering (Uncompressed)"
-        data-help="Switch between Analog VU + True Peak, 4x True Peak (dBTP), or Momentary LUFS (EBU R128) in Settings → Graph & Analyzer. Click CLIP to trim cleanly.">
-        <div class="meter-row">
-          <span class="mono" style="color:var(--text-muted)">L</span>
-          <div class="meter-track"><div id="meter-l" class="meter-fill"></div><div id="meter-tp-l" class="meter-tp-tick"></div></div>
-          <span id="meter-l-db" class="mono" style="text-align:right; color:var(--text-secondary)">-∞</span>
+        data-help="Click VU+TP / dBTP / LUFS to switch between Analog VU Needle, 4× True Peak bars, or Momentary LUFS bars. Click CLIP to trim cleanly.">
+        <!-- Analog VU Needle Faceplate (Shown when VU+TP is active) -->
+        <div id="vu-analog-wrap" class="vu-analog-wrap">
+          <svg class="vu-svg" viewBox="0 0 116 34" aria-label="Analog VU Meter">
+            <!-- Subtle VU Scale Arc (-20 to 0 VU) -->
+            <path d="M 14 29 A 46 46 0 0 1 82 10.5" fill="none" stroke="currentColor" stroke-opacity="0.28" stroke-width="1.6" stroke-linecap="round" />
+            <!-- Red Overload Arc (0 to +3 VU) -->
+            <path d="M 83.5 11.2 A 46 46 0 0 1 102 29" fill="none" stroke="#fb7185" stroke-opacity="0.88" stroke-width="2.0" stroke-linecap="round" />
+            <!-- Tick Marks -->
+            <text x="14" y="21" fill="currentColor" fill-opacity="0.45" font-size="6.5" font-weight="600">-20</text>
+            <text x="53" y="9" fill="currentColor" fill-opacity="0.55" font-size="6.5" font-weight="600">-7</text>
+            <text x="79" y="9.5" fill="#fb7185" font-size="6.8" font-weight="700">0</text>
+            <text x="97" y="20" fill="#fb7185" font-size="6.5" font-weight="700">+3</text>
+            <text x="58" y="24" text-anchor="middle" fill="currentColor" fill-opacity="0.35" font-size="7" font-weight="700" letter-spacing="0.08em">VU</text>
+            <!-- Animated L & R Needles (Pivot at 58, 42) -->
+            <line id="vu-needle-r" x1="58" y1="42" x2="58" y2="9" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="1.4" stroke-linecap="round" transform="rotate(-44 58 42)" />
+            <line id="vu-needle-l" x1="58" y1="42" x2="58" y2="8" stroke="var(--text)" stroke-width="1.6" stroke-linecap="round" transform="rotate(-44 58 42)" />
+            <circle cx="58" cy="34" r="3" fill="var(--text-muted)" />
+          </svg>
         </div>
-        <div class="meter-row">
-          <span class="mono" style="color:var(--text-muted)">R</span>
-          <div class="meter-track"><div id="meter-r" class="meter-fill"></div><div id="meter-tp-r" class="meter-tp-tick"></div></div>
-          <span id="meter-r-db" class="mono" style="text-align:right; color:var(--text-secondary)">-∞</span>
+
+        <!-- Horizontal Stereo Bars (Shown when dBTP or LUFS is active) -->
+        <div id="meter-bars-wrap" class="meter-bars-wrap hidden">
+          <div class="meter-row">
+            <span class="mono" style="color:var(--text-muted)">L</span>
+            <div class="meter-track"><div id="meter-l" class="meter-fill"></div><div id="meter-tp-l" class="meter-tp-tick"></div></div>
+            <span id="meter-l-db" class="mono" style="text-align:right; color:var(--text-secondary)">-∞</span>
+          </div>
+          <div class="meter-row">
+            <span class="mono" style="color:var(--text-muted)">R</span>
+            <div class="meter-track"><div id="meter-r" class="meter-fill"></div><div id="meter-tp-r" class="meter-tp-tick"></div></div>
+            <span id="meter-r-db" class="mono" style="text-align:right; color:var(--text-secondary)">-∞</span>
+          </div>
         </div>
+
         <div class="meter-footer mono">
-          <span id="engine-sr">48.0 kHz</span>
+          <span id="engine-sr">48 kHz</span>
           <button id="clip-fix-btn" class="clip-pill hidden"
             data-help-title="True Peak Exceeded 0 dBTP — Click to Clean Trim"
             data-help="Automatically reduces Output Trim by the exact overshoot so your audio stays 100% uncompressed and clip-free.">CLIP · Fix</button>
           <button id="meter-mode-tag" class="meter-mode-tag" type="button"
             data-help-title="Switch Output Metering Standard"
-            data-help="Click to cycle between Analog VU + True Peak (VU+TP), 4× True Peak (dBTP), and EBU R128 Momentary Loudness (LUFS).">VU+TP</button>
+            data-help="Click to cycle between Analog VU Needle (VU+TP), 4× True Peak bars (dBTP), and EBU R128 Momentary Loudness bars (LUFS).">VU+TP</button>
           <span id="engine-state">IDLE</span>
         </div>
       </div>
+    </footer>
+
+    <!-- DEDICATED PHASE RESPONSE FOCUS BOTTOM DOCK (Shown ONLY when user clicks the top Phase ° pill!) -->
+    <footer id="phase-focus-dock" class="dock horizon-dock phase-focus-dock hidden">
+      <div class="phase-focus-badge">
+        <span class="phase-pill-dot"></span>
+        <span>Phase Focus</span>
+        <span id="phase-focus-engine" class="mono" style="color:var(--text-muted); font-weight:500;">Natural 2×</span>
+      </div>
+
+      <div class="dock-vdiv"></div>
+
+      <div class="phase-focus-group">
+        <button id="dock-slope-toggle" class="led-switch" type="button"
+          data-help-title="Tonal Balance Tilt Slope"
+          data-help="Overlay a mastering target tilt slope (-3.0 or -4.5 dB/oct) over the live FFT.">
+          <span class="led-dot"></span>Tilt Slope
+        </button>
+        <select id="dock-slope-select" class="select-clean"
+          data-help-title="Mastering Tilt Slope"
+          data-help="Choose a reference tilt slope for tonal balance checking.">
+          <option value="-3">-3.0 dB/oct</option>
+          <option value="-4.5" selected>-4.5 dB/oct</option>
+          <option value="0">Flat (0 dB/oct)</option>
+        </select>
+      </div>
+
+      <div class="dock-vdiv"></div>
+
+      <div class="corr-widget"
+        data-help-title="Stereo Phase Correlation (-1 to +1)"
+        data-help="+1.0 = Mono / In-Phase, +0.3..+0.9 = Healthy Wide Stereo, Below 0 = Phase Cancellation.">
+        <span class="mono" style="font-size:10.5px; color:var(--text-muted)">Corr</span>
+        <span class="mono" style="font-size:10px; color:var(--text-muted)">-1</span>
+        <div class="corr-track">
+          <div class="corr-center"></div>
+          <div id="corr-dot" class="corr-dot" style="left:100%"></div>
+        </div>
+        <span class="mono" style="font-size:10px; color:var(--text-muted)">+1</span>
+        <span id="corr-val" class="mono corr-val">+1.00</span>
+      </div>
+
+      <div class="dock-vdiv"></div>
+
+      <button id="phase-focus-done-btn" class="btn dock-subtle-pill" type="button" style="font-weight:600;">
+        ← General Dock
+      </button>
     </footer>
   </div>
 
@@ -818,48 +898,82 @@
             <div class="setting-row">
               <div class="setting-info">
                 <span class="setting-name">Output Metering Standard</span>
-                <span id="settings-meter-desc" class="setting-desc">Smooth 300 ms moving-coil Analog VU bar (0 VU = -18 dBFS) with a 4× oversampled True Peak (dBTP) safety tick.</span>
+                <span id="settings-meter-desc" class="setting-desc">Analog VU needle meter (300 ms ballistics · 0 VU = -18 dBFS) paired with 4× oversampled True Peak clip protection.</span>
               </div>
               <select id="settings-meter-select" class="select-clean" style="min-width:190px;">
-                <option value="vu_tp">Analog VU + True Peak</option>
-                <option value="true_peak">True Peak (dBTP · 4×)</option>
-                <option value="lufs">Momentary LUFS (R128)</option>
+                <option value="vu_tp">Analog VU Needle + TP</option>
+                <option value="true_peak">True Peak Bars (dBTP · 4×)</option>
+                <option value="lufs">Momentary LUFS Bars (R128)</option>
               </select>
             </div>
 
+            <!-- Collapsible FFT Settings Dropdown -->
+            <details id="fft-settings-dropdown" class="settings-accordion" open>
+              <summary class="settings-accordion-head">
+                <div class="setting-info">
+                  <span class="setting-name">Live FFT Spectrum Analyzer <span class="accordion-caret">▾</span></span>
+                  <span class="setting-desc">Real-time RTA frequency spectrum, peak history, and response speed.</span>
+                </div>
+                <button id="settings-fft-switch" class="mac-switch on" type="button" aria-label="Toggle Live FFT"></button>
+              </summary>
+              <div id="fft-sub-controls" class="settings-accordion-body">
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">FFT History Peaks (Peak Hold)</span>
+                    <span class="setting-desc">Traces the peak envelope across all frequencies.</span>
+                  </div>
+                  <button id="settings-peak-switch" class="mac-switch on" type="button" aria-label="Toggle Peak Hold"></button>
+                </div>
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">FFT Response Speed</span>
+                    <span class="setting-desc">Adjust real-time spectrum smoothing speed.</span>
+                  </div>
+                  <select id="settings-fft-speed" class="select-clean">
+                    <option value="slow">Slow</option>
+                    <option value="normal" selected>Normal</option>
+                    <option value="fast">Fast</option>
+                  </select>
+                </div>
+              </div>
+            </details>
+
+            <!-- Phase Response Overlay & Focus Mode -->
             <div class="setting-row">
               <div class="setting-info">
-                <span class="setting-name">Live FFT Spectrum Analyzer</span>
-                <span class="setting-desc">Displays real-time frequency energy behind your EQ curves.</span>
+                <span class="setting-name">Phase Response Overlay (-180° ↔ +180°)</span>
+                <span class="setting-desc">Shows live filter phase shift on the graph and adds the Phase ° focus pill beside the phase engine selector.</span>
               </div>
-              <button id="settings-fft-switch" class="mac-switch on" aria-label="Toggle Live FFT"></button>
+              <button id="settings-phase-overlay-switch" class="mac-switch" type="button" aria-label="Toggle Phase Response Overlay"></button>
             </div>
 
+            <!-- Tonal Balance Tilt Slope -->
             <div class="setting-row">
               <div class="setting-info">
-                <span class="setting-name">FFT History Peaks (Peak Hold)</span>
-                <span class="setting-desc">Traces the peak envelope across all frequencies.</span>
+                <span class="setting-name">Tonal Balance Tilt Slope</span>
+                <span class="setting-desc">Overlay a mastering reference tilt line over the spectrum.</span>
               </div>
-              <button id="settings-peak-switch" class="mac-switch on" aria-label="Toggle Peak Hold"></button>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <select id="settings-slope-select" class="select-clean">
+                  <option value="-3">-3.0 dB/oct</option>
+                  <option value="-4.5" selected>-4.5 dB/oct</option>
+                  <option value="0">Flat (0 dB/oct)</option>
+                </select>
+                <button id="settings-slope-switch" class="mac-switch" type="button" aria-label="Toggle Tonal Balance Slope"></button>
+              </div>
             </div>
 
+            <!-- Vertical dB Scale -->
             <div class="setting-row">
               <div class="setting-info">
-                <span class="setting-name">FFT Response Speed &amp; Scale</span>
-                <span class="setting-desc">Adjust RTA smoothing speed and vertical dB zoom.</span>
+                <span class="setting-name">Vertical Graph Scale</span>
+                <span class="setting-desc">Choose vertical dB zoom range for the Parametric EQ display.</span>
               </div>
-              <div style="display:flex; gap:6px;">
-                <select id="settings-fft-speed" class="select-clean">
-                  <option value="slow">Slow</option>
-                  <option value="normal" selected>Normal</option>
-                  <option value="fast">Fast</option>
-                </select>
-                <select id="settings-scale-select" class="select-clean mono">
-                  <option value="12">±12 dB</option>
-                  <option value="18" selected>±18 dB</option>
-                  <option value="24">±24 dB</option>
-                </select>
-              </div>
+              <select id="settings-scale-select" class="select-clean mono">
+                <option value="12">±12 dB</option>
+                <option value="18" selected>±18 dB</option>
+                <option value="24">±24 dB</option>
+              </select>
             </div>
           </section>
 
@@ -905,7 +1019,7 @@
 
             <div class="setting-row" style="margin-top:4px;">
               <div class="setting-info">
-                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.1.4</span></span>
+                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.1.5</span></span>
                 <span class="setting-desc">8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap</span>
               </div>
               <a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>
@@ -926,6 +1040,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=17"></script>
+  <script type="module" src="/static/app.js?v=18"></script>
 </body>
 </html>
