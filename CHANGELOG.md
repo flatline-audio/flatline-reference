@@ -5,6 +5,21 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.2.0] — 2026-12-19
+
+### Added — Strip Window Mode, Butter-Smooth Sliders & Click-to-Edit Numeric Readouts
+- **Strip Window Mode (`◳`, `⌘⇧M`, Menu Bar Tray, or Yellow Minimize):**
+  - Morphs FlatLine Reference into a compact floating `740 × 68px` Always-on-Top **Strip Window** (`NSWindow.Level.floating`, toggleable Pin `📌`, draggable anywhere, instant `⤢` expand).
+  - Features a **true 1:1 live mirror** of the main EQ canvas—reflecting every toggled layer (Raw Headphone, Target/Sim, AutoEq Correction, Parametric EQ + band dots, Live FFT + Peak Hold, Phase Response Overlay including Linear Phase `0°`, and Tonal Tilt Slope).
+  - Includes Stereo Twin Analog VU Needles (or clickable `VU+TP` / `dBTP` / `LUFS` bars + `CLIP · Fix`), live Stereo Phase Correlation (`-1 ↔ +1`), 1-click preset cycling, and `ON / OFF` bypass.
+  - Optional **"Minimize to Strip Window"** toggle in `Settings → Appearance & Window` lets the yellow macOS minimize button morph straight into Strip Window.
+- **Butter-Smooth Sliders (`0%`–`100%`):**
+  - Replaced native range snagging with custom smooth slider tracks/thumbs and `requestAnimationFrame`-throttled DSP updates so dragging `Mix` or `Trim` to `0%` and `100%` stays fluid at 60+ fps.
+- **Click-to-Edit Numeric Readouts + Double-Click-to-Reset:**
+  - Click `Mix` (`100%`) or `Trim` (`0.0 dB`) directly to type an exact custom number (`Enter` to apply, `Esc` to cancel), while double-clicking any adjacent slider still resets cleanly to its default point.
+
+---
+
 ## [v1.1.6] — 2026-12-19
 
 ### Refined

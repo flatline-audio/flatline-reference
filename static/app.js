@@ -54,6 +54,9 @@ const state = {
   phaseFocusMode: false,
   tonalSlopeEnabled: localStorage.getItem('flatline_tonal_slope') === 'true',
   tonalSlopeDbOct: Number(localStorage.getItem('flatline_tonal_slope_val') ?? -4.5),
+  stripMode: false,
+  stripAlwaysOnTop: localStorage.getItem('flatline_strip_ontop') !== 'false',
+  minimizeToStrip: localStorage.getItem('flatline_min_to_strip') !== 'false',
   engineMode: 'standalone', // 'standalone' | 'system'
 
   sourceProfile: null,
@@ -100,6 +103,8 @@ const state = {
 
 const webAudio = new WebAudioEngine();
 let proqCanvas = null;
+let stripCanvas = null;
+let webAudioRafId = null;
 let dspSyncTimer = null;
 let toastTimer = null;
 let ws = null;
@@ -427,7 +432,112 @@ function applyMeterMode(mode, announce = false) {
   const isVu = state.meterMode === 'vu_tp';
   $('vu-analog-wrap')?.classList.toggle('hidden', !isVu);
   $('meter-bars-wrap')?.classList.toggle('hidden', isVu);
+  $('strip-vu-wrap')?.classList.toggle('hidden', !isVu);
+  $('strip-bars-wrap')?.classList.toggle('hidden', isVu);
+  if ($('strip-meter-tag')) $('strip-meter-tag').textContent = meta.tag;
   if (announce) showToast(`Metering: ${meta.tag}`);
+}
+
+function applyStripWindow(enabled) {
+  state.stripMode = !!enabled;
+  document.body.classList.toggle('strip-mode', state.stripMode);
+  $('strip-window')?.classList.toggle('hidden', !state.stripMode);
+  postNativeWindow({ action: 'setStripMode', enabled: state.stripMode, alwaysOnTop: state.stripAlwaysOnTop });
+  syncStripUI();
+  requestAnimationFrame(() => {
+    if (state.stripMode) stripCanvas?.resize();
+    else proqCanvas?.resize();
+  });
+  setTimeout(() => {
+    if (state.stripMode) stripCanvas?.resize();
+    else proqCanvas?.resize();
+  }, 240);
+}
+
+function toggleStripWindow() {
+  applyStripWindow(!state.stripMode);
+}
+
+function applyStripAlwaysOnTop(enabled, announce = false) {
+  state.stripAlwaysOnTop = !!enabled;
+  localStorage.setItem('flatline_strip_ontop', String(state.stripAlwaysOnTop));
+  $('strip-pin-btn')?.classList.toggle('active-tool', state.stripAlwaysOnTop);
+  postNativeWindow({ action: 'setAlwaysOnTop', enabled: state.stripAlwaysOnTop });
+  if (announce) showToast(state.stripAlwaysOnTop ? 'Strip Window pinned Always on Top' : 'Strip Window unpinned');
+}
+
+function applyMinimizeToStrip(enabled, announce = false) {
+  state.minimizeToStrip = !!enabled;
+  localStorage.setItem('flatline_min_to_strip', String(state.minimizeToStrip));
+  $('toggle-min-strip-btn')?.classList.toggle('on', state.minimizeToStrip);
+  postNativeWindow({ action: 'setMinimizeToStrip', enabled: state.minimizeToStrip });
+  if (announce) showToast(state.minimizeToStrip ? 'Yellow Minimize → Strip Window ON' : 'Yellow Minimize → Standard macOS Dock');
+}
+
+function syncStripUI() {
+  const lbl = $('strip-profile-label');
+  if (lbl) {
+    const src = state.sourceProfile?.name || 'FlatLine';
+    lbl.textContent = state.targetMode === 'simulate' && state.simProfile ? `${src} → ${state.simProfile.name}` : src;
+  }
+  const sb = $('strip-bypass-btn');
+  if (sb) {
+    sb.classList.toggle('active', !state.masterBypass);
+    sb.classList.toggle('bypassed', state.masterBypass);
+    sb.textContent = state.masterBypass ? 'OFF' : 'ON';
+  }
+  $('strip-pin-btn')?.classList.toggle('active-tool', state.stripAlwaysOnTop);
+}
+
+window.__setStripWindow = applyStripWindow;
+window.__toggleStripWindow = toggleStripWindow;
+
+// Inline click-to-edit helper for numeric readouts (Mix %, Trim dB) while preserving dblclick reset on sliders
+function bindClickToEditNumber(btnEl, opts) {
+  if (!btnEl) return;
+  btnEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (btnEl.dataset.editing === '1') return;
+    btnEl.dataset.editing = '1';
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.className = 'inline-num-input';
+    input.min = String(opts.min);
+    input.max = String(opts.max);
+    input.step = String(opts.step);
+    input.value = String(opts.getValue());
+
+    const origText = btnEl.textContent;
+    btnEl.style.display = 'none';
+    btnEl.parentNode.insertBefore(input, btnEl.nextSibling);
+    input.focus();
+    input.select();
+
+    let done = false;
+    const finish = (commit) => {
+      if (done) return;
+      done = true;
+      if (commit) {
+        const num = parseFloat(input.value);
+        if (isFinite(num)) {
+          const clamped = Math.max(opts.min, Math.min(opts.max, num));
+          opts.onCommit(clamped);
+        }
+      } else {
+        btnEl.textContent = origText;
+      }
+      input.remove();
+      btnEl.style.display = '';
+      delete btnEl.dataset.editing;
+    };
+
+    input.addEventListener('keydown', (ke) => {
+      ke.stopPropagation();
+      if (ke.key === 'Enter') finish(true);
+      else if (ke.key === 'Escape') finish(false);
+    });
+    input.addEventListener('blur', () => finish(true));
+  });
 }
 
 function syncFftSubControlsDisabled() {
@@ -817,8 +927,13 @@ window.__eqUndo = eqUndo;
 window.__eqRedo = eqRedo;
 
 function syncDspAll() {
-  // Update Web Audio immediately
-  webAudio.applyDspConfig(state);
+  // Throttle Web Audio graph rebuilds to 1 per animation frame so 0%..100% slider drags stay butter-smooth
+  if (!webAudioRafId) {
+    webAudioRafId = requestAnimationFrame(() => {
+      webAudioRafId = null;
+      webAudio.applyDspConfig(state);
+    });
+  }
 
   // Update computed headroom readout
   const curves = computeAllCurves(state, 48000);
@@ -826,13 +941,14 @@ function syncDspAll() {
   $('headroom-val').textContent = `${sign}${curves.headroomDb.toFixed(1)} dB`;
 
   syncNativeTray();
+  syncStripUI();
   saveSessionState();
 
   // Sync Python System-Wide CoreAudio DSP (debounced lightly during rapid dragging)
   clearTimeout(dspSyncTimer);
   dspSyncTimer = setTimeout(() => {
     apiPost('/api/dsp/update', buildDspPayload()).catch(() => {});
-  }, 35);
+  }, 45);
 }
 
 // ============================================================
@@ -1495,6 +1611,63 @@ function bindAllEvents() {
   $('spotlight-backdrop')?.addEventListener('click', (e) => {
     if (e.target === $('spotlight-backdrop')) closeSpotlight();
   });
+  $('strip-mode-btn')?.addEventListener('click', () => applyStripWindow(true));
+  $('strip-expand-btn')?.addEventListener('click', () => applyStripWindow(false));
+  $('strip-pin-btn')?.addEventListener('click', () => applyStripAlwaysOnTop(!state.stripAlwaysOnTop, true));
+  $('toggle-min-strip-btn')?.addEventListener('click', () => applyMinimizeToStrip(!state.minimizeToStrip, true));
+  $('strip-bypass-btn')?.addEventListener('click', () => {
+    state.masterBypass = !state.masterBypass;
+    syncControlsToState();
+    syncStripUI();
+    syncDspAll();
+  });
+  $('strip-meter-tag')?.addEventListener('click', () => {
+    const order = ['vu_tp', 'true_peak', 'lufs'];
+    const next = order[(order.indexOf(state.meterMode) + 1) % order.length];
+    applyMeterMode(next, true);
+  });
+  $('strip-clip-btn')?.addEventListener('click', () => $('clip-fix-btn')?.click());
+  $('strip-profile-btn')?.addEventListener('click', () => {
+    if (!state.presets.length) {
+      applyStripWindow(false);
+      openSpotlight('source');
+      return;
+    }
+    const idx = state.presets.findIndex((p) => p.id === state.activePresetId);
+    const next = state.presets[(idx + 1) % state.presets.length];
+    if (next) applyPreset(next);
+  });
+  $('strip-window')?.addEventListener('mousedown', (e) => {
+    if (e.target.closest('button, select, input')) return;
+    postNativeWindow({ action: 'startDrag' });
+  });
+
+  // Click-to-edit Mix % and Trim dB readouts (dblclick on sliders still resets!)
+  bindClickToEditNumber($('drywet-val'), {
+    min: 0,
+    max: 100,
+    step: 1,
+    getValue: () => state.dryWet,
+    onCommit: (val) => {
+      state.dryWet = Math.round(val);
+      $('drywet-slider').value = state.dryWet;
+      $('drywet-val').textContent = `${state.dryWet}%`;
+      syncDspAll();
+    },
+  });
+  bindClickToEditNumber($('trim-val'), {
+    min: -12,
+    max: 12,
+    step: 0.1,
+    getValue: () => Number(state.outputGainDb.toFixed(1)),
+    onCommit: (val) => {
+      state.outputGainDb = Math.round(val * 10) / 10;
+      $('trim-slider').value = state.outputGainDb;
+      $('trim-val').textContent = `${state.outputGainDb >= 0 ? '+' : ''}${state.outputGainDb.toFixed(1)} dB`;
+      syncDspAll();
+    },
+  });
+
   $('settings-meter-select')?.addEventListener('change', (e) => applyMeterMode(e.target.value, true));
   $('meter-mode-tag')?.addEventListener('click', () => {
     const order = ['vu_tp', 'true_peak', 'lufs'];
@@ -1607,7 +1780,11 @@ function bindAllEvents() {
       closeSpotlight();
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
+      if (state.stripMode) applyStripWindow(false);
       toggleSpotlight('source');
+    } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
+      e.preventDefault();
+      toggleStripWindow();
     } else if ((e.metaKey || e.ctrlKey) && e.key === ',') {
       e.preventDefault();
       toggleSettingsModal('audio');
@@ -2250,10 +2427,12 @@ function updateMeters(m, activeLabel, srLabel) {
 
   // Update Stereo Twin Analog VU needles when in VU+TP mode (pivot at 44, 58)
   if (mode === 'vu_tp') {
-    const nL = $('vu-needle-l');
-    const nR = $('vu-needle-r');
-    if (nL) nL.setAttribute('transform', `rotate(${vuDbToAngle(vuL).toFixed(1)} 44 58)`);
-    if (nR) nR.setAttribute('transform', `rotate(${vuDbToAngle(vuR).toFixed(1)} 44 58)`);
+    const rotL = `rotate(${vuDbToAngle(vuL).toFixed(1)} 44 58)`;
+    const rotR = `rotate(${vuDbToAngle(vuR).toFixed(1)} 44 58)`;
+    $('vu-needle-l')?.setAttribute('transform', rotL);
+    $('vu-needle-r')?.setAttribute('transform', rotR);
+    $('strip-vu-needle-l')?.setAttribute('transform', rotL);
+    $('strip-vu-needle-r')?.setAttribute('transform', rotR);
   } else {
     let barL = tpL, barR = tpR, txtL = '', txtR = '';
     if (mode === 'lufs') {
@@ -2265,34 +2444,38 @@ function updateMeters(m, activeLabel, srLabel) {
       txtL = tpL <= -60 ? '-∞' : `${tpL.toFixed(1)}`;
       txtR = tpR <= -60 ? '-∞' : `${tpR.toFixed(1)}`;
     }
-    $('meter-l').style.width = `${dbToMeterPct(barL)}%`;
-    $('meter-r').style.width = `${dbToMeterPct(barR)}%`;
+    const wL = `${dbToMeterPct(barL)}%`;
+    const wR = `${dbToMeterPct(barR)}%`;
+    $('meter-l').style.width = wL;
+    $('meter-r').style.width = wR;
+    if ($('strip-meter-l')) $('strip-meter-l').style.width = wL;
+    if ($('strip-meter-r')) $('strip-meter-r').style.width = wR;
 
     const tpLPct = dbToMeterPct(tpL);
     const tpRPct = dbToMeterPct(tpR);
-    const tickL = $('meter-tp-l');
-    const tickR = $('meter-tp-r');
-    if (tickL) { tickL.style.left = `${Math.min(98.5, tpLPct)}%`; tickL.style.opacity = tpLPct > 1 ? '1' : '0'; }
-    if (tickR) { tickR.style.left = `${Math.min(98.5, tpRPct)}%`; tickR.style.opacity = tpRPct > 1 ? '1' : '0'; }
+    const setTick = (el, pct) => {
+      if (!el) return;
+      el.style.left = `${Math.min(98.5, pct)}%`;
+      el.style.opacity = pct > 1 ? '1' : '0';
+    };
+    setTick($('meter-tp-l'), tpLPct);
+    setTick($('meter-tp-r'), tpRPct);
+    setTick($('strip-tp-l'), tpLPct);
+    setTick($('strip-tp-r'), tpRPct);
     $('meter-l-db').textContent = txtL;
     $('meter-r-db').textContent = txtR;
   }
 
-  // Update Phase Focus Stereo Correlation Bar (-1 <-> +1)
-  if (state.phaseFocusMode) {
+  // Update Stereo Phase Correlation Bar (-1 <-> +1) in both Phase Focus Dock & Strip Window
+  if (state.phaseFocusMode || state.stripMode) {
     const cClamped = Math.max(-1, Math.min(1, corr));
     const pct = ((cClamped + 1) / 2) * 100;
-    const dot = $('corr-dot');
-    const val = $('corr-val');
     const col = cClamped < 0 ? '#fb7185' : cClamped < 0.3 ? '#f59e0b' : '#34d399';
-    if (dot) {
-      dot.style.left = `${pct.toFixed(1)}%`;
-      dot.style.background = col;
-      dot.style.boxShadow = `0 0 8px ${col}`;
-    }
-    if (val) {
-      val.textContent = `${cClamped >= 0 ? '+' : ''}${cClamped.toFixed(2)}`;
-      val.style.color = col;
+    const cText = `${cClamped >= 0 ? '+' : ''}${cClamped.toFixed(2)}`;
+    for (const [dId, vId] of [['corr-dot', 'corr-val'], ['strip-corr-dot', 'strip-corr-val']]) {
+      const dot = $(dId), val = $(vId);
+      if (dot) { dot.style.left = `${pct.toFixed(1)}%`; dot.style.background = col; dot.style.boxShadow = `0 0 8px ${col}`; }
+      if (val) { val.textContent = cText; val.style.color = col; }
     }
   }
 
@@ -2302,12 +2485,18 @@ function updateMeters(m, activeLabel, srLabel) {
 
 function updateClipBadge(overDb) {
   const btn = $('clip-fix-btn');
+  const sBtn = $('strip-clip-btn');
   if (overDb > 0.05) {
     state.lastClipOverDb = overDb;
     btn.textContent = `CLIP +${overDb.toFixed(1)} · Fix`;
     btn.classList.remove('hidden');
+    if (sBtn) {
+      sBtn.textContent = `CLIP +${overDb.toFixed(1)}`;
+      sBtn.classList.remove('hidden');
+    }
   } else {
     btn.classList.add('hidden');
+    sBtn?.classList.add('hidden');
   }
 }
 
@@ -2340,7 +2529,11 @@ function tickFrame() {
     );
   }
 
-  proqCanvas.render(state, telemetry);
+  if (state.stripMode && stripCanvas) {
+    stripCanvas.render(state, telemetry);
+  } else {
+    proqCanvas.render(state, telemetry);
+  }
   requestAnimationFrame(tickFrame);
 }
 
@@ -2354,6 +2547,8 @@ async function init() {
   applyMeterMode(state.meterMode, false);
   applyPhaseOverlay(state.phaseOverlayEnabled, false);
   applyTonalSlope(state.tonalSlopeEnabled, state.tonalSlopeDbOct, false);
+  applyStripAlwaysOnTop(state.stripAlwaysOnTop, false);
+  applyMinimizeToStrip(state.minimizeToStrip, false);
   syncFftSubControlsDisabled();
   initLaunchIntro();
 
@@ -2362,6 +2557,9 @@ async function init() {
     onUpdateBand: (id, patch, msg) => updateBand(id, patch, msg),
     onSelectBand: (id) => selectBand(id),
   });
+  if ($('strip-eq-canvas')) {
+    stripCanvas = new ProQCanvas($('strip-eq-canvas'), { compact: true });
+  }
 
   applySidebarMode(state.sidebarAutoHide, false);
 

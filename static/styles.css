@@ -2893,6 +2893,200 @@ body.glass-on .spotlight-card {
   padding-top: 4px;
 }
 
+/* ============================================================
+   v1.2.0 BUTTER-SMOOTH SLIDERS + CLICK-TO-EDIT NUMERIC READOUTS
+   ============================================================ */
+input[type="range"].slider-med,
+.band-inspector input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  outline: none;
+  cursor: pointer;
+  transition: none !important;
+}
+
+input[type="range"].slider-med::-webkit-slider-thumb,
+.band-inspector input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--bg-panel);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.35);
+  cursor: grab;
+  transition: transform 0.1s ease;
+}
+
+input[type="range"].slider-med::-webkit-slider-thumb:active,
+.band-inspector input[type="range"]::-webkit-slider-thumb:active {
+  cursor: grabbing;
+  transform: scale(1.12);
+}
+
+.editable-num {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 5px;
+  border-radius: 5px;
+  cursor: text;
+  transition: background 0.12s ease;
+}
+
+.editable-num:hover {
+  background: var(--bg-hover);
+}
+
+.inline-num-input {
+  width: 52px;
+  background: var(--bg-input);
+  border: 1px solid var(--accent);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 5px;
+  outline: none;
+  text-align: center;
+}
+
+/* ============================================================
+   v1.2.0 COMPACT FLOATING STRIP WINDOW (Format A)
+   ============================================================ */
+body.strip-mode .horizon-app,
+body.strip-mode #topbar-hover-zone {
+  display: none !important;
+}
+
+.strip-window {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  background: var(--bg-panel);
+  color: var(--text);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  cursor: grab;
+}
+
+.strip-window::-webkit-scrollbar {
+  display: none;
+}
+
+body.glass-on .strip-window {
+  background: var(--glass-panel);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+}
+
+.strip-window.hidden {
+  display: none !important;
+}
+
+.strip-window > * {
+  flex: 0 0 auto;
+}
+
+.strip-graph-box {
+  width: 184px;
+  height: 50px;
+  border-radius: 10px;
+  background: var(--bg-graph);
+  overflow: hidden;
+  position: relative;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+body.glass-on .strip-graph-box {
+  background: var(--glass-graph);
+}
+
+#strip-eq-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.strip-meter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.strip-vu-dial {
+  width: 72px;
+  height: 26px;
+}
+
+.strip-vu-dial .vu-svg {
+  width: 72px;
+  height: 26px;
+}
+
+.strip-bars-wrap {
+  width: 96px;
+}
+
+.strip-corr-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.strip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.strip-profile-pill {
+  background: var(--bg-elevated) !important;
+  border: none !important;
+  border-radius: 999px !important;
+  padding: 5px 11px !important;
+  max-width: 144px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.strip-bypass-btn {
+  border-radius: 999px !important;
+  padding: 5px 11px !important;
+  min-width: 44px !important;
+  font-size: 11px !important;
+}
+
+.strip-icon-btn {
+  width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  border: none !important;
+  background: var(--bg-elevated) !important;
+}
+
+.strip-icon-btn.active-tool {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+}
+
 .dock-engine-seg {
   flex-shrink: 0;
 }

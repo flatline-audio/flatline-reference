@@ -12,6 +12,7 @@ export const BAND_COLORS = [
 ];
 
 const PAD = { left: 48, right: 24, top: 96, bottom: 108 };
+const STRIP_PAD = { left: 4, right: 4, top: 4, bottom: 4 };
 const LOG_MIN = Math.log10(20);
 const LOG_MAX = Math.log10(20000);
 
@@ -38,10 +39,11 @@ export class ProQCanvas {
   constructor(canvas, callbacks) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.cb = callbacks;
+    this.cb = callbacks || {};
+    this.compactMode = !!this.cb.compact;
 
-    this.width = 800;
-    this.height = 360;
+    this.width = this.compactMode ? 188 : 800;
+    this.height = this.compactMode ? 50 : 360;
     this.dpr = window.devicePixelRatio || 1;
     this.dbRange = 18; // ±12, ±18, or ±24
 
@@ -59,8 +61,14 @@ export class ProQCanvas {
     this._peakWebHoldTs = null;
     this._lastPeakFrameTs = performance.now();
 
-    this._bindEvents();
+    if (!this.compactMode) {
+      this._bindEvents();
+    }
     this.resize();
+  }
+
+  _pad() {
+    return this.compactMode ? STRIP_PAD : PAD;
   }
 
   resetPeaks() {
@@ -76,32 +84,36 @@ export class ProQCanvas {
 
   resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
-    this.width = Math.max(300, rect.width);
-    this.height = Math.max(200, rect.height);
+    this.width = Math.max(this.compactMode ? 120 : 300, rect.width);
+    this.height = Math.max(this.compactMode ? 36 : 200, rect.height);
     this.dpr = window.devicePixelRatio || 1;
     this.canvas.width = Math.round(this.width * this.dpr);
     this.canvas.height = Math.round(this.height * this.dpr);
   }
 
   freqToX(freq) {
+    const p = this._pad();
     const f = Math.max(20, Math.min(20000, freq));
     const t = (Math.log10(f) - LOG_MIN) / (LOG_MAX - LOG_MIN);
-    return PAD.left + t * (this.width - PAD.left - PAD.right);
+    return p.left + t * (this.width - p.left - p.right);
   }
 
   xToFreq(x) {
-    const t = Math.max(0, Math.min(1, (x - PAD.left) / (this.width - PAD.left - PAD.right)));
+    const p = this._pad();
+    const t = Math.max(0, Math.min(1, (x - p.left) / (this.width - p.left - p.right)));
     return Math.pow(10, LOG_MIN + t * (LOG_MAX - LOG_MIN));
   }
 
   dbToY(db) {
+    const p = this._pad();
     const clamped = Math.max(-this.dbRange, Math.min(this.dbRange, db));
     const t = (this.dbRange - clamped) / (2 * this.dbRange);
-    return PAD.top + t * (this.height - PAD.top - PAD.bottom);
+    return p.top + t * (this.height - p.top - p.bottom);
   }
 
   yToDb(y) {
-    const t = (y - PAD.top) / (this.height - PAD.top - PAD.bottom);
+    const p = this._pad();
+    const t = (y - p.top) / (this.height - p.top - p.bottom);
     return Math.max(-24, Math.min(24, this.dbRange - t * 2 * this.dbRange));
   }
 
@@ -505,41 +517,55 @@ export class ProQCanvas {
     ctx.font = `11px ${c.mono}`;
     ctx.textBaseline = 'middle';
 
-    for (let db = -this.dbRange; db <= this.dbRange; db += dbStep) {
-      const y = Math.round(this.dbToY(db)) + 0.5;
+    // Horizontal dB grid
+    const p = this._pad();
+    if (this.compactMode) {
+      const y0 = Math.round(this.dbToY(0)) + 0.5;
       ctx.beginPath();
-      ctx.moveTo(PAD.left, y);
-      ctx.lineTo(this.width - PAD.right, y);
-      if (db === 0) {
-        ctx.strokeStyle = c.gridZero;
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 4]);
-      } else {
+      ctx.moveTo(p.left, y0);
+      ctx.lineTo(this.width - p.right, y0);
+      ctx.strokeStyle = c.gridZero;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      for (let db = -this.dbRange; db <= this.dbRange; db += dbStep) {
+        const y = Math.round(this.dbToY(db)) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(p.left, y);
+        ctx.lineTo(this.width - p.right, y);
+        if (db === 0) {
+          ctx.strokeStyle = c.gridZero;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+        } else {
+          ctx.strokeStyle = c.gridLine;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([]);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = db === 0 ? c.text : c.muted;
+        ctx.textAlign = 'right';
+        ctx.fillText(db > 0 ? `+${db}` : `${db}`, p.left - 8, y);
+      }
+      ctx.setLineDash([]);
+
+      // Vertical frequency grid
+      for (const [hz, label] of FREQ_TICKS) {
+        const x = Math.round(this.freqToX(hz)) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x, p.top);
+        ctx.lineTo(x, this.height - p.bottom);
         ctx.strokeStyle = c.gridLine;
         ctx.lineWidth = 1;
-        ctx.setLineDash([]);
+        ctx.stroke();
+
+        ctx.fillStyle = c.muted;
+        ctx.textAlign = 'center';
+        ctx.fillText(label, x, this.height - p.bottom + 14);
       }
-      ctx.stroke();
-
-      ctx.fillStyle = db === 0 ? c.text : c.muted;
-      ctx.textAlign = 'right';
-      ctx.fillText(db > 0 ? `+${db}` : `${db}`, PAD.left - 8, y);
-    }
-    ctx.setLineDash([]);
-
-    // Vertical frequency grid
-    for (const [hz, label] of FREQ_TICKS) {
-      const x = Math.round(this.freqToX(hz)) + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(x, PAD.top);
-      ctx.lineTo(x, this.height - PAD.bottom);
-      ctx.strokeStyle = c.gridLine;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      ctx.fillStyle = c.muted;
-      ctx.textAlign = 'center';
-      ctx.fillText(label, x, this.height - PAD.bottom + 14);
     }
 
     // Live FFT Spectrum Analyzer + History Peak Hold behind curves
@@ -657,19 +683,21 @@ export class ProQCanvas {
 
       const degToY = (deg) => {
         const clamped = Math.max(-180, Math.min(180, deg));
-        return PAD.top + ((180 - clamped) / 360) * (this.height - PAD.top - PAD.bottom);
+        return p.top + ((180 - clamped) / 360) * (this.height - p.top - p.bottom);
       };
 
-      // Subtle right-hand degree labels (+180°, +90°, 0°, -90°, -180°)
-      ctx.save();
-      ctx.font = `10px ${c.mono}`;
-      ctx.fillStyle = c.sim || '#f59e0b';
-      ctx.globalAlpha = 0.78;
-      ctx.textAlign = 'right';
-      for (const deg of [180, 90, 0, -90, -180]) {
-        ctx.fillText(`${deg > 0 ? '+' : ''}${deg}°`, this.width - PAD.right - 2, degToY(deg) - 7);
+      // Subtle right-hand degree labels (+180°, +90°, 0°, -90°, -180°) — full window only
+      if (!this.compactMode) {
+        ctx.save();
+        ctx.font = `10px ${c.mono}`;
+        ctx.fillStyle = c.sim || '#f59e0b';
+        ctx.globalAlpha = 0.78;
+        ctx.textAlign = 'right';
+        for (const deg of [180, 90, 0, -90, -180]) {
+          ctx.fillText(`${deg > 0 ? '+' : ''}${deg}°`, this.width - p.right - 2, degToY(deg) - 7);
+        }
+        ctx.restore();
       }
-      ctx.restore();
 
       // Plot Phase Curve
       ctx.save();
@@ -717,11 +745,21 @@ export class ProQCanvas {
       ctx.restore();
     }
 
-    // Render Parametric EQ Band Nodes
+    // Render Parametric EQ Band Nodes (compact dots in Strip Window, full numbered nodes in main window)
     if (state.customBands && state.customBands.length > 0) {
       state.customBands.forEach((band, idx) => {
         const { x, y } = this._getBandPos(band);
         const bColor = BAND_COLORS[idx % BAND_COLORS.length];
+        if (this.compactMode) {
+          ctx.save();
+          ctx.globalAlpha = band.enabled && state.customEqEnabled && !state.masterBypass ? 0.95 : 0.35;
+          ctx.beginPath();
+          ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = bColor;
+          ctx.fill();
+          ctx.restore();
+          return;
+        }
         const isSelected = band.id === state.selectedBandId;
         const isHover = band.id === this.hoveredBandId || band.id === this.draggingBandId;
         const radius = isSelected || isHover ? 9 : 7;

@@ -49,10 +49,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var webView: WKWebView!
     private var serverProcess: Process?
     private var port: Int = 8765
-    private var appVersion: String = "1.1.6"
+    private var appVersion: String = "1.2.0"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
     private var autoHideTopChrome: Bool = false
+    private var isStripMode: Bool = false
+    private var stripAlwaysOnTop: Bool = true
+    private var minimizeToStrip: Bool = true
+    private var savedFullFrame: NSRect = NSRect(x: 0, y: 0, width: 1380, height: 860)
     private var statusItem: NSStatusItem?
     private var trayStatusMenuItem: NSMenuItem?
     private var trayBypassMenuItem: NSMenuItem?
@@ -174,6 +178,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "Open FlatLine Reference", action: #selector(showMainWindow), keyEquivalent: "")
+        menu.addItem(withTitle: "Toggle Strip Window", action: #selector(toggleStripFromNative), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(openSettingsFromTray), keyEquivalent: ",")
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "Quit FlatLine Reference", action: #selector(quitAppFromTray), keyEquivalent: "q")
@@ -255,6 +260,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let viewMenuItem = NSMenuItem()
         mainMenu.addItem(viewMenuItem)
         let viewMenu = NSMenu(title: "View")
+        let stripItem = NSMenuItem(title: "Toggle Strip Window", action: #selector(toggleStripFromNative), keyEquivalent: "M")
+        stripItem.keyEquivalentModifierMask = [.command, .shift]
+        viewMenu.addItem(stripItem)
+        viewMenu.addItem(NSMenuItem.separator())
         viewMenu.addItem(withTitle: "Reload Interface", action: #selector(reloadWebView), keyEquivalent: "r")
         viewMenu.addItem(withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         viewMenuItem.submenu = viewMenu
@@ -306,6 +315,13 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         window.center()
         window.delegate = self
         window.setFrameAutosaveName("FlatLineReferenceMainWindow")
+        savedFullFrame = window.frame
+
+        // Hook yellow minimize button so it can optionally morph into Strip Window
+        if let minBtn = window.standardWindowButton(.miniaturizeButton) {
+            minBtn.target = self
+            minBtn.action = #selector(handleYellowMinimize)
+        }
 
         // Root tracking container + native macOS Liquid Glass vibrancy layer
         let rootView = TopEdgeTrackingView(frame: window.contentView!.bounds)
@@ -392,6 +408,22 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self.trayStatusMenuItem?.title = label
                 self.trayBypassMenuItem?.title = bypassed ? "Calibration Bypassed" : "Calibration Active"
                 self.trayBypassMenuItem?.state = bypassed ? .off : .on
+
+            case "setStripMode":
+                let enabled = (body["enabled"] as? Bool) ?? false
+                let onTop = (body["alwaysOnTop"] as? Bool) ?? self.stripAlwaysOnTop
+                self.stripAlwaysOnTop = onTop
+                self.applyStripWindowFrame(enabled)
+
+            case "setAlwaysOnTop":
+                let onTop = (body["enabled"] as? Bool) ?? true
+                self.stripAlwaysOnTop = onTop
+                if self.isStripMode {
+                    self.window.level = onTop ? .floating : .normal
+                }
+
+            case "setMinimizeToStrip":
+                self.minimizeToStrip = (body["enabled"] as? Bool) ?? true
 
             default:
                 break
@@ -507,6 +539,46 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     @objc private func performSmartRedo() {
         webView.evaluateJavaScript("window.__eqRedo && window.__eqRedo();", completionHandler: nil)
+    }
+
+    @objc private func toggleStripFromNative() {
+        showMainWindow()
+        webView.evaluateJavaScript("window.__toggleStripWindow && window.__toggleStripWindow();", completionHandler: nil)
+    }
+
+    @objc private func handleYellowMinimize() {
+        if minimizeToStrip && !isStripMode {
+            webView.evaluateJavaScript("window.__setStripWindow && window.__setStripWindow(true);", completionHandler: nil)
+        } else {
+            window.performMiniaturize(nil)
+        }
+    }
+
+    private func applyStripWindowFrame(_ enabled: Bool) {
+        guard enabled != isStripMode else { return }
+        isStripMode = enabled
+        if enabled {
+            savedFullFrame = window.frame
+            setTrafficLightsVisible(false, animated: true)
+            window.minSize = NSSize(width: 540, height: 68)
+            window.maxSize = NSSize(width: 1200, height: 86)
+            window.level = stripAlwaysOnTop ? .floating : .normal
+            let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            let stripW: CGFloat = min(760, screenFrame.width - 40)
+            let stripH: CGFloat = 68
+            let x = screenFrame.origin.x + (screenFrame.width - stripW) * 0.5
+            let y = screenFrame.origin.y + 18
+            window.setFrame(NSRect(x: x, y: y, width: stripW, height: stripH), display: true, animate: true)
+        } else {
+            window.level = .normal
+            window.maxSize = NSSize(width: 10000, height: 10000)
+            window.minSize = NSSize(width: 780, height: 560)
+            let restore = savedFullFrame.width >= 780 && savedFullFrame.height >= 560
+                ? savedFullFrame
+                : NSRect(x: 0, y: 0, width: 1380, height: 860)
+            window.setFrame(restore, display: true, animate: true)
+            setTrafficLightsVisible(!autoHideTopChrome, animated: true)
+        }
     }
 
     @objc private func showAbout() {
