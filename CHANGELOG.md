@@ -5,6 +5,20 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.2] — 2026-12-19
+
+### Added & Fixed — Option A True Additive RGB, 4 Pro Debug Modules, Grouped Minimal Strip Menu & Pinned Actions Fix
+- **Option A — True Additive RGB (Serato / MiniMeters):** Replaced green-heavy 1D centroid RGB with true 3-channel additive mixing (`R = Low`, `G = Mid × 0.76` Rec.709 luminance tamed, `B = High × 1.48` pink-slope compensated) so simultaneous Bass + Air blends cleanly into vivid **Magenta/Violet** instead of green.
+- **4 New Studio Debug & Visualization Modules in Strip Window:**
+  - **Live Scrolling Spectrogram (`SPEC`):** 20 Hz–20 kHz waterfall heat-map revealing resonances, hum, and Bluetooth codec cutoffs.
+  - **Stereo Pan & Driver-Balance Field (`PAN`):** Per-frequency `L ↔ R` balance & stereo width field for checking mono sub-bass and headphone driver matching.
+  - **Live Impulse Response Debugger (`IR`):** Real-time impulse visualizer comparing causal zero-pre-ringing (`Natural 2×` / `Zero Latency`) vs. symmetric `Linear Phase FIR` pre-ringing.
+  - **Real-Time DSP & Latency Diagnostics HUD (`LAT / LOAD / XRUN`):** Live CoreAudio callback timing, total pipeline latency (`ms`), CPU load sparkline, and dropout counter.
+- **Concept 01 — Ultra-Minimal 5-Row Grouped Strip Menu (`⊞`):** Collapsed all 14 modules + 8 color modes into 5 clean grouped native macOS submenus (`Analyzers ▸`, `Stereo & Phase ▸`, `Metering & Debug ▸`, `Quick Controls ▸`, `Meter Color ▸`).
+- **UI Bug Fix — Pinned Strip Actions:** Wrapped Strip modules inside a dedicated horizontal scroll track (`.strip-modules-scroll`) so **`Profile ▾`, `ON`, `⊞`, `📌`, and `⤢`** stay permanently pinned on the right edge and never clip off-screen even when many modules are enabled or stretched wide.
+
+---
+
 ## [v1.3.1] — 2026-12-19
 
 ### Added — Elastic Per-Module Resizing, Vertical Strip Scaling & 8 Pro Meter Color Modes

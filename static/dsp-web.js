@@ -819,6 +819,10 @@ export class WebAudioEngine {
       postSpectrum: this._fftBufPost,
       rta,
       vec,
+      cbMs: 0.18,
+      jitterMs: 0.04,
+      xruns: 0,
+      bufFrames: 128,
       sampleRate: sr,
     };
   }

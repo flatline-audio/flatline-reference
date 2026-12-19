@@ -951,7 +951,7 @@
                 <span id="settings-strip-color-desc" class="setting-desc">True frequency-mapped RGB: Bass = Red → Mids = Emerald → Highs = Cyan/Blue.</span>
               </div>
               <select id="settings-strip-color-select" class="select-clean">
-                <option value="rgb">RGB (Spectral)</option>
+                <option value="rgb">RGB (True Additive)</option>
                 <option value="dj3">3-Band Split (DJ)</option>
                 <option value="greyscale">Greyscale</option>
                 <option value="thermal">Thermal / Inferno</option>
@@ -1110,9 +1110,11 @@
   </div>
 
   <!-- ============================================================
-       COMPACT FLOATING STRIP WINDOW (Modular Pro Metering Strip)
+       COMPACT FLOATING STRIP WINDOW (Modular Pro Metering & Debug Strip)
        ============================================================ -->
   <div id="strip-window" class="strip-window hidden" aria-label="FlatLine Reference Strip Window">
+    <!-- Horizontally scrollable modules track so pinned right actions NEVER clip off-screen -->
+    <div id="strip-modules-scroll" class="strip-modules-scroll">
     <!-- Module: Reference EQ Preview (Final Result Curve Only — FFT Separated) -->
     <div class="strip-mod strip-resizable strip-graph-box" data-strip-mod="eq" title="Reference EQ Preview (Final Result magnitude only)">
       <div class="strip-mod-inner">
@@ -1131,6 +1133,15 @@
       <div class="strip-mod-handle" data-resize-mod="rta" title="Drag to resize 32-Band RTA · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
+    <!-- Module: Live Scrolling Spectrogram (Waterfall Heat-Map) -->
+    <div class="strip-mod strip-resizable strip-spec-box hidden" data-strip-mod="spectrogram" title="Live Scrolling Spectrogram Waterfall (20 Hz–20 kHz vs. Time)">
+      <div class="strip-mod-inner">
+        <canvas id="strip-spectrogram-canvas"></canvas>
+        <span class="strip-canvas-tag">SPEC</span>
+      </div>
+      <div class="strip-mod-handle" data-resize-mod="spectrogram" title="Drag to resize Spectrogram · Double-click to reset"><span class="strip-size-badge"></span></div>
+    </div>
+
     <!-- Module: 45° M/S Lissajous Stereo Goniometer -->
     <div class="strip-mod strip-gonio-box hidden" data-strip-mod="goniometer" title="45° M/S Lissajous Stereo Goniometer / Vectorscope (scales with Strip height)">
       <div class="strip-mod-inner">
@@ -1138,13 +1149,31 @@
       </div>
     </div>
 
-    <!-- Module: Dual-Envelope & Spectral Scrolling Waveform -->
-    <div class="strip-mod strip-resizable strip-wave-box hidden" data-strip-mod="waveform" title="Dual-Envelope & Spectral Scrolling Waveform (drag right handle to stretch super long)">
+    <!-- Module: Per-Frequency Stereo Pan & Driver-Balance Field (L <-> R) -->
+    <div class="strip-mod strip-resizable strip-pan-box hidden" data-strip-mod="pan_field" title="Stereo Pan & Driver-Balance Field (L <-> R across frequency)">
+      <div class="strip-mod-inner">
+        <canvas id="strip-pan-canvas"></canvas>
+        <span class="strip-canvas-tag">PAN</span>
+      </div>
+      <div class="strip-mod-handle" data-resize-mod="pan_field" title="Drag to resize Stereo Pan Field · Double-click to reset"><span class="strip-size-badge"></span></div>
+    </div>
+
+    <!-- Module: Dual-Envelope & Option A Additive RGB Scrolling Waveform -->
+    <div class="strip-mod strip-resizable strip-wave-box hidden" data-strip-mod="waveform" title="Dual-Envelope & True Additive RGB Scrolling Waveform (drag right handle to stretch super long)">
       <div class="strip-mod-inner">
         <canvas id="strip-waveform-canvas"></canvas>
         <span class="strip-canvas-tag">WAVE</span>
       </div>
       <div class="strip-mod-handle" data-resize-mod="waveform" title="Drag to resize Waveform · Double-click to reset"><span class="strip-size-badge"></span></div>
+    </div>
+
+    <!-- Module: Live Impulse Response Debugger (Phase Engine Visualizer) -->
+    <div class="strip-mod strip-resizable strip-ir-box hidden" data-strip-mod="impulse" title="Live Impulse Response Debugger (Causal vs. Linear Phase FIR Pre-Ringing)">
+      <div class="strip-mod-inner">
+        <canvas id="strip-impulse-canvas"></canvas>
+        <span class="strip-canvas-tag">IR</span>
+      </div>
+      <div class="strip-mod-handle" data-resize-mod="impulse" title="Drag to resize Impulse Response · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
     <!-- Module: Adaptive Centered Stereo Twin Analog VU / dBTP / LUFS Output Metering -->
@@ -1219,7 +1248,27 @@
       <button id="strip-target-btn" class="btn strip-mini-pill strip-target-pill" type="button" title="Cycle Target: Flat / Harman / Warm / Bright / Sim">Flat 0 dB</button>
     </div>
 
-    <!-- Always-Visible Actions: Profile/Preset Switcher + ON/OFF + Modules (⊞) + Pin + Expand -->
+    <!-- Module: Real-Time DSP & Latency Diagnostics HUD -->
+    <div class="strip-mod strip-dsp-hud hidden" data-strip-mod="dsp_hud" title="Real-Time DSP & Latency Diagnostics (Latency, CPU Load, Jitter & XRuns)">
+      <div class="strip-stat">
+        <span class="strip-stat-lbl">LAT</span>
+        <span id="strip-hud-lat" class="mono strip-stat-val">2.7ms</span>
+      </div>
+      <div class="strip-stat">
+        <span class="strip-stat-lbl">LOAD</span>
+        <span id="strip-hud-cpu" class="mono strip-stat-val">2.1%</span>
+      </div>
+      <div class="strip-stat">
+        <span class="strip-stat-lbl">XRUN</span>
+        <span id="strip-hud-xrun" class="mono strip-stat-val">0</span>
+      </div>
+      <div class="strip-hud-spark">
+        <canvas id="strip-hud-canvas"></canvas>
+      </div>
+    </div>
+    </div><!-- /#strip-modules-scroll -->
+
+    <!-- Always-Visible Pinned Right Actions: Profile/Preset Switcher + ON/OFF + Modules (⊞) + Pin + Expand -->
     <div class="strip-actions">
       <button id="strip-profile-btn" class="btn strip-profile-pill" type="button" title="Switch Headphone Profile or Saved Preset">
         <span id="strip-profile-label" class="strip-profile-text">Shure SE215</span>
@@ -1266,6 +1315,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=22"></script>
+  <script type="module" src="/static/app.js?v=23"></script>
 </body>
 </html>

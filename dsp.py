@@ -803,6 +803,11 @@ class NativeTapEngine:
                         "spectrum": data.get("spectrum", [-90.0] * 64),
                         "rta": data.get("rta", [-90.0] * 32),
                         "vec": data.get("vec", []),
+                        "cb_ms": data.get("cb_ms", 0.15),
+                        "jitter_ms": data.get("jitter_ms", 0.03),
+                        "xruns": data.get("xruns", 0),
+                        "buf_frames": data.get("buf_frames", 256),
+                        "sample_rate": data.get("sample_rate", self.sample_rate),
                     }
             with self._lock:
                 if self._proc is proc:
@@ -839,6 +844,11 @@ class NativeTapEngine:
                 "spectrum": [-90.0] * 64,
                 "rta": [-90.0] * 32,
                 "vec": [],
+                "cb_ms": 0.0,
+                "jitter_ms": 0.0,
+                "xruns": 0,
+                "buf_frames": 256,
+                "sample_rate": self.sample_rate,
             }
         if proc and proc.poll() is None:
             try:

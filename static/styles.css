@@ -3000,18 +3000,33 @@ body.strip-mode #topbar-hover-zone {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 7px 12px;
+  gap: 8px;
+  padding: 7px 10px;
   background: var(--bg-panel);
   color: var(--text);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+  overflow: hidden;
   cursor: grab;
 }
 
-.strip-window::-webkit-scrollbar {
+.strip-window > .strip-modules-scroll {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding-right: 4px;
+}
+
+.strip-modules-scroll::-webkit-scrollbar {
   display: none;
+}
+
+.strip-modules-scroll > * {
+  flex: 0 0 auto;
 }
 
 body.glass-on .strip-window {
@@ -3051,8 +3066,38 @@ body.glass-on .strip-window {
 
 .strip-graph-box,
 .strip-rta-box,
-.strip-wave-box {
+.strip-wave-box,
+.strip-spec-box,
+.strip-pan-box,
+.strip-ir-box {
   height: 100%;
+}
+
+.strip-dsp-hud {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  height: 100%;
+}
+
+.strip-hud-spark {
+  width: 68px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--bg-graph);
+  overflow: hidden;
+}
+
+#strip-hud-canvas,
+#strip-spectrogram-canvas,
+#strip-pan-canvas,
+#strip-impulse-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .strip-gonio-box {

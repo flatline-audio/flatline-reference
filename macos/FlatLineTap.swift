@@ -404,6 +404,11 @@ final class RealTimeDSP: @unchecked Sendable {
     private var rtaFreqs: [Double]
     private var rmsPeakL: Double = 1e-5
     private var rmsPeakR: Double = 1e-5
+    private var cbSmoothMs: Double = 0.12
+    private var cbJitterMs: Double = 0.02
+    private var lastCbMs: Double = 0.12
+    private var xrunCount: Int = 0
+    private var lastBlockFrames: Int = 256
 
     init(sampleRate: Double) {
         self.sampleRate = sampleRate
@@ -492,6 +497,7 @@ final class RealTimeDSP: @unchecked Sendable {
         let nSec = secs.count
         let targetGain = preampLin
         let gainAlpha = 1.0 - exp(-1.0 / max(1.0, 0.008 * sampleRate))
+        let cbStart = CFAbsoluteTimeGetCurrent()
         let vuAlpha = 1.0 - exp(-1.0 / max(1.0, 0.300 * sampleRate))
         let lufsAlpha = 1.0 - exp(-1.0 / max(1.0, 0.400 * sampleRate))
 
@@ -636,6 +642,13 @@ final class RealTimeDSP: @unchecked Sendable {
             corrSmooth += (blockCorr - corrSmooth) * 0.25
         }
         if maxOver > blockClipOverDb { blockClipOverDb = maxOver }
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - cbStart) * 1000.0
+        let budgetMs = (Double(max(1, frames)) / max(1.0, sampleRate)) * 1000.0
+        cbSmoothMs += (elapsedMs - cbSmoothMs) * 0.15
+        cbJitterMs += (abs(elapsedMs - lastCbMs) - cbJitterMs) * 0.15
+        lastCbMs = elapsedMs
+        lastBlockFrames = frames
+        if elapsedMs > budgetMs * 0.95 { xrunCount += 1 }
         os_unfair_lock_unlock(&lock)
     }
 
@@ -658,6 +671,10 @@ final class RealTimeDSP: @unchecked Sendable {
         let lufs = -0.691 + 10.0 * log10(max(lufsMsL + lufsMsR, 1e-9))
         let corrVal = corrSmooth
         let clipOv = blockClipOverDb
+        let cbMsVal = cbSmoothMs
+        let jitMsVal = cbJitterMs
+        let xrunsVal = xrunCount
+        let blkFramesVal = lastBlockFrames
         blockClipOverDb = 0.0
         let tailLen = fftSize - wIdx
         for i in 0..<tailLen { ringCopy[i] = fftRing[wIdx + i] }
@@ -737,6 +754,11 @@ final class RealTimeDSP: @unchecked Sendable {
             "spectrum": spectrum,
             "rta": rta,
             "vec": vecPairs,
+            "cb_ms": (cbMsVal * 100.0).rounded() / 100.0,
+            "jitter_ms": (jitMsVal * 100.0).rounded() / 100.0,
+            "xruns": xrunsVal,
+            "buf_frames": blkFramesVal,
+            "sample_rate": sampleRate,
         ]
     }
 }

@@ -8,11 +8,16 @@ import {
   GoniometerCanvas,
   WaveformCanvas,
   StereoVuCanvas,
+  SpectrogramCanvas,
+  StereoPanFieldCanvas,
+  ImpulseResponseCanvas,
+  DspHudCanvas,
 } from './strip-meters.js';
 
 const STRIP_MODULE_DEFS = [
   {
     id: 'eq',
+    cat: 'analyzers',
     name: 'Reference EQ Preview',
     algo: '64-bit Vicanek / Linear-Phase FIR final magnitude curve (FFT separated)',
     defaultOn: true,
@@ -23,6 +28,7 @@ const STRIP_MODULE_DEFS = [
   },
   {
     id: 'rta',
+    cat: 'analyzers',
     name: '32-Band Live RTA / FFT',
     algo: 'IEC 61260 1/3-octave Hann-windowed FFT with RMS band integration & peak caps',
     defaultOn: true,
@@ -32,7 +38,19 @@ const STRIP_MODULE_DEFS = [
     maxW: 320,
   },
   {
+    id: 'spectrogram',
+    cat: 'analyzers',
+    name: 'Live Scrolling Spectrogram',
+    algo: '20 Hz–20 kHz waterfall heat-map exposing resonances, hum & Bluetooth codec cutoffs',
+    defaultOn: false,
+    stretch: true,
+    minW: 130,
+    idealW: 180,
+    maxW: 520,
+  },
+  {
     id: 'goniometer',
+    cat: 'stereo',
     name: 'Stereo Goniometer',
     algo: '45° M/S Lissajous vectorscope ((L−R)/√2, (L+R)/√2) with phosphor decay',
     defaultOn: false,
@@ -42,17 +60,41 @@ const STRIP_MODULE_DEFS = [
     maxW: 54,
   },
   {
+    id: 'pan_field',
+    cat: 'stereo',
+    name: 'Stereo Pan & Driver Field',
+    algo: 'Per-frequency L↔R balance & stereo width field to verify mono bass & driver matching',
+    defaultOn: false,
+    stretch: true,
+    minW: 120,
+    idealW: 160,
+    maxW: 360,
+  },
+  {
     id: 'waveform',
+    cat: 'analyzers',
     name: 'Scrolling Live Waveform',
-    algo: 'Dual-envelope Peak + RMS scrolling time-domain trace with clip ticks',
+    algo: 'Dual-envelope Peak + RMS + True Additive RGB time-domain trace with clip ticks',
     defaultOn: false,
     stretch: true,
     minW: 130,
+    idealW: 220,
+    maxW: 760,
+  },
+  {
+    id: 'impulse',
+    cat: 'metering',
+    name: 'Impulse Response Debugger',
+    algo: 'Live time-domain impulse comparing causal zero-pre-ring vs. Linear Phase FIR pre-ringing',
+    defaultOn: false,
+    stretch: true,
+    minW: 120,
     idealW: 160,
-    maxW: 300,
+    maxW: 360,
   },
   {
     id: 'meter',
+    cat: 'metering',
     name: 'Output Metering (VU / dBTP / LUFS)',
     algo: 'ANSI C16.5 300 ms Stereo VU needles, 4× Catmull-Rom True Peak & EBU R128',
     defaultOn: true,
@@ -63,6 +105,7 @@ const STRIP_MODULE_DEFS = [
   },
   {
     id: 'loudness',
+    cat: 'metering',
     name: 'Studio Loudness Block',
     algo: 'Simultaneous ITU-R BS.1770-4 Momentary LUFS, 4× dBTP & PLR Dynamic Range',
     defaultOn: false,
@@ -72,7 +115,19 @@ const STRIP_MODULE_DEFS = [
     maxW: 156,
   },
   {
+    id: 'dsp_hud',
+    cat: 'metering',
+    name: 'DSP & Latency Diagnostics HUD',
+    algo: 'Real-time total latency (ms), callback CPU load sparkline, jitter & XRun dropout count',
+    defaultOn: false,
+    stretch: false,
+    minW: 210,
+    idealW: 218,
+    maxW: 218,
+  },
+  {
     id: 'corr',
+    cat: 'stereo',
     name: 'Stereo Phase Correlation',
     algo: 'Real-time Pearson stereo correlation (−1 out-of-phase to +1 mono)',
     defaultOn: true,
@@ -83,6 +138,7 @@ const STRIP_MODULE_DEFS = [
   },
   {
     id: 'controls',
+    cat: 'controls',
     name: 'Quick Mix & Trim Sliders',
     algo: 'Inline Dry/Wet calibration mix (0–100%) & uncompressed Output Trim (±12 dB)',
     defaultOn: false,
@@ -93,6 +149,7 @@ const STRIP_MODULE_DEFS = [
   },
   {
     id: 'ab_phase',
+    cat: 'controls',
     name: 'A/B & Phase Engine Switcher',
     algo: 'Instant A/B compare & Natural 2× / Zero Latency / Linear Phase FIR toggle',
     defaultOn: false,
@@ -103,6 +160,7 @@ const STRIP_MODULE_DEFS = [
   },
   {
     id: 'target',
+    cat: 'controls',
     name: 'Target / Simulation Quick Cycle',
     algo: '1-click cycle across Flat 0 dB, Harman, Warm, Bright & Simulated Headphone',
     defaultOn: false,
@@ -166,7 +224,7 @@ function loadSavedCustomTheme() {
 }
 
 function loadStripLayout() {
-  const defaultWidths = { eq: 162, rta: 170, waveform: 220, meter: 204 };
+  const defaultWidths = { eq: 162, rta: 170, spectrogram: 180, pan_field: 160, waveform: 220, impulse: 160, meter: 204 };
   try {
     const saved = JSON.parse(localStorage.getItem('flatline_strip_layout_v1') || '{}');
     return {
@@ -266,6 +324,10 @@ let stripRtaCanvas = null;
 let stripGonioCanvas = null;
 let stripWaveCanvas = null;
 let stripVuCanvas = null;
+let stripSpecCanvas = null;
+let stripPanCanvas = null;
+let stripImpulseCanvas = null;
+let stripHudCanvas = null;
 let webAudioRafId = null;
 let dspSyncTimer = null;
 let toastTimer = null;
@@ -606,6 +668,10 @@ function resizeAllStripCanvases() {
   stripGonioCanvas?.resize();
   stripWaveCanvas?.resize();
   stripVuCanvas?.resize();
+  stripSpecCanvas?.resize();
+  stripPanCanvas?.resize();
+  stripImpulseCanvas?.resize();
+  stripHudCanvas?.resize();
 }
 
 function saveStripLayout() {
@@ -638,7 +704,10 @@ function syncStripCustomColorInputs() {
 const STRIP_RESIZE_LIMITS = {
   eq: { min: 100, def: 162, max: 480 },
   rta: { min: 110, def: 170, max: 520 },
+  spectrogram: { min: 120, def: 180, max: 560 },
+  pan_field: { min: 110, def: 160, max: 360 },
   waveform: { min: 120, def: 220, max: 760 },
+  impulse: { min: 110, def: 160, max: 360 },
   meter: { min: 164, def: 204, max: 320 },
 };
 
@@ -811,31 +880,29 @@ function showStripMenu(kind, items, anchorEl) {
   }
 }
 
+// Concept 01: Ultra-Minimal 5-Row Grouped Native Submenus (Zero Clutter)
 function openStripModulesMenu(anchorEl) {
   const activeColor = STRIP_COLOR_MODES.find((c) => c.id === state.stripColorMode) || STRIP_COLOR_MODES[0];
+  const groupItems = (catId) =>
+    STRIP_MODULE_DEFS.filter((m) => m.cat === catId).map((m) => ({
+      id: m.id,
+      title: m.name,
+      checked: !!state.stripModules[m.id],
+    }));
+
   const colorSubmenu = STRIP_COLOR_MODES.map((c) => ({
     id: c.id,
     title: c.name,
-    subtitle: c.desc,
     checked: c.id === state.stripColorMode,
   }));
 
   const items = [
-    {
-      id: '_color_sub',
-      title: `Meter Color: ${activeColor.name}`,
-      subtitle: 'Applies to EQ, RTA, Waveform, Goniometer, VU, Loudness & Correlation',
-      subKind: 'color',
-      submenu: colorSubmenu,
-    },
+    { id: '_grp_an', title: 'Analyzers', subKind: 'modules', submenu: groupItems('analyzers') },
+    { id: '_grp_st', title: 'Stereo & Phase', subKind: 'modules', submenu: groupItems('stereo') },
+    { id: '_grp_mt', title: 'Metering & Debug', subKind: 'modules', submenu: groupItems('metering') },
+    { id: '_grp_ct', title: 'Quick Controls', subKind: 'modules', submenu: groupItems('controls') },
     { separator: true },
-    { id: '_hdr', title: 'Strip Window Modules', subtitle: 'Drag any module edge (⋮) or bottom bar to resize freely', disabled: true },
-    ...STRIP_MODULE_DEFS.map((m) => ({
-      id: m.id,
-      title: m.name,
-      subtitle: m.algo,
-      checked: !!state.stripModules[m.id],
-    })),
+    { id: '_color_sub', title: `Meter Color (${activeColor.name})`, subKind: 'color', submenu: colorSubmenu },
   ];
   showStripMenu('modules', items, anchorEl);
 }
@@ -3186,7 +3253,38 @@ function tickFrame() {
     }
     if (state.stripModules.goniometer && stripGonioCanvas) {
       const corrVal = telemetry?.corr ?? 1.0;
-      stripGonioCanvas.render(telemetry?.vec, corrVal, active, stripPal, bandEnergies.centroid);
+      stripGonioCanvas.render(telemetry?.vec, corrVal, active, stripPal, bandEnergies);
+    }
+    if (state.stripModules.spectrogram && stripSpecCanvas) {
+      stripSpecCanvas.render(telemetry?.rta, active, stripPal);
+    }
+    if (state.stripModules.pan_field && stripPanCanvas) {
+      const oL = telemetry?.mode === 'standalone' ? (telemetry.outL ?? -90) : (telemetry?.out_l ?? -90);
+      const oR = telemetry?.mode === 'standalone' ? (telemetry.outR ?? -90) : (telemetry?.out_r ?? -90);
+      stripPanCanvas.render(oL, oR, telemetry?.corr ?? 1.0, telemetry?.rta, active, stripPal);
+    }
+    if (state.stripModules.impulse && stripImpulseCanvas) {
+      stripImpulseCanvas.render(state.phaseMode, state.masterBypass, stripPal);
+    }
+    if (state.stripModules.dsp_hud) {
+      const sr = telemetry?.sampleRate || telemetry?.sample_rate || 48000;
+      const buf = telemetry?.bufFrames || telemetry?.buf_frames || 256;
+      const budgetMs = (buf / Math.max(1, sr)) * 1000;
+      const cbMs = telemetry?.cbMs ?? telemetry?.cb_ms ?? 0.16;
+      const loadPct = active ? Math.min(99, (cbMs / Math.max(0.5, budgetMs)) * 100) : 0;
+      const firLatMs = state.phaseMode === 'linear' ? (1024 / sr) * 1000 : state.phaseMode === 'natural' ? 0.5 : 0;
+      const totalLatMs = budgetMs + firLatMs;
+      const xruns = telemetry?.xruns ?? 0;
+      if ($('strip-hud-lat')) $('strip-hud-lat').textContent = `${totalLatMs.toFixed(1)}ms`;
+      if ($('strip-hud-cpu')) {
+        $('strip-hud-cpu').textContent = `${loadPct.toFixed(1)}%`;
+        $('strip-hud-cpu').style.color = loadPct > 70 ? stripPal.clip : stripPal.high;
+      }
+      if ($('strip-hud-xrun')) {
+        $('strip-hud-xrun').textContent = String(xruns);
+        $('strip-hud-xrun').style.color = xruns > 0 ? stripPal.clip : '#34d399';
+      }
+      stripHudCanvas?.render(loadPct, stripPal);
     }
     if (state.stripModules.waveform && stripWaveCanvas) {
       const pkDb = telemetry?.mode === 'standalone'
@@ -3270,6 +3368,18 @@ async function init() {
   }
   if ($('strip-vu-canvas')) {
     stripVuCanvas = new StereoVuCanvas($('strip-vu-canvas'));
+  }
+  if ($('strip-spectrogram-canvas')) {
+    stripSpecCanvas = new SpectrogramCanvas($('strip-spectrogram-canvas'));
+  }
+  if ($('strip-pan-canvas')) {
+    stripPanCanvas = new StereoPanFieldCanvas($('strip-pan-canvas'));
+  }
+  if ($('strip-impulse-canvas')) {
+    stripImpulseCanvas = new ImpulseResponseCanvas($('strip-impulse-canvas'));
+  }
+  if ($('strip-hud-canvas')) {
+    stripHudCanvas = new DspHudCanvas($('strip-hud-canvas'));
   }
   syncStripCustomColorInputs();
   applyStripColorMode(state.stripColorMode, false);
