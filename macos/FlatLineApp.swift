@@ -61,6 +61,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var stripMenuPanel: NSPanel?
     private var stripMenuWebView: WKWebView?
     private var stripMenuEventMonitor: Any?
+    private var stripMenuGlobalMonitor: Any?
     private var statusItem: NSStatusItem?
     private var trayStatusMenuItem: NSMenuItem?
     private var trayBypassMenuItem: NSMenuItem?
@@ -74,7 +75,17 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         setupMenuBar()
         setupStatusTrayItem()
         setupWindow()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAppResignActive),
+            name: NSApplication.didResignActiveNotification,
+            object: nil
+        )
         startBackendAndLoad()
+    }
+
+    @objc private func handleAppResignActive() {
+        closeCustomStripMenuPanel()
     }
 
     private func setupDynamicDockIcon() {
@@ -610,14 +621,20 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func windowDidMove(_ notification: Notification) {
-        if isStripMode, (notification.object as? NSWindow) === window {
-            persistStripFrame(window.frame)
+        if (notification.object as? NSWindow) === window {
+            closeCustomStripMenuPanel()
+            if isStripMode {
+                persistStripFrame(window.frame)
+            }
         }
     }
 
     func windowDidResize(_ notification: Notification) {
-        if isStripMode, (notification.object as? NSWindow) === window {
-            persistStripFrame(window.frame)
+        if (notification.object as? NSWindow) === window {
+            closeCustomStripMenuPanel()
+            if isStripMode {
+                persistStripFrame(window.frame)
+            }
         }
     }
 
@@ -681,6 +698,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             NSEvent.removeMonitor(mon)
             stripMenuEventMonitor = nil
         }
+        if let gmon = stripMenuGlobalMonitor {
+            NSEvent.removeMonitor(gmon)
+            stripMenuGlobalMonitor = nil
+        }
         stripMenuPanel?.orderOut(nil)
     }
 
@@ -691,15 +712,16 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
 
         let panelW: CGFloat = 468
-        let panelH: CGFloat = 310
+        let panelH: CGFloat = 296
         let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let mouse = NSEvent.mouseLocation
-        var px = min(screenFrame.maxX - panelW - 10, max(screenFrame.origin.x + 10, mouse.x - panelW + 36))
-        var py = window.frame.maxY + 8
-        if py + panelH > screenFrame.maxY - 8 {
-            py = max(screenFrame.origin.y + 8, window.frame.minY - panelH - 8)
-        }
+        let px = min(screenFrame.maxX - panelW - 8, max(screenFrame.origin.x + 8, mouse.x - panelW + 34))
+        let openAbove = (window.frame.maxY + 2 + panelH) <= (screenFrame.maxY - 4)
+        let py: CGFloat = openAbove
+            ? (window.frame.maxY + 2)
+            : max(screenFrame.origin.y + 4, window.frame.minY - panelH - 2)
         let rect = NSRect(x: px, y: py, width: panelW, height: panelH)
+        let alignItems = openAbove ? "flex-end" : "flex-start"
 
         if stripMenuPanel == nil {
             let panel = NSPanel(
@@ -734,10 +756,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         <!doctype html><html><head><meta charset="utf-8"><style>
         *{box-sizing:border-box;user-select:none;-webkit-user-select:none;margin:0;padding:0}
         html,body{width:100%;height:100%;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;color:#f1f5f9;overflow:hidden}
-        .wrap{display:flex;align-items:flex-start;gap:8px;padding:6px;width:100%;height:100%}
-        .pane{background:rgba(15,17,23,0.96);border:1px solid rgba(255,255,255,0.11);border-radius:14px;padding:6px;box-shadow:0 16px 40px rgba(0,0,0,0.52);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+        .wrap{display:flex;align-items:\(alignItems);gap:8px;padding:4px;width:100%;height:100%}
+        .pane{background:rgba(15,17,23,0.96);border:1px solid rgba(255,255,255,0.11);border-radius:14px;padding:6px;box-shadow:0 14px 34px rgba(0,0,0,0.52);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
         .left{width:196px;flex:0 0 196px;display:flex;flex-direction:column;gap:2px}
-        .right{flex:1;max-height:296px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+        .right{flex:1;max-height:286px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
         .right::-webkit-scrollbar{width:4px}.right::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.16);border-radius:4px}
         .row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border-radius:9px;border:none;background:transparent;color:#e2e8f0;font-size:12.5px;font-weight:500;cursor:pointer;text-align:left;transition:background 0.1s ease}
         .row:hover{background:rgba(255,255,255,0.07)}
@@ -811,13 +833,19 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         stripMenuWebView?.loadHTMLString(html, baseURL: nil)
         stripMenuPanel?.orderFront(nil)
 
-        // Auto-close when clicking outside the menu panel
+        // Auto-close when clicking outside the menu panel (both in-app and desktop/other apps)
         stripMenuEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] evt in
             guard let self = self, let panel = self.stripMenuPanel, panel.isVisible else { return evt }
             if evt.window !== panel {
                 self.closeCustomStripMenuPanel()
             }
             return evt
+        }
+        stripMenuGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self = self, let panel = self.stripMenuPanel, panel.isVisible else { return }
+            DispatchQueue.main.async {
+                self.closeCustomStripMenuPanel()
+            }
         }
     }
 

@@ -1,26 +1,24 @@
 // ============================================================
-// FlatLine Reference v1.3.3 — Pro Metering & Debug Canvases
-// - FlatLine Pro True Spectral Core (4th-Order Linkwitz-Riley Linear Power
-//   Crossover RMS + Dominant Transient Halo + High-Freq Air Core)
-// - MiniMeters Linear 3-Band RGB, 3-Band DJ Split, Thermal, Greyscale,
-//   Phosphor Scope, Nordic Ice, Theme Sync, Custom
-// - Per-Module Independent Color Palettes
-// - Selectable LUFS / 0 VU Baseline (-23, -18, -16, -14, -12, -9 LUFS)
-// - Waveform Channels (Mono / Stereo Split / Mid-Side), Visual Trim (±dB)
-//   & Time Zoom (2s, 5s, 15s, 30s, 1m, 2m)
+// FlatLine Reference v1.3.4 — Pro Metering & Debug Canvases
+// - Pink-Noise Compensated (+4.5 dB/oct) Linear LR4 Spectral Core RGB
+//   (equal 1:1:1 R/G/B balance on real music — no red dominance!)
+// - Silky 60 FPS Continuous Sub-Pixel Waveform (zero comb-tooth stutter
+//   at 2s/5s zoom + clean left-aligned L/R channel tags)
+// - LUFS-Baseline Calibrated Auto-Gain Stereo Goniometer + Phosphor Dots
+// - Zero-Flash Synchronous Repaint on Live Resize (never turns black!)
 // ============================================================
 
 export const STRIP_COLOR_MODES = [
   {
     id: 'spectral_pro',
     name: 'FlatLine Pro (Spectral Core)',
-    desc: 'Linear LR4 crossover RMS body + dominant transient halo + high-frequency air core.',
+    desc: 'Pink-slope compensated Linear LR4 RMS body + dominant transient halo + crisp air core.',
     low: '#ff2e55', mid: '#22c55e', high: '#38bdf8', peak: '#ffffff', clip: '#ff2e55',
   },
   {
     id: 'rgb',
     name: 'Linear RGB (MiniMeters)',
-    desc: 'True linear 3-band LR4 RMS power mapped to Red (Low), Green (Mid), Blue (High).',
+    desc: 'Pink-slope balanced Linear 3-band LR4 RMS power mapped to Red (Low), Green (Mid), Blue (High).',
     low: '#ef4444', mid: '#22c55e', high: '#38bdf8', peak: '#ffffff', clip: '#ff3b5c',
   },
   {
@@ -102,7 +100,29 @@ function mixRgb(c1, c2, f) {
   return `rgb(${Math.round(c1[0] + (c2[0] - c1[0]) * k)}, ${Math.round(c1[1] + (c2[1] - c1[1]) * k)}, ${Math.round(c1[2] + (c2[2] - c1[2]) * k)})`;
 }
 
-// True Linear 4th-Order Linkwitz-Riley (LR4) RMS Crossover Power from 32-band RTA
+// Helper: resize canvas backing store ONLY when size changes, avoiding blank black flashes!
+function syncCanvasSize(inst) {
+  if (!inst.canvas || !inst.canvas.parentElement) return false;
+  const rect = inst.canvas.parentElement.getBoundingClientRect();
+  const w = Math.round(rect.width);
+  const h = Math.round(rect.height);
+  if (w < 8 || h < 8) return false;
+  const dpr = window.devicePixelRatio || 1;
+  const pw = Math.round(w * dpr);
+  const ph = Math.round(h * dpr);
+  if (inst.canvas.width === pw && inst.canvas.height === ph && inst.width === w && inst.height === h) {
+    return false;
+  }
+  inst.width = w;
+  inst.height = h;
+  inst.dpr = dpr;
+  inst.canvas.width = pw;
+  inst.canvas.height = ph;
+  return true;
+}
+
+// True Linear 4th-Order Linkwitz-Riley (LR4) Crossover + Pink-Noise (+4.5 dB/oct) Tilt Weighting!
+// Pink-slope weighting puts Red (Low), Green (Mid), and Blue (High) on the exact same visual level!
 const RTA_LOG_MIN = Math.log10(20);
 const RTA_LOG_MAX = Math.log10(20000);
 const RTA_LR4_WEIGHTS = Array.from({ length: 32 }, (_, i) => {
@@ -110,7 +130,9 @@ const RTA_LR4_WEIGHTS = Array.from({ length: 32 }, (_, i) => {
   const wLow = 1 / (1 + Math.pow(hz / 240, 4));
   const wHigh = 1 / (1 + Math.pow(2400 / Math.max(1, hz), 4));
   const wMid = Math.max(0, 1 - wLow - wHigh);
-  return { wLow, wMid, wHigh };
+  // +4.5 dB/oct power tilt compensation: P_comp = P * (hz / 1000)^1.5 -> RMS * (hz / 1000)^0.75
+  const pinkPowerGain = Math.pow(hz / 1000, 1.45);
+  return { wLow, wMid, wHigh, pinkPowerGain };
 });
 
 export function computeBandEnergiesFromRta(rtaBins) {
@@ -120,42 +142,40 @@ export function computeBandEnergiesFromRta(rtaBins) {
   let pL = 0, pM = 0, pH = 0;
   for (let i = 0; i < 32; i++) {
     const db = isFinite(rtaBins[i]) ? rtaBins[i] : -100;
-    if (db <= -88) continue;
-    const pwr = Math.pow(10, db / 10);
+    if (db <= -86) continue;
     const w = RTA_LR4_WEIGHTS[i];
+    const pwr = Math.pow(10, db / 10) * w.pinkPowerGain;
     pL += pwr * w.wLow;
     pM += pwr * w.wMid;
     pH += pwr * w.wHigh;
   }
-  // True linear RMS amplitude per band
-  const lowE = Math.sqrt(pL);
-  const midE = Math.sqrt(pM);
-  const highE = Math.sqrt(pH);
-  const sum = lowE + midE + highE * 1.8 + 1e-7;
-  const centroid = (lowE * 0.1 + midE * 0.5 + highE * 1.8 * 0.94) / sum;
-  const highFrac = clamp01((highE * 2.2) / (lowE + midE + highE * 2.2 + 1e-7));
+  // Equal-energy balanced RMS across Low, Mid, High
+  const lowE = Math.sqrt(pL) * 1.15;
+  const midE = Math.sqrt(pM) * 1.0;
+  const highE = Math.sqrt(pH) * 0.92;
+  const sum = lowE + midE + highE + 1e-7;
+  const centroid = (lowE * 0.08 + midE * 0.50 + highE * 0.94) / sum;
+  const highFrac = clamp01(highE / sum);
   return { lowE, midE, highE, centroid, highFrac };
 }
 
-// Linear LR4-weighted RGB color with saturation preservation (zero muddy midtones!)
-export function linearRgbFromBands(lowE, midE, highE, boostBlue = 1.75) {
-  const r = Math.pow(clamp01(lowE * 1.25), 0.78);
-  const g = Math.pow(clamp01(midE * 1.05), 0.85) * 0.82;
-  const b = Math.pow(clamp01(highE * boostBlue), 0.74);
-  const mx = Math.max(r, g, b, 1e-5);
-  const nr = Math.pow(r / mx, 1.35);
-  const ng = Math.pow(g / mx, 1.45);
-  const nb = Math.pow(b / mx, 1.28);
-  return `rgb(${Math.round(nr * 255)}, ${Math.round(ng * 238)}, ${Math.round(nb * 255)})`;
+// Balanced Linear LR4 RGB color (Red, Green & Blue sit on equal perceptual footing!)
+export function linearRgbFromBands(lowE, midE, highE) {
+  const r = Math.pow(clamp01(lowE * 1.0), 0.82);
+  const g = Math.pow(clamp01(midE * 1.02), 0.84) * 0.94;
+  const b = Math.pow(clamp01(highE * 1.12), 0.80);
+  const mx = Math.max(r, g, b, 1e-6);
+  // Crisp chroma contrast without crushing secondary bands to zero
+  const nr = Math.pow(r / mx, 1.15);
+  const ng = Math.pow(g / mx, 1.18);
+  const nb = Math.pow(b / mx, 1.12);
+  return `rgb(${Math.round(nr * 255)}, ${Math.round(ng * 245)}, ${Math.round(nb * 255)})`;
 }
 
 function dominantTransientColor(lowE, midE, highE) {
-  const r = lowE * 1.15;
-  const g = midE * 1.0;
-  const b = highE * 2.15;
-  if (b >= r && b >= g) return '#38bdf8';
-  if (r >= g && r >= b) return '#ff2e55';
-  return '#fbbf24';
+  if (highE >= lowE && highE >= midE) return '#38bdf8';
+  if (midE >= lowE && midE >= highE) return '#34d399';
+  return '#ff2e55';
 }
 
 export function readThemePalette() {
@@ -198,7 +218,7 @@ export function freqToPaletteColor(u, pal, amp = 0.75) {
     const lowE = Math.max(0, 1 - u * 2.35);
     const midE = Math.max(0, 1 - Math.abs(u - 0.48) * 2.45);
     const highE = Math.max(0, (u - 0.44) * 1.9);
-    return linearRgbFromBands(lowE, midE, highE, 1.65);
+    return linearRgbFromBands(lowE, midE, highE);
   }
   if (pal.id === 'dj3') {
     if (u < 0.30) return pal.low;
@@ -218,7 +238,7 @@ export function freqToPaletteColor(u, pal, amp = 0.75) {
 
 function bandSliceColor(be, pal, pk = 0.8) {
   if (pal.id === 'spectral_pro' || pal.id === 'rgb') {
-    return linearRgbFromBands(be.lowE, be.midE, be.highE, pal.id === 'spectral_pro' ? 1.75 : 1.65);
+    return linearRgbFromBands(be.lowE, be.midE, be.highE);
   }
   return freqToPaletteColor(be.centroid, pal, pk);
 }
@@ -237,27 +257,31 @@ export class RtaMeterCanvas {
     this.peaks = new Float32Array(32).fill(-90);
     this.peakHoldTs = new Float64Array(32);
     this._lastTs = performance.now();
+    this._lastArgs = null;
     this.resize();
   }
 
-  resize() {
-    if (!this.canvas || !this.canvas.parentElement) return;
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 10) return;
-    this.width = Math.round(rect.width);
-    this.height = Math.round(rect.height);
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+  resetPeaks() {
+    this.peaks.fill(-90);
   }
 
-  render(rtaBins, active, pal) {
+  resize() {
+    if (syncCanvasSize(this) && this._lastArgs) {
+      this.render(...this._lastArgs);
+    }
+  }
+
+  render(rtaBins, active, pal, speed = 'normal') {
+    this._lastArgs = [rtaBins, active, pal, speed];
     const ctx = this.ctx;
     const p = pal.base;
     const tall = this.height >= 92;
     const now = performance.now();
     const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTs) / 1000));
     this._lastTs = now;
+
+    const atk = speed === 'fast' ? 0.78 : speed === 'slow' ? 0.22 : 0.52;
+    const rel = speed === 'fast' ? 0.34 : speed === 'slow' ? 0.06 : 0.16;
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -283,7 +307,7 @@ export class RtaMeterCanvas {
 
     for (let i = 0; i < n; i++) {
       const target = active && rtaBins && rtaBins[i] !== undefined && isFinite(rtaBins[i]) ? rtaBins[i] : -90;
-      const alpha = target > this.smooth[i] ? 0.55 : 0.16;
+      const alpha = target > this.smooth[i] ? atk : rel;
       this.smooth[i] += (target - this.smooth[i]) * alpha;
 
       if (this.smooth[i] >= this.peaks[i]) {
@@ -326,53 +350,67 @@ export class RtaMeterCanvas {
       ctx.textAlign = 'right';
       ctx.fillText('16k', this.width - padX, this.height - 4);
     }
-
     ctx.restore();
   }
 }
 
 // ------------------------------------------------------------
-// 2. 45° M/S Lissajous Stereo Goniometer / Vectorscope
+// 2. 45° M/S Lissajous Stereo Goniometer (LUFS-Calibrated Auto-Gain + Phosphor Dots!)
 // ------------------------------------------------------------
 export class GoniometerCanvas {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.size = 50;
+    this.width = 52;
+    this.height = 52;
     this.dpr = window.devicePixelRatio || 1;
     this.trail = [];
+    this._agcGain = 2.6;
+    this._lastArgs = null;
     this.resize();
   }
 
   resize() {
-    if (!this.canvas || !this.canvas.parentElement) return;
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 10) return;
-    this.size = Math.round(Math.min(rect.width, rect.height));
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(this.size * this.dpr);
-    this.canvas.height = Math.round(this.size * this.dpr);
+    if (syncCanvasSize(this) && this._lastArgs) {
+      this.render(...this._lastArgs);
+    }
   }
 
-  render(vecPairs, corr, active, pal, bandEnergies) {
+  render(vecPairs, corr, active, pal, bandEnergies, opts = {}) {
+    this._lastArgs = [vecPairs, corr, active, pal, bandEnergies, opts];
     const ctx = this.ctx;
     const p = pal.base;
-    const s = this.size;
-    const cx = s * 0.5;
-    const cy = s * 0.5;
-    const rad = s * 0.44;
+    const s = Math.min(this.width, this.height);
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.5;
+    const rad = s * 0.45;
     const be = bandEnergies || { lowE: 0.3, midE: 0.3, highE: 0.3, centroid: 0.5 };
+    const autoGain = opts.autoGain !== false;
+    const gainDb = Number(opts.gainDb ?? 0);
+    const lufsBaseline = Number(opts.lufsBaseline ?? -14);
 
     if (active && vecPairs && vecPairs.length > 0) {
+      // Measure live block peak for smooth LUFS-calibrated AGC so trace fills ~75% of the circle!
+      let blkPk = 1e-4;
+      for (let i = 0; i < vecPairs.length; i++) {
+        const a = Math.max(Math.abs(vecPairs[i][0] || 0), Math.abs(vecPairs[i][1] || 0));
+        if (a > blkPk) blkPk = a;
+      }
+      const baseRefLin = Math.pow(10, (lufsBaseline - 4) / 20);
+      const targetAgc = autoGain ? Math.min(9.0, Math.max(1.3, 0.78 / Math.max(blkPk, baseRefLin * 0.35))) : (0.85 / Math.max(0.08, baseRefLin));
+      this._agcGain += (targetAgc - this._agcGain) * 0.14;
+
       this.trail.push({ pts: vecPairs, be });
-      if (this.trail.length > 5) this.trail.shift();
+      if (this.trail.length > 6) this.trail.shift();
     } else if (this.trail.length > 0) {
       this.trail.shift();
     }
 
+    const totalGain = this._agcGain * Math.pow(10, gainDb / 20);
+
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
-    ctx.clearRect(0, 0, s, s);
+    ctx.clearRect(0, 0, this.width, this.height);
 
     ctx.strokeStyle = p.grid;
     ctx.lineWidth = 0.9;
@@ -395,36 +433,54 @@ export class GoniometerCanvas {
     ctx.textAlign = 'left';
     ctx.fillText('L', 4, s >= 90 ? 12 : 9);
     ctx.textAlign = 'right';
-    ctx.fillText('R', s - 4, s >= 90 ? 12 : 9);
+    ctx.fillText('R', this.width - 4, s >= 90 ? 12 : 9);
 
     for (let f = 0; f < this.trail.length; f++) {
       const frame = this.trail[f];
       const pts = frame.pts;
-      const alpha = ((f + 1) / this.trail.length) * 0.9;
-      ctx.strokeStyle = corr < 0 ? pal.clip : bandSliceColor(frame.be, pal, 0.85);
-      ctx.globalAlpha = alpha;
-      ctx.lineWidth = f === this.trail.length - 1 ? 1.55 : 0.95;
+      const isLatest = f === this.trail.length - 1;
+      const col = corr < 0 ? pal.clip : bandSliceColor(frame.be, pal, 0.9);
+
+      // Soft phosphor halo + crisp core trace with soft-knee tanh outer-ring limit
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = ((f + 1) / this.trail.length) * (isLatest ? 0.95 : 0.48);
+      ctx.lineWidth = isLatest ? 1.85 : 1.1;
       ctx.beginPath();
+      const screenPts = [];
       for (let i = 0; i < pts.length; i++) {
-        const l = pts[i][0] || 0;
-        const r = pts[i][1] || 0;
-        const side = (l - r) * 0.7071;
-        const mid = (l + r) * 0.7071;
-        const x = cx + Math.max(-1, Math.min(1, side * 1.45)) * rad;
-        const y = cy - Math.max(-1, Math.min(1, mid * 1.45)) * rad;
+        const l = (pts[i][0] || 0) * totalGain;
+        const r = (pts[i][1] || 0) * totalGain;
+        const side = Math.tanh((l - r) * 0.7071);
+        const mid = Math.tanh((l + r) * 0.7071);
+        const x = cx + side * rad * 0.94;
+        const y = cy - mid * rad * 0.94;
+        screenPts.push([x, y]);
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
-    }
 
+      // Luminous phosphor dots on latest frame for crisp visibility even at compact 52px size
+      if (isLatest) {
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.9;
+        const dotR = s >= 90 ? 1.8 : 1.35;
+        for (let i = 0; i < screenPts.length; i += 2) {
+          ctx.beginPath();
+          ctx.arc(screenPts[i][0], screenPts[i][1], dotR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
     ctx.restore();
   }
 }
 
 // ------------------------------------------------------------
-// 3. FlatLine Pro True Spectral Core Scrolling Waveform
-//    Supports Channels (mono / stereo / ms), Visual Trim (±dB) & Time Zoom (2s..120s)
+// 3. Silky 60 FPS Continuous Sub-Pixel Scrolling Waveform
+//    - Full 60 FPS capture (no 30ms throttle)
+//    - Continuous time-interpolated ribbon (zero comb-tooth stutter at 2s/5s!)
+//    - Pink-noise balanced Spectral Core RGB + Channels + Trim + Time Zoom
 // ------------------------------------------------------------
 export class WaveformCanvas {
   constructor(canvas) {
@@ -433,35 +489,29 @@ export class WaveformCanvas {
     this.width = 220;
     this.height = 50;
     this.dpr = window.devicePixelRatio || 1;
-    // Store up to 120 seconds of time-stamped slices (ring capped at ~3600 entries @ ~30Hz)
     this.history = [];
-    this._lastPushMs = 0;
+    this._lastArgs = null;
     this.resize();
   }
 
   resize() {
-    if (!this.canvas || !this.canvas.parentElement) return;
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 10) return;
-    this.width = Math.round(rect.width);
-    this.height = Math.round(rect.height);
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+    if (syncCanvasSize(this) && this._lastArgs) {
+      this.render(...this._lastArgs);
+    }
   }
 
   render(sampleInfo, active, pal, bandEnergies, opts = {}) {
+    this._lastArgs = [sampleInfo, active, pal, bandEnergies, opts];
     const ctx = this.ctx;
     const p = pal.base;
     const now = performance.now();
     const trimDb = Number(opts.trimDb ?? 0);
     const zoomSec = Number(opts.zoomSec ?? 5);
-    const channelMode = opts.channels || 'mono'; // 'mono' | 'stereo' | 'ms'
+    const channelMode = opts.channels || 'mono';
 
     const dbToLin = (db) => {
       if (!active || !isFinite(db) || db <= -72) return 0;
-      const adjusted = db + trimDb;
-      return clamp01(Math.pow(10, adjusted / 20));
+      return clamp01(Math.pow(10, (db + trimDb) / 20));
     };
 
     const pkL = dbToLin(sampleInfo.outL);
@@ -471,74 +521,114 @@ export class WaveformCanvas {
     const pkMono = Math.max(pkL, pkR);
     const rmsMono = Math.max(rmsL, rmsR);
     const corr = isFinite(sampleInfo.corr) ? sampleInfo.corr : 1.0;
-    const sideEst = clamp01(pkMono * Math.sqrt(Math.max(0, (1 - corr) * 0.5)));
     const be = bandEnergies || { lowE: pkMono, midE: rmsMono, highE: rmsMono * 0.5, centroid: 0.5, highFrac: 0 };
 
-    // Push at ~30 fps so 120 seconds = 3600 lightweight frames
-    if (now - this._lastPushMs >= 30) {
-      this._lastPushMs = now;
-      this.history.push({
-        ts: now,
-        pkL, pkR, rmsL, rmsR,
-        pk: pkMono,
-        rms: rmsMono,
-        mid: pkMono * Math.sqrt(Math.max(0, (1 + corr) * 0.5)),
-        side: sideEst,
-        be: { ...be },
-        clip: !!sampleInfo.isClip,
-      });
-      const cutoff = now - 125000;
-      while (this.history.length > 0 && this.history[0].ts < cutoff) {
-        this.history.shift();
-      }
+    // Push at full 60 FPS (smooth continuous capture, cap ring to 122 seconds)
+    this.history.push({
+      ts: now,
+      pkL, pkR, rmsL, rmsR,
+      pk: pkMono,
+      rms: rmsMono,
+      mid: pkMono * Math.sqrt(Math.max(0, (1 + corr) * 0.5)),
+      side: clamp01(pkMono * Math.sqrt(Math.max(0, (1 - corr) * 0.5))),
+      be: { ...be },
+      clip: !!sampleInfo.isClip,
+    });
+    const cutoff = now - 122000;
+    while (this.history.length > 0 && this.history[0].ts < cutoff) {
+      this.history.shift();
     }
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
     ctx.clearRect(0, 0, this.width, this.height);
 
-    const cols = Math.max(48, Math.floor(this.width / 2.2));
-    const colW = this.width / cols;
+    const nHist = this.history.length;
     const windowMs = zoomSec * 1000;
     const startMs = now - windowMs;
-    const bucketMs = windowMs / cols;
+    // Continuous 1.5px overlapping columns with linear interpolation when zoomed in (zero comb gaps!)
+    const stepPx = 1.5;
+    const numCols = Math.max(40, Math.ceil(this.width / stepPx));
+    const colW = this.width / numCols;
 
-    // Bin history into `cols` time buckets across [startMs .. now] so Zoom (2s..120s) is 100% accurate!
-    const buckets = new Array(cols).fill(null);
-    for (let i = this.history.length - 1; i >= 0; i--) {
-      const h = this.history[i];
-      if (h.ts < startMs) break;
-      const idx = Math.min(cols - 1, Math.max(0, Math.floor((h.ts - startMs) / bucketMs)));
-      const cur = buckets[idx];
-      if (!cur || h.pk > cur.pk) {
-        buckets[idx] = h;
+    // Build smooth interpolated/aggregated samples per column in a single O(nHist + numCols) pass
+    const samples = new Array(numCols).fill(null);
+    if (nHist >= 2) {
+      let ptr = 0;
+      while (ptr < nHist - 1 && this.history[ptr + 1].ts < startMs) ptr++;
+
+      for (let c = 0; c < numCols; c++) {
+        const t0 = startMs + (c / numCols) * windowMs;
+        const t1 = startMs + ((c + 1) / numCols) * windowMs;
+        const tMid = (t0 + t1) * 0.5;
+        if (tMid < this.history[0].ts) continue;
+
+        while (ptr < nHist - 1 && this.history[ptr + 1].ts < t0) ptr++;
+
+        // If multiple samples fall inside [t0..t1] (long zoom), take peak envelope; otherwise linearly interpolate (short zoom 2s/5s)!
+        let best = null;
+        let k = ptr;
+        while (k < nHist && this.history[k].ts <= t1) {
+          if (this.history[k].ts >= t0) {
+            if (!best || this.history[k].pk > best.pk) best = this.history[k];
+          }
+          k++;
+        }
+
+        if (best) {
+          samples[c] = best;
+        } else {
+          // Smooth sub-pixel interpolation between ptr and ptr+1
+          let aIdx = ptr;
+          while (aIdx < nHist - 1 && this.history[aIdx + 1].ts < tMid) aIdx++;
+          const a = this.history[aIdx];
+          const b = this.history[Math.min(nHist - 1, aIdx + 1)];
+          if (a && b && tMid >= a.ts && tMid <= b.ts + 60) {
+            const span = Math.max(1, b.ts - a.ts);
+            const f = clamp01((tMid - a.ts) / span);
+            const lerp = (u, v) => u + (v - u) * f;
+            samples[c] = {
+              pkL: lerp(a.pkL, b.pkL), pkR: lerp(a.pkR, b.pkR),
+              rmsL: lerp(a.rmsL, b.rmsL), rmsR: lerp(a.rmsR, b.rmsR),
+              pk: lerp(a.pk, b.pk), rms: lerp(a.rms, b.rms),
+              mid: lerp(a.mid, b.mid), side: lerp(a.side, b.side),
+              be: {
+                lowE: lerp(a.be.lowE, b.be.lowE),
+                midE: lerp(a.be.midE, b.be.midE),
+                highE: lerp(a.be.highE, b.be.highE),
+                centroid: lerp(a.be.centroid, b.be.centroid),
+                highFrac: lerp(a.be.highFrac, b.be.highFrac),
+              },
+              clip: a.clip || b.clip,
+            };
+          }
+        }
       }
     }
 
-    const drawBar = (x, bw, centerY, maxH, pkVal, rmsVal, h) => {
-      if (pkVal <= 0.008) return;
+    const drawSlice = (x, bw, centerY, maxH, pkVal, rmsVal, h) => {
+      if (pkVal <= 0.006) return;
       if (pal.id === 'spectral_pro') {
-        // FlatLine Pro True Spectral Core: Dominant Transient Halo + Linear LR4 RMS Body + Air Core
         ctx.fillStyle = h.clip ? pal.clip : dominantTransientColor(h.be.lowE, h.be.midE, h.be.highE);
-        ctx.globalAlpha = 0.42;
+        ctx.globalAlpha = 0.40;
         ctx.fillRect(x, centerY - pkVal * maxH, bw, pkVal * maxH * 2);
 
-        ctx.fillStyle = h.clip ? pal.clip : linearRgbFromBands(h.be.lowE, h.be.midE, h.be.highE, 1.75);
+        ctx.fillStyle = h.clip ? pal.clip : linearRgbFromBands(h.be.lowE, h.be.midE, h.be.highE);
         ctx.globalAlpha = 0.96;
         ctx.fillRect(x, centerY - rmsVal * maxH, bw, rmsVal * maxH * 2);
 
-        if (h.be.highFrac > 0.26) {
-          const airH = pkVal * h.be.highFrac * maxH * 0.56;
+        if (h.be.highFrac > 0.30) {
+          const airH = pkVal * h.be.highFrac * maxH * 0.52;
           ctx.fillStyle = '#e0f2fe';
-          ctx.globalAlpha = 0.78;
+          ctx.globalAlpha = 0.72;
           ctx.fillRect(x, centerY - airH, bw, airH * 2);
         }
       } else if (pal.id === 'dj3') {
         const tot = h.be.lowE + h.be.midE + h.be.highE + 1e-6;
-        const lH = pkVal * clamp01(0.45 + (h.be.lowE / tot) * 0.75);
+        const lH = pkVal * clamp01(0.42 + (h.be.lowE / tot) * 0.75);
         const mH = pkVal * clamp01(0.32 + (h.be.midE / tot) * 0.65);
-        const hiH = pkVal * clamp01(0.18 + (h.be.highE / tot) * 0.55);
-        ctx.fillStyle = pal.low; ctx.globalAlpha = 0.8; ctx.fillRect(x, centerY - lH * maxH, bw, lH * maxH * 2);
+        const hiH = pkVal * clamp01(0.20 + (h.be.highE / tot) * 0.55);
+        ctx.fillStyle = pal.low; ctx.globalAlpha = 0.80; ctx.fillRect(x, centerY - lH * maxH, bw, lH * maxH * 2);
         ctx.fillStyle = pal.mid; ctx.globalAlpha = 0.88; ctx.fillRect(x, centerY - mH * maxH * 0.82, bw, mH * maxH * 1.64);
         ctx.fillStyle = pal.high; ctx.globalAlpha = 0.95; ctx.fillRect(x, centerY - hiH * maxH * 0.56, bw, hiH * maxH * 1.12);
       } else {
@@ -546,16 +636,18 @@ export class WaveformCanvas {
         ctx.fillStyle = col;
         ctx.globalAlpha = h.clip ? 0.95 : 0.36;
         ctx.fillRect(x, centerY - pkVal * maxH, bw, pkVal * maxH * 2);
-        if (rmsVal > 0.008) {
+        if (rmsVal > 0.006) {
           ctx.globalAlpha = 0.95;
           ctx.fillRect(x, centerY - rmsVal * maxH, bw, rmsVal * maxH * 2);
         }
       }
     };
 
+    const drawW = colW + 0.55; // tiny overlap eliminates any vertical seam/comb-tooth!
+
     if (channelMode === 'stereo' || channelMode === 'ms') {
-      const topY = this.height * 0.26;
-      const botY = this.height * 0.74;
+      const topY = this.height * 0.27;
+      const botY = this.height * 0.73;
       const halfMax = this.height * 0.21;
       ctx.strokeStyle = p.grid;
       ctx.lineWidth = 1;
@@ -564,26 +656,26 @@ export class WaveformCanvas {
       ctx.moveTo(0, Math.round(botY) + 0.5); ctx.lineTo(this.width, Math.round(botY) + 0.5);
       ctx.stroke();
 
-      for (let i = 0; i < cols; i++) {
-        const h = buckets[i];
+      for (let c = 0; c < numCols; c++) {
+        const h = samples[c];
         if (!h) continue;
-        const x = i * colW;
-        const bw = Math.max(1.2, colW - 0.5);
+        const x = c * colW;
         if (channelMode === 'stereo') {
-          drawBar(x, bw, topY, halfMax, h.pkL, h.rmsL, h);
-          drawBar(x, bw, botY, halfMax, h.pkR, h.rmsR, h);
+          drawSlice(x, drawW, topY, halfMax, h.pkL, h.rmsL, h);
+          drawSlice(x, drawW, botY, halfMax, h.pkR, h.rmsR, h);
         } else {
-          drawBar(x, bw, topY, halfMax, h.mid, h.mid * 0.75, h);
-          drawBar(x, bw, botY, halfMax, h.side, h.side * 0.75, h);
+          drawSlice(x, drawW, topY, halfMax, h.mid, h.mid * 0.75, h);
+          drawSlice(x, drawW, botY, halfMax, h.side, h.side * 0.75, h);
         }
       }
 
+      // Clean left-aligned L/R (or M/S) channel tags so they NEVER collide with top-right badges!
       ctx.fillStyle = p.muted;
-      ctx.globalAlpha = 0.65;
+      ctx.globalAlpha = 0.68;
       ctx.font = '700 8px ui-monospace, Menlo, monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(channelMode === 'stereo' ? 'L' : 'M', this.width - 5, topY - halfMax + 9);
-      ctx.fillText(channelMode === 'stereo' ? 'R' : 'S', this.width - 5, botY + halfMax - 2);
+      ctx.textAlign = 'left';
+      ctx.fillText(channelMode === 'stereo' ? 'L' : 'M', 5, topY + 3);
+      ctx.fillText(channelMode === 'stereo' ? 'R' : 'S', 5, botY + 3);
     } else {
       const midY = this.height * 0.5;
       const maxH = this.height * 0.44;
@@ -594,20 +686,12 @@ export class WaveformCanvas {
       ctx.lineTo(this.width, Math.round(midY) + 0.5);
       ctx.stroke();
 
-      for (let i = 0; i < cols; i++) {
-        const h = buckets[i];
+      for (let c = 0; c < numCols; c++) {
+        const h = samples[c];
         if (!h) continue;
-        drawBar(i * colW, Math.max(1.2, colW - 0.5), midY, maxH, h.pk, h.rms, h);
+        drawSlice(c * colW, drawW, midY, maxH, h.pk, h.rms, h);
       }
     }
-
-    // Subtle zoom indicator in top-right corner
-    ctx.fillStyle = p.muted;
-    ctx.globalAlpha = 0.6;
-    ctx.font = '600 8px ui-monospace, Menlo, monospace';
-    ctx.textAlign = 'right';
-    const zLbl = zoomSec >= 60 ? `${zoomSec / 60}m` : `${zoomSec}s`;
-    ctx.fillText(trimDb !== 0 ? `${zLbl} · ${trimDb > 0 ? '+' : ''}${trimDb}dB` : zLbl, this.width - 5, 10);
 
     ctx.restore();
   }
@@ -623,27 +707,24 @@ export class StereoVuCanvas {
     this.width = 152;
     this.height = 50;
     this.dpr = window.devicePixelRatio || 1;
+    this._lastArgs = null;
     this.resize();
   }
 
   resize() {
-    if (!this.canvas || !this.canvas.parentElement) return;
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 10) return;
-    this.width = Math.round(rect.width);
-    this.height = Math.round(rect.height);
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+    if (syncCanvasSize(this) && this._lastArgs) {
+      this.render(...this._lastArgs);
+    }
   }
 
   render(vuL, vuR, pal, refBaselineDb = -14) {
+    this._lastArgs = [vuL, vuR, pal, refBaselineDb];
     const ctx = this.ctx;
     const p = pal.base;
     const w = this.width;
     const h = this.height;
     const tall = h >= 88;
-    const offset = Math.abs(refBaselineDb || -14); // 0 VU = refBaselineDb (e.g. -14 LUFS/dBFS)
+    const offset = Math.abs(refBaselineDb || -14);
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -722,7 +803,7 @@ export class StereoVuCanvas {
 }
 
 // ------------------------------------------------------------
-// 5. Live Scrolling Spectrogram (Waterfall Heat-Map)
+// 5. Live Scrolling Spectrogram (Waterfall Heat-Map + Adjustable Contrast Floor)
 // ------------------------------------------------------------
 export class SpectrogramCanvas {
   constructor(canvas) {
@@ -732,26 +813,24 @@ export class SpectrogramCanvas {
     this.height = 50;
     this.dpr = window.devicePixelRatio || 1;
     this.cols = [];
+    this._lastArgs = null;
     this.resize();
   }
 
   resize() {
-    if (!this.canvas || !this.canvas.parentElement) return;
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 10) return;
-    this.width = Math.round(rect.width);
-    this.height = Math.round(rect.height);
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+    if (syncCanvasSize(this) && this._lastArgs) {
+      this.render(...this._lastArgs);
+    }
   }
 
-  render(rtaBins, active, pal) {
+  render(rtaBins, active, pal, floorDb = -74) {
+    this._lastArgs = [rtaBins, active, pal, floorDb];
     const ctx = this.ctx;
+    const span = Math.max(30, Math.abs(floorDb));
     const rowData = new Float32Array(32);
     if (active && rtaBins && rtaBins.length >= 32) {
       for (let i = 0; i < 32; i++) {
-        rowData[i] = isFinite(rtaBins[i]) ? clamp01((rtaBins[i] + 74) / 68) : 0;
+        rowData[i] = isFinite(rtaBins[i]) ? clamp01((rtaBins[i] - floorDb) / span) : 0;
       }
     }
     this.cols.push(rowData);
@@ -785,7 +864,7 @@ export class SpectrogramCanvas {
 }
 
 // ------------------------------------------------------------
-// 6. Per-Frequency Stereo Pan & Driver-Balance Field (L <-> R)
+// 6. Per-Frequency Stereo Pan & Driver-Balance Field (L <-> R + Peak Drift Hold)
 // ------------------------------------------------------------
 export class StereoPanFieldCanvas {
   constructor(canvas) {
@@ -796,21 +875,23 @@ export class StereoPanFieldCanvas {
     this.dpr = window.devicePixelRatio || 1;
     this.smoothPan = 0;
     this.smoothWidth = 0.2;
+    this.maxDrift = 0;
+    this._lastArgs = null;
     this.resize();
   }
 
-  resize() {
-    if (!this.canvas || !this.canvas.parentElement) return;
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 10) return;
-    this.width = Math.round(rect.width);
-    this.height = Math.round(rect.height);
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+  resetDrift() {
+    this.maxDrift = 0;
   }
 
-  render(outL, outR, corr, rtaBins, active, pal) {
+  resize() {
+    if (syncCanvasSize(this) && this._lastArgs) {
+      this.render(...this._lastArgs);
+    }
+  }
+
+  render(outL, outR, corr, rtaBins, active, pal, showHold = false) {
+    this._lastArgs = [outL, outR, corr, rtaBins, active, pal, showHold];
     const ctx = this.ctx;
     const p = pal.base;
     const w = this.width;
@@ -822,6 +903,7 @@ export class StereoPanFieldCanvas {
     const targetW = active && isFinite(corr) ? clamp01((1 - corr) * 0.65 + 0.14) : 0.06;
     this.smoothPan += (targetPan - this.smoothPan) * 0.18;
     this.smoothWidth += (targetW - this.smoothWidth) * 0.16;
+    if (Math.abs(this.smoothPan) > Math.abs(this.maxDrift)) this.maxDrift = this.smoothPan;
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -833,6 +915,19 @@ export class StereoPanFieldCanvas {
     ctx.moveTo(Math.round(cx) + 0.5, 4);
     ctx.lineTo(Math.round(cx) + 0.5, h - (tall ? 14 : 4));
     ctx.stroke();
+
+    if (showHold && Math.abs(this.maxDrift) > 0.03) {
+      const dx = cx + this.maxDrift * (w * 0.34);
+      ctx.strokeStyle = pal.clip;
+      ctx.globalAlpha = 0.6;
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      ctx.moveTo(dx, 6);
+      ctx.lineTo(dx, h - (tall ? 14 : 6));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
 
     const rows = tall ? 6 : 4;
     const padT = tall ? 14 : 6;
@@ -881,7 +976,6 @@ export class StereoPanFieldCanvas {
       ctx.textAlign = 'right';
       ctx.fillText('R', w - 6, h - 4);
     }
-
     ctx.restore();
   }
 }
@@ -896,21 +990,18 @@ export class ImpulseResponseCanvas {
     this.width = 160;
     this.height = 50;
     this.dpr = window.devicePixelRatio || 1;
+    this._lastArgs = null;
     this.resize();
   }
 
   resize() {
-    if (!this.canvas || !this.canvas.parentElement) return;
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 10) return;
-    this.width = Math.round(rect.width);
-    this.height = Math.round(rect.height);
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+    if (syncCanvasSize(this) && this._lastArgs) {
+      this.render(...this._lastArgs);
+    }
   }
 
   render(phaseMode, bypassed, pal) {
+    this._lastArgs = [phaseMode, bypassed, pal];
     const ctx = this.ctx;
     const p = pal.base;
     const w = this.width;
@@ -977,21 +1068,18 @@ export class DspHudCanvas {
     this.height = 24;
     this.dpr = window.devicePixelRatio || 1;
     this.hist = [];
+    this._lastArgs = null;
     this.resize();
   }
 
   resize() {
-    if (!this.canvas || !this.canvas.parentElement) return;
-    const rect = this.canvas.parentElement.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 8) return;
-    this.width = Math.round(rect.width);
-    this.height = Math.round(rect.height);
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+    if (syncCanvasSize(this) && this._lastArgs) {
+      this.render(...this._lastArgs);
+    }
   }
 
   render(loadPct, pal) {
+    this._lastArgs = [loadPct, pal];
     this.hist.push(Math.max(0, Math.min(100, loadPct || 0)));
     while (this.hist.length > 60) this.hist.shift();
     const ctx = this.ctx;

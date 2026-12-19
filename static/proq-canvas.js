@@ -84,11 +84,23 @@ export class ProQCanvas {
 
   resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
-    this.width = Math.max(this.compactMode ? 120 : 300, rect.width);
-    this.height = Math.max(this.compactMode ? 36 : 200, rect.height);
-    this.dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+    const w = Math.max(this.compactMode ? 90 : 300, Math.round(rect.width));
+    const h = Math.max(this.compactMode ? 36 : 200, Math.round(rect.height));
+    const dpr = window.devicePixelRatio || 1;
+    const pw = Math.round(w * dpr);
+    const ph = Math.round(h * dpr);
+    if (this.canvas.width === pw && this.canvas.height === ph && this.width === w && this.height === h) {
+      return;
+    }
+    this.width = w;
+    this.height = h;
+    this.dpr = dpr;
+    this.canvas.width = pw;
+    this.canvas.height = ph;
+    // Immediately repaint synchronously so live macOS resizing never flashes black!
+    if (this.state) {
+      this.render(this.state, this._lastTelemetry || null);
+    }
   }
 
   freqToX(freq) {
@@ -512,6 +524,7 @@ export class ProQCanvas {
 
   render(state, telemetry) {
     this.state = state;
+    this._lastTelemetry = telemetry;
     const ctx = this.ctx;
     const c = this._readCssVars();
     const curves = computeAllCurves(state, 48000);

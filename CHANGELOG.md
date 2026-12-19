@@ -5,6 +5,18 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.4] — 2026-12-19
+
+### Fixed & Added — Balanced Pink-Compensated RGB Waveform, 60 FPS Continuous Interpolation, Zero-Flash Resize, LUFS Goniometer AGC, Per-Module Shortcuts & Tight Strip Menu
+- **Balanced Pink-Noise Compensated Waveform RGB:** Added `+4.5 dB/oct` pink-noise slope compensation (`(f / 1000)^1.45`) before summing Linear LR4 crossover bands so Red (Low), Green (Mid), and Blue (High) sit on equal visual footing instead of bass dominating red.
+- **Butter-Smooth 60 FPS Continuous Waveform:** Removed `30 ms` capture throttle and added sub-pixel linear interpolation with overlapping slices so `2s` / `5s` short zooms render as a cohesive continuous ribbon with zero stuttering or comb-tooth gaps; moved `L`/`R` (`M`/`S`) channel tags to the left edge so they never collide with top-right badges.
+- **Zero-Flash Live Strip Window Resizing:** Guarded canvas pixel reallocation across all Strip modules and synchronously repaint the last cached telemetry frame inside `resize()` + `ResizeObserver`, eliminating black flashes while dragging Strip Window edges.
+- **LUFS-Calibrated Larger Stereo Goniometer (`M/S`):** Added LUFS-baseline calibrated Auto-Gain (`AGC`) with soft `tanh` outer-ring protection, luminous phosphor sample dots, and scroll-wheel scope zoom (`-6..+18 dB`) so normal music fills ~75% of the stereo circle cleanly.
+- **Per-Module Inline Hover, Scroll & Click Shortcuts:** Zero-clutter micro-chips fade in on module hover (`WAVE` live trim `−/0dB/+`, scroll-wheel trim, zoom & channel pills; `RTA` speed & dbl-click clear; `SPEC` palette & scroll floor dB; `M/S` AGC & scroll zoom; `PAN` drift hold & dbl-click clear; `EQ` ±dB scale; `VU` & `LUFS` baseline cycle; `IR` click to cycle Phase Engine; `DSP HUD` dbl-click to reset XRuns).
+- **Flush & Reliable Two-Pane Strip Menu (`⊞`):** Anchored the floating dark glass panel flush (`2px` gap) above or below the Strip Window with dynamic `flex-end`/`flex-start` alignment, and added global mouse-click monitoring + app-resign + move/resize auto-close so the menu never gets stuck open.
+
+---
+
 ## [v1.3.3] — 2026-12-19
 
 ### Added — FlatLine Pro Spectral Core RGB, Per-Module Colors, LUFS Baseline, Waveform Upgrades & Custom Floating Two-Pane Menu

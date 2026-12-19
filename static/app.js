@@ -301,6 +301,12 @@ const state = {
   wfChannels: localStorage.getItem('flatline_wf_channels_v1') || 'mono',
   wfZoomSec: Number(localStorage.getItem('flatline_wf_zoom_v1') ?? 5),
   wfTrimDb: Number(localStorage.getItem('flatline_wf_trim_v1') ?? 0),
+  stripRtaSpeed: localStorage.getItem('flatline_strip_rta_speed_v1') || 'normal',
+  stripSpecFloorDb: Number(localStorage.getItem('flatline_strip_spec_floor_v1') ?? -75),
+  stripGonioAutoGain: localStorage.getItem('flatline_strip_gonio_agc_v1') !== 'false',
+  stripGonioGainDb: Number(localStorage.getItem('flatline_strip_gonio_gain_v1') ?? 0),
+  stripPanHold: localStorage.getItem('flatline_strip_pan_hold_v1') !== 'false',
+  xrunOffset: 0,
   quickHeadphones: [],
   engineMode: 'standalone', // 'standalone' | 'system'
 
@@ -748,10 +754,46 @@ function applyStripColorMode(modeId, announce = false, applyToAllModules = true)
   if (announce) showToast(`Global Strip Color: ${def.name}`);
 }
 
+function syncStripInlineChips() {
+  if ($('strip-eq-scale-chip') && stripCanvas) {
+    $('strip-eq-scale-chip').textContent = `±${stripCanvas.dbRange || 18}`;
+  }
+  if ($('strip-rta-speed-chip')) {
+    const lbl = { fast: 'Fast', normal: 'Norm', slow: 'Slow' }[state.stripRtaSpeed] || 'Norm';
+    $('strip-rta-speed-chip').textContent = lbl;
+  }
+  if ($('strip-spec-color-chip')) {
+    const m = state.stripModuleColors?.spectrogram || 'thermal';
+    const lbl = { thermal: 'Therm', spectral_pro: 'Spec', greyscale: 'Grey', dj_3band: '3-Bnd', studio_green: 'Green', custom: 'Cust' }[m] || 'Therm';
+    $('strip-spec-color-chip').textContent = lbl;
+  }
+  if ($('strip-gonio-agc-chip')) {
+    $('strip-gonio-agc-chip').classList.toggle('active', state.stripGonioAutoGain);
+    $('strip-gonio-agc-chip').textContent = state.stripGonioAutoGain ? 'AGC' : `${state.stripGonioGainDb >= 0 ? '+' : ''}${state.stripGonioGainDb}dB`;
+  }
+  if ($('strip-pan-hold-chip')) {
+    $('strip-pan-hold-chip').classList.toggle('active', state.stripPanHold);
+  }
+  if ($('strip-wf-trim-val')) {
+    $('strip-wf-trim-val').textContent = `${state.wfTrimDb > 0 ? '+' : ''}${state.wfTrimDb}dB`;
+    $('strip-wf-trim-val').classList.toggle('active', state.wfTrimDb !== 0);
+  }
+  if ($('strip-wf-zoom-chip')) {
+    $('strip-wf-zoom-chip').textContent = state.wfZoomSec >= 60 ? `${state.wfZoomSec / 60}m` : `${state.wfZoomSec}s`;
+  }
+  if ($('strip-wf-ch-chip')) {
+    $('strip-wf-ch-chip').textContent = state.wfChannels === 'stereo' ? 'L·R' : state.wfChannels === 'ms' ? 'M·S' : 'M';
+  }
+  if ($('strip-lufs-base-chip')) {
+    $('strip-lufs-base-chip').textContent = String(state.lufsBaseline);
+  }
+}
+
 function applyLufsBaseline(val, announce = false) {
   state.lufsBaseline = Number(val) || -14;
   localStorage.setItem('flatline_lufs_baseline_v1', String(state.lufsBaseline));
   if ($('settings-lufs-baseline')) $('settings-lufs-baseline').value = String(state.lufsBaseline);
+  syncStripInlineChips();
   if (announce) showToast(`Metering Baseline: ${state.lufsBaseline} LUFS (0 VU)`);
 }
 
@@ -767,11 +809,12 @@ function applyWaveformSettings(patch = {}, announce = false) {
     if ($('settings-wf-zoom')) $('settings-wf-zoom').value = String(state.wfZoomSec);
   }
   if (patch.trimDb !== undefined) {
-    state.wfTrimDb = Math.max(-12, Math.min(18, Number(patch.trimDb) || 0));
+    state.wfTrimDb = Math.max(-12, Math.min(18, Math.round(Number(patch.trimDb) || 0)));
     localStorage.setItem('flatline_wf_trim_v1', String(state.wfTrimDb));
     if ($('settings-wf-trim')) $('settings-wf-trim').value = String(state.wfTrimDb);
     if ($('settings-wf-trim-val')) $('settings-wf-trim-val').textContent = `${state.wfTrimDb > 0 ? '+' : ''}${state.wfTrimDb} dB`;
   }
+  syncStripInlineChips();
   if (announce) {
     const zLbl = state.wfZoomSec >= 60 ? `${state.wfZoomSec / 60} min` : `${state.wfZoomSec} sec`;
     showToast(`Waveform: ${state.wfChannels.toUpperCase()} · ${zLbl} · ${state.wfTrimDb > 0 ? '+' : ''}${state.wfTrimDb} dB`);
@@ -2467,6 +2510,166 @@ function bindAllEvents() {
     const next = order[(order.indexOf(state.meterMode) + 1) % order.length];
     applyMeterMode(next, true);
   });
+  const cycleLufsBaseline = () => {
+    const vals = [-23, -18, -16, -14, -12, -9];
+    const idx = vals.indexOf(state.lufsBaseline);
+    const next = vals[(idx + 1) % vals.length];
+    applyLufsBaseline(next, true);
+  };
+  $('strip-lufs-base-chip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cycleLufsBaseline();
+  });
+  document.querySelector('.strip-mod[data-strip-mod="loudness"]')?.addEventListener('click', cycleLufsBaseline);
+
+  // Per-Module Inline Hover / Scroll / Click Shortcuts (v1.3.4)
+  $('strip-eq-scale-chip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!stripCanvas) return;
+    const scales = [12, 18, 24];
+    const next = scales[(scales.indexOf(stripCanvas.dbRange) + 1) % scales.length];
+    stripCanvas.dbRange = next;
+    syncStripInlineChips();
+    showToast(`Strip EQ Scale: ±${next} dB`);
+  });
+
+  $('strip-rta-speed-chip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const order = ['fast', 'normal', 'slow'];
+    state.stripRtaSpeed = order[(order.indexOf(state.stripRtaSpeed) + 1) % order.length];
+    localStorage.setItem('flatline_strip_rta_speed_v1', state.stripRtaSpeed);
+    syncStripInlineChips();
+    showToast(`RTA Speed: ${state.stripRtaSpeed}`);
+  });
+  $('strip-rta-canvas')?.addEventListener('dblclick', () => {
+    stripRtaCanvas?.resetPeaks();
+    showToast('RTA peak caps cleared');
+  });
+
+  $('strip-spec-color-chip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const order = ['thermal', 'spectral_pro', 'greyscale'];
+    const cur = state.stripModuleColors?.spectrogram || 'thermal';
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    applySingleModuleColor('spectrogram', next, true);
+    syncStripInlineChips();
+  });
+  $('strip-spectrogram-canvas')?.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.deltaY < 0 ? 3 : -3;
+      state.stripSpecFloorDb = Math.max(-90, Math.min(-60, state.stripSpecFloorDb + delta));
+      localStorage.setItem('flatline_strip_spec_floor_v1', String(state.stripSpecFloorDb));
+      showToast(`Spectrogram Floor: ${state.stripSpecFloorDb} dB`);
+    },
+    { passive: false }
+  );
+
+  $('strip-gonio-agc-chip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.stripGonioAutoGain = !state.stripGonioAutoGain;
+    localStorage.setItem('flatline_strip_gonio_agc_v1', String(state.stripGonioAutoGain));
+    syncStripInlineChips();
+    showToast(state.stripGonioAutoGain ? 'Goniometer: LUFS Auto-Gain ON' : `Goniometer: Fixed (${state.stripGonioGainDb >= 0 ? '+' : ''}${state.stripGonioGainDb} dB)`);
+  });
+  const gonioCanvasEl = $('strip-goniometer-canvas');
+  gonioCanvasEl?.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.deltaY < 0 ? 1 : -1;
+      state.stripGonioGainDb = Math.max(-6, Math.min(18, state.stripGonioGainDb + delta));
+      localStorage.setItem('flatline_strip_gonio_gain_v1', String(state.stripGonioGainDb));
+      syncStripInlineChips();
+      showToast(`Goniometer Zoom: ${state.stripGonioGainDb >= 0 ? '+' : ''}${state.stripGonioGainDb} dB`);
+    },
+    { passive: false }
+  );
+  gonioCanvasEl?.addEventListener('dblclick', () => {
+    state.stripGonioGainDb = 0;
+    state.stripGonioAutoGain = true;
+    localStorage.setItem('flatline_strip_gonio_gain_v1', '0');
+    localStorage.setItem('flatline_strip_gonio_agc_v1', 'true');
+    syncStripInlineChips();
+    showToast('Goniometer reset to LUFS AGC (0 dB)');
+  });
+
+  $('strip-pan-hold-chip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.stripPanHold = !state.stripPanHold;
+    localStorage.setItem('flatline_strip_pan_hold_v1', String(state.stripPanHold));
+    syncStripInlineChips();
+    showToast(state.stripPanHold ? 'Stereo Pan Drift Hold ON' : 'Stereo Pan Drift Hold OFF');
+  });
+  $('strip-pan-canvas')?.addEventListener('dblclick', () => {
+    stripPanCanvas?.resetDrift();
+    showToast('Stereo Pan peak drift cleared');
+  });
+
+  // Waveform: direct scroll-wheel live trim, − / 0dB / + pills, zoom chip, channel chip, double-click reset
+  $('strip-wf-trim-dec')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    applyWaveformSettings({ trimDb: state.wfTrimDb - 1 }, false);
+  });
+  $('strip-wf-trim-inc')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    applyWaveformSettings({ trimDb: state.wfTrimDb + 1 }, false);
+  });
+  $('strip-wf-trim-val')?.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    applyWaveformSettings({ trimDb: 0 }, true);
+  });
+  $('strip-wf-zoom-chip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const zooms = [2, 5, 15, 30, 60, 120];
+    const next = zooms[(zooms.indexOf(state.wfZoomSec) + 1) % zooms.length];
+    applyWaveformSettings({ zoomSec: next }, true);
+  });
+  $('strip-wf-ch-chip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const chs = ['mono', 'stereo', 'ms'];
+    const next = chs[(chs.indexOf(state.wfChannels) + 1) % chs.length];
+    applyWaveformSettings({ channels: next }, true);
+  });
+  const wfCanvasEl = $('strip-waveform-canvas');
+  wfCanvasEl?.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.deltaY < 0 ? 1 : -1;
+      applyWaveformSettings({ trimDb: state.wfTrimDb + delta }, false);
+    },
+    { passive: false }
+  );
+  wfCanvasEl?.addEventListener('dblclick', () => {
+    applyWaveformSettings({ trimDb: 0 }, true);
+  });
+
+  // Impulse Response: click cycles Phase Engine live
+  $('strip-impulse-canvas')?.addEventListener('click', () => {
+    const order = ['natural', 'zero', 'linear'];
+    const next = order[(order.indexOf(state.phaseMode) + 1) % order.length];
+    applyPhaseMode(next, true);
+  });
+
+  // DSP HUD: double-click resets XRun counter display
+  document.querySelector('.strip-mod[data-strip-mod="dsp_hud"]')?.addEventListener('dblclick', () => {
+    state.xrunOffset = state.systemTelemetry?.xruns ?? 0;
+    showToast('XRun counter reset');
+  });
+
+  // Zero-flash live Strip Window resize observer (synchronously repaints cached telemetry frame)
+  const stripWinEl = $('strip-window');
+  if (stripWinEl && typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => {
+      if (state.stripMode) resizeAllStripCanvases();
+    });
+    ro.observe(stripWinEl);
+  }
   $('strip-clip-btn')?.addEventListener('click', () => $('clip-fix-btn')?.click());
   $('strip-profile-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -3530,19 +3733,23 @@ function tickFrame() {
       stripCanvas.render(state, { ...(telemetry || {}), stripPalette: getModulePalette('eq') });
     }
     if (state.stripModules.rta && stripRtaCanvas) {
-      stripRtaCanvas.render(telemetry?.rta, active, getModulePalette('rta'));
+      stripRtaCanvas.render(telemetry?.rta, active, getModulePalette('rta'), state.stripRtaSpeed);
     }
     if (state.stripModules.goniometer && stripGonioCanvas) {
       const corrVal = telemetry?.corr ?? 1.0;
-      stripGonioCanvas.render(telemetry?.vec, corrVal, active, getModulePalette('goniometer'), bandEnergies);
+      stripGonioCanvas.render(telemetry?.vec, corrVal, active, getModulePalette('goniometer'), bandEnergies, {
+        autoGain: state.stripGonioAutoGain,
+        gainDb: state.stripGonioGainDb,
+        lufsBaseline: state.lufsBaseline,
+      });
     }
     if (state.stripModules.spectrogram && stripSpecCanvas) {
-      stripSpecCanvas.render(telemetry?.rta, active, getModulePalette('spectrogram'));
+      stripSpecCanvas.render(telemetry?.rta, active, getModulePalette('spectrogram'), state.stripSpecFloorDb);
     }
     if (state.stripModules.pan_field && stripPanCanvas) {
       const oL = telemetry?.mode === 'standalone' ? (telemetry.outL ?? -90) : (telemetry?.out_l ?? -90);
       const oR = telemetry?.mode === 'standalone' ? (telemetry.outR ?? -90) : (telemetry?.out_r ?? -90);
-      stripPanCanvas.render(oL, oR, telemetry?.corr ?? 1.0, telemetry?.rta, active, getModulePalette('pan_field'));
+      stripPanCanvas.render(oL, oR, telemetry?.corr ?? 1.0, telemetry?.rta, active, getModulePalette('pan_field'), state.stripPanHold);
     }
     if (state.stripModules.impulse && stripImpulseCanvas) {
       stripImpulseCanvas.render(state.phaseMode, state.masterBypass, getModulePalette('impulse'));
@@ -3556,7 +3763,7 @@ function tickFrame() {
       const loadPct = active ? Math.min(99, (cbMs / Math.max(0.5, budgetMs)) * 100) : 0;
       const firLatMs = state.phaseMode === 'linear' ? (1024 / sr) * 1000 : state.phaseMode === 'natural' ? 0.5 : 0;
       const totalLatMs = budgetMs + firLatMs;
-      const xruns = telemetry?.xruns ?? 0;
+      const xruns = Math.max(0, (telemetry?.xruns ?? 0) - (state.xrunOffset || 0));
       if ($('strip-hud-lat')) $('strip-hud-lat').textContent = `${totalLatMs.toFixed(1)}ms`;
       if ($('strip-hud-cpu')) {
         $('strip-hud-cpu').textContent = `${loadPct.toFixed(1)}%`;
@@ -3673,6 +3880,7 @@ async function init() {
   applyStripColorMode(state.stripColorMode, false, false);
   applyLufsBaseline(state.lufsBaseline, false);
   applyWaveformSettings({ channels: state.wfChannels, zoomSec: state.wfZoomSec, trimDb: state.wfTrimDb }, false);
+  syncStripInlineChips();
   renderSettingsStripModules();
   applyStripModulesLayout(false, false);
 

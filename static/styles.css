@@ -3626,6 +3626,66 @@ body.glass-on .strip-vu-canvas-box {
   transform: scale(0.95);
 }
 
+.strip-base-tag {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  padding: 2px 5px;
+}
+
+/* Hover-Reveal Per-Module Inline Shortcut Micro-Chips (Zero Clutter at Rest) */
+.strip-inline-bar {
+  position: absolute;
+  bottom: 3px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+  z-index: 6;
+}
+
+.strip-mod:hover .strip-inline-bar,
+.strip-mod:focus-within .strip-inline-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.strip-chip {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(12, 14, 20, 0.84);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 5px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+}
+
+.strip-chip:hover {
+  background: rgba(30, 41, 59, 0.94);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.strip-chip:active {
+  transform: scale(0.94);
+}
+
+.strip-chip.active {
+  background: rgba(59, 130, 246, 0.26);
+  border-color: rgba(59, 130, 246, 0.55);
+  color: #93c5fd;
+}
+
 /* Zero-Overlap Responsive Breakpoints for Horizon Canvas */
 @media (max-width: 1200px) {
   .horizon-top .brand-title {

@@ -1169,56 +1169,78 @@
       <div class="strip-mod-inner">
         <canvas id="strip-eq-canvas"></canvas>
         <span class="strip-canvas-tag">EQ</span>
+        <div class="strip-inline-bar">
+          <button id="strip-eq-scale-chip" class="strip-chip" type="button" title="Cycle EQ dB scale (±12 / ±18 / ±24 dB)">±18</button>
+        </div>
       </div>
       <div class="strip-mod-handle" data-resize-mod="eq" title="Drag to resize EQ Preview · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
     <!-- Module: Dedicated 32-Band IEC 61260 1/3-Octave RTA / FFT -->
-    <div class="strip-mod strip-resizable strip-rta-box" data-strip-mod="rta" title="32-Band IEC 61260 1/3-Octave Hann-Windowed FFT RTA">
+    <div class="strip-mod strip-resizable strip-rta-box" data-strip-mod="rta" title="32-Band IEC 61260 1/3-Octave Hann-Windowed FFT RTA · Double-click to clear peaks">
       <div class="strip-mod-inner">
         <canvas id="strip-rta-canvas"></canvas>
         <span class="strip-canvas-tag">RTA</span>
+        <div class="strip-inline-bar">
+          <button id="strip-rta-speed-chip" class="strip-chip" type="button" title="Cycle RTA speed (Fast / Normal / Slow)">Norm</button>
+        </div>
       </div>
       <div class="strip-mod-handle" data-resize-mod="rta" title="Drag to resize 32-Band RTA · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
     <!-- Module: Live Scrolling Spectrogram (Waterfall Heat-Map) -->
-    <div class="strip-mod strip-resizable strip-spec-box hidden" data-strip-mod="spectrogram" title="Live Scrolling Spectrogram Waterfall (20 Hz–20 kHz vs. Time)">
+    <div class="strip-mod strip-resizable strip-spec-box hidden" data-strip-mod="spectrogram" title="Live Scrolling Spectrogram · Scroll to adjust Contrast Floor (-60..-90 dB)">
       <div class="strip-mod-inner">
         <canvas id="strip-spectrogram-canvas"></canvas>
         <span class="strip-canvas-tag">SPEC</span>
+        <div class="strip-inline-bar">
+          <button id="strip-spec-color-chip" class="strip-chip" type="button" title="Cycle Spectrogram palette (Thermal / Spectral / Greyscale)">Therm</button>
+        </div>
       </div>
       <div class="strip-mod-handle" data-resize-mod="spectrogram" title="Drag to resize Spectrogram · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
     <!-- Module: 45° M/S Lissajous Stereo Goniometer -->
-    <div class="strip-mod strip-gonio-box hidden" data-strip-mod="goniometer" title="45° M/S Lissajous Stereo Goniometer / Vectorscope (scales with Strip height)">
+    <div class="strip-mod strip-gonio-box hidden" data-strip-mod="goniometer" title="45° M/S Lissajous Stereo Goniometer · Scroll to trim zoom · Double-click to reset">
       <div class="strip-mod-inner">
         <canvas id="strip-goniometer-canvas"></canvas>
+        <div class="strip-inline-bar">
+          <button id="strip-gonio-agc-chip" class="strip-chip active" type="button" title="Toggle LUFS-calibrated Auto-Gain">AGC</button>
+        </div>
       </div>
     </div>
 
     <!-- Module: Per-Frequency Stereo Pan & Driver-Balance Field (L <-> R) -->
-    <div class="strip-mod strip-resizable strip-pan-box hidden" data-strip-mod="pan_field" title="Stereo Pan & Driver-Balance Field (L <-> R across frequency)">
+    <div class="strip-mod strip-resizable strip-pan-box hidden" data-strip-mod="pan_field" title="Stereo Pan & Driver-Balance Field · Double-click to clear drift hold">
       <div class="strip-mod-inner">
         <canvas id="strip-pan-canvas"></canvas>
         <span class="strip-canvas-tag">PAN</span>
+        <div class="strip-inline-bar">
+          <button id="strip-pan-hold-chip" class="strip-chip active" type="button" title="Toggle peak-drift hold line">Hold</button>
+        </div>
       </div>
       <div class="strip-mod-handle" data-resize-mod="pan_field" title="Drag to resize Stereo Pan Field · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
-    <!-- Module: Dual-Envelope & Option A Additive RGB Scrolling Waveform -->
-    <div class="strip-mod strip-resizable strip-wave-box hidden" data-strip-mod="waveform" title="Dual-Envelope & True Additive RGB Scrolling Waveform (drag right handle to stretch super long)">
+    <!-- Module: Dual-Envelope & FlatLine Pro Spectral Core Scrolling Waveform -->
+    <div class="strip-mod strip-resizable strip-wave-box hidden" data-strip-mod="waveform" title="Dual-Envelope & Spectral RGB Waveform · Scroll to adjust live Visual Trim · Double-click to reset 0 dB">
       <div class="strip-mod-inner">
         <canvas id="strip-waveform-canvas"></canvas>
         <span class="strip-canvas-tag">WAVE</span>
+        <div class="strip-inline-bar strip-inline-wf">
+          <button id="strip-wf-trim-dec" class="strip-chip" type="button" title="Visual Trim −1 dB">−</button>
+          <button id="strip-wf-trim-val" class="strip-chip" type="button" title="Visual Trim · Double-click to reset 0 dB">0dB</button>
+          <button id="strip-wf-trim-inc" class="strip-chip" type="button" title="Visual Trim +1 dB">+</button>
+          <button id="strip-wf-zoom-chip" class="strip-chip" type="button" title="Cycle Waveform time window (2s–2m)">5s</button>
+          <button id="strip-wf-ch-chip" class="strip-chip" type="button" title="Cycle Waveform channels (Mono / Stereo / Mid-Side)">M</button>
+        </div>
       </div>
       <div class="strip-mod-handle" data-resize-mod="waveform" title="Drag to resize Waveform · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
     <!-- Module: Live Impulse Response Debugger (Phase Engine Visualizer) -->
-    <div class="strip-mod strip-resizable strip-ir-box hidden" data-strip-mod="impulse" title="Live Impulse Response Debugger (Causal vs. Linear Phase FIR Pre-Ringing)">
-      <div class="strip-mod-inner">
+    <div class="strip-mod strip-resizable strip-ir-box hidden" data-strip-mod="impulse" title="Impulse Response Debugger · Click to cycle Phase Engine (Natural 2× / Zero Lat / Linear FIR)">
+      <div class="strip-mod-inner" style="cursor:pointer;">
         <canvas id="strip-impulse-canvas"></canvas>
         <span class="strip-canvas-tag">IR</span>
       </div>
@@ -1243,12 +1265,13 @@
       </div>
 
       <button id="strip-meter-tag" class="meter-mode-tag" type="button" title="Cycle ANSI VU+TP / 4× dBTP / EBU R128 LUFS">VU+TP</button>
+      <button id="strip-lufs-base-chip" class="meter-mode-tag strip-base-tag" type="button" title="Cycle 0 VU / LUFS Baseline (-23 to -9 LUFS)">-14</button>
       <button id="strip-clip-btn" class="clip-pill hidden" type="button" title="Click to clean trim clipping">CLIP</button>
       <div class="strip-mod-handle" data-resize-mod="meter" title="Drag to resize Output Meter · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
     <!-- Module: Studio Loudness Block (EBU R128 LUFS + 4× dBTP + PLR Dynamic Range) -->
-    <div class="strip-mod strip-loudness-block hidden" data-strip-mod="loudness" title="ITU-R BS.1770-4 Momentary LUFS · 4× True Peak · PLR Dynamic Range">
+    <div class="strip-mod strip-loudness-block hidden" data-strip-mod="loudness" style="cursor:pointer;" title="ITU-R BS.1770-4 LUFS · 4× dBTP · PLR · Click to cycle LUFS target baseline">
       <div class="strip-stat">
         <span class="strip-stat-lbl">LUFS</span>
         <span id="strip-lufs-val" class="mono strip-stat-val">-∞</span>
@@ -1364,6 +1387,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=24"></script>
+  <script type="module" src="/static/app.js?v=25"></script>
 </body>
 </html>
