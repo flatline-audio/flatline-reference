@@ -560,17 +560,20 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if enabled {
             savedFullFrame = window.frame
             setTrafficLightsVisible(false, animated: true)
-            window.minSize = NSSize(width: 540, height: 68)
-            window.maxSize = NSSize(width: 1200, height: 86)
             window.level = stripAlwaysOnTop ? .floating : .normal
             let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             let stripW: CGFloat = min(760, screenFrame.width - 40)
             let stripH: CGFloat = 68
+            // Lock compact Strip Window size so no empty gaps appear while short (ready to unlock when extensions are added)
+            window.styleMask.remove(.resizable)
+            window.minSize = NSSize(width: stripW, height: stripH)
+            window.maxSize = NSSize(width: stripW, height: stripH)
             let x = screenFrame.origin.x + (screenFrame.width - stripW) * 0.5
             let y = screenFrame.origin.y + 18
             window.setFrame(NSRect(x: x, y: y, width: stripW, height: stripH), display: true, animate: true)
         } else {
             window.level = .normal
+            window.styleMask.insert(.resizable)
             window.maxSize = NSSize(width: 10000, height: 10000)
             window.minSize = NSSize(width: 780, height: 560)
             let restore = savedFullFrame.width >= 780 && savedFullFrame.height >= 560

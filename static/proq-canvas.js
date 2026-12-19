@@ -351,10 +351,11 @@ export class ProQCanvas {
     if (!fftData || fftData.length === 0) return;
     const smoothed = this._smoothArray(fftData, cacheKey, speed);
     const ctx = this.ctx;
+    const p = this._pad();
     const nyquist = sampleRate / 2;
     const binHz = nyquist / smoothed.length;
-    const bottomY = this.height - PAD.bottom;
-    const plotH = this.height - PAD.top - PAD.bottom;
+    const bottomY = this.height - p.bottom;
+    const plotH = Math.max(8, this.height - p.top - p.bottom);
 
     ctx.save();
     ctx.beginPath();
@@ -412,10 +413,11 @@ export class ProQCanvas {
   _drawWebPeakLine(peaks, sampleRate, color) {
     if (!peaks || peaks.length === 0) return;
     const ctx = this.ctx;
+    const p = this._pad();
     const nyquist = sampleRate / 2;
     const binHz = nyquist / peaks.length;
-    const bottomY = this.height - PAD.bottom;
-    const plotH = this.height - PAD.top - PAD.bottom;
+    const bottomY = this.height - p.bottom;
+    const plotH = Math.max(8, this.height - p.top - p.bottom);
 
     ctx.save();
     ctx.beginPath();
@@ -445,8 +447,9 @@ export class ProQCanvas {
   _drawSystemPeakLine(peaks, color) {
     if (!peaks || peaks.length === 0) return;
     const ctx = this.ctx;
-    const bottomY = this.height - PAD.bottom;
-    const plotH = this.height - PAD.top - PAD.bottom;
+    const p = this._pad();
+    const bottomY = this.height - p.bottom;
+    const plotH = Math.max(8, this.height - p.top - p.bottom);
     const n = peaks.length;
 
     ctx.save();
@@ -472,13 +475,14 @@ export class ProQCanvas {
     if (!binsDb || binsDb.length === 0) return;
     const smoothed = this._smoothArray(binsDb, '_smoothSysBins', speed);
     const ctx = this.ctx;
-    const bottomY = this.height - PAD.bottom;
-    const plotH = this.height - PAD.top - PAD.bottom;
+    const p = this._pad();
+    const bottomY = this.height - p.bottom;
+    const plotH = Math.max(8, this.height - p.top - p.bottom);
     const n = smoothed.length;
 
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(PAD.left, bottomY);
+    ctx.moveTo(p.left, bottomY);
     for (let i = 0; i < n; i++) {
       const freq = Math.pow(10, LOG_MIN + ((LOG_MAX - LOG_MIN) * i) / (n - 1));
       const x = this.freqToX(freq);
@@ -487,7 +491,7 @@ export class ProQCanvas {
       const y = bottomY - norm * plotH * 0.92;
       ctx.lineTo(x, y);
     }
-    ctx.lineTo(this.width - PAD.right, bottomY);
+    ctx.lineTo(this.width - p.right, bottomY);
     ctx.closePath();
     ctx.fillStyle = color;
     ctx.fill();
@@ -590,6 +594,14 @@ export class ProQCanvas {
           this._drawSystemPeakLine(peaks, c.accent);
         }
       }
+    }
+
+    // Compact Strip Window mode: show ONLY the clean Final Result curve (plus optional Live FFT behind it)
+    if (this.compactMode) {
+      const outColor = state.masterBypass ? c.raw : c.accent;
+      this._drawCurve(curves.outputDb, outColor, 2.2, [], 0.12);
+      ctx.restore();
+      return curves;
     }
 
     // Tonal Balance Tilt Slope Guide (optional overlay over FFT)

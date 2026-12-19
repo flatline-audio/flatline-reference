@@ -5,6 +5,17 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.2.1] — 2026-12-19
+
+### Fixed — Strip Window FFT, Final-Result-Only Graph, Locked Size & Static Zero-Jitter Sliders
+- **Fixed Inverted FFT in Strip Window:** Updated `_drawWebSpectrum`, `_drawSystemSpectrum`, and peak-hold renderers to use compact Strip padding instead of full-window padding so live FFT rises cleanly upward from the bottom edge.
+- **Clean Final-Result-Only Strip Graph:** Strip Window now displays only the clean **Final Result** curve (plus optional Live FFT behind it) so it stays uncluttered even when all reference curves are shown on the main window.
+- **Non-Resizable Compact Strip Window:** Locked the short compact Strip Window (`760 × 68 px`) so stretching it never creates empty gaps (ready to unlock dynamically when future strip extensions are added).
+- **Balanced Strip Window Toggle Icon:** Redesigned the top-right Strip Window SVG icon with clean breathing space between the downward arrow and the compact pill bar below it.
+- **Static Zero-Jitter Sliders:** Locked `#drywet-val`, `#trim-val`, and `#headroom-val` to fixed tabular widths (`font-variant-numeric: tabular-nums`) so scrubbing `Mix` (`0%`–`100%`) or `Trim` never shifts the slider track or neighboring dock controls under the cursor.
+
+---
+
 ## [v1.2.0] — 2026-12-19
 
 ### Added — Strip Window Mode, Butter-Smooth Sliders & Click-to-Edit Numeric Readouts
