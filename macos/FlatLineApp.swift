@@ -430,8 +430,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 let minW = CGFloat((body["minWidth"] as? Double) ?? 560.0)
                 let idealW = CGFloat((body["idealWidth"] as? Double) ?? 760.0)
                 let maxW = CGFloat((body["maxWidth"] as? Double) ?? 760.0)
-                let resizable = (body["resizable"] as? Bool) ?? false
-                self.updateStripWindowConstraints(minW: minW, idealW: idealW, maxW: maxW, resizable: resizable)
+                let idealH = CGFloat((body["idealHeight"] as? Double) ?? 68.0)
+                let resizable = (body["resizable"] as? Bool) ?? true
+                let animate = (body["animate"] as? Bool) ?? true
+                self.updateStripWindowConstraints(minW: minW, idealW: idealW, maxW: maxW, idealH: idealH, resizable: resizable, animate: animate)
 
             case "showNativePopupMenu":
                 let kind = (body["kind"] as? String) ?? "modules"
@@ -597,18 +599,18 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
-    private func updateStripWindowConstraints(minW: CGFloat, idealW: CGFloat, maxW: CGFloat, resizable: Bool) {
+    private func updateStripWindowConstraints(minW: CGFloat, idealW: CGFloat, maxW: CGFloat, idealH: CGFloat, resizable: Bool, animate: Bool) {
         let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let capW = screenFrame.width - 28
-        let stripH: CGFloat = 68
+        let capW = screenFrame.width - 24
+        let stripH = min(220, max(68, idealH))
         let clampedIdeal = min(capW, max(380, idealW))
         let clampedMin = min(clampedIdeal, max(380, minW))
         let clampedMax = min(capW, max(clampedIdeal, maxW))
 
-        if resizable && clampedMax > clampedMin + 10 {
+        if resizable {
             window.styleMask.insert(.resizable)
-            window.minSize = NSSize(width: clampedMin, height: stripH)
-            window.maxSize = NSSize(width: clampedMax, height: stripH)
+            window.minSize = NSSize(width: clampedMin, height: 68)
+            window.maxSize = NSSize(width: clampedMax, height: 220)
         } else {
             window.styleMask.remove(.resizable)
             window.minSize = NSSize(width: clampedIdeal, height: stripH)
@@ -616,34 +618,43 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
 
         let cur = window.frame
-        var newX = cur.origin.x + (cur.width - clampedIdeal) * 0.5
-        newX = max(screenFrame.origin.x + 12, min(screenFrame.maxX - clampedIdeal - 12, newX))
-        window.setFrame(NSRect(x: newX, y: cur.origin.y, width: clampedIdeal, height: stripH), display: true, animate: true)
+        var newX = cur.origin.x
+        if newX + clampedIdeal > screenFrame.maxX - 10 {
+            newX = max(screenFrame.origin.x + 10, screenFrame.maxX - clampedIdeal - 10)
+        }
+        // Keep top edge anchored when resizing height downward
+        let topY = cur.origin.y + cur.height
+        var newY = topY - stripH
+        newY = max(screenFrame.origin.y + 8, min(screenFrame.maxY - stripH - 8, newY))
+        window.setFrame(NSRect(x: newX, y: newY, width: clampedIdeal, height: stripH), display: true, animate: animate)
     }
 
-    private func showNativePopupMenu(kind: String, items: [[String: Any]]) {
-        let menu = NSMenu(title: kind)
+    private func buildNativeMenu(title: String, kind: String, items: [[String: Any]]) -> NSMenu {
+        let menu = NSMenu(title: title)
         menu.autoenablesItems = false
         for raw in items {
             if (raw["separator"] as? Bool) == true {
                 menu.addItem(NSMenuItem.separator())
                 continue
             }
-            let title = (raw["title"] as? String) ?? ""
+            let itemTitle = (raw["title"] as? String) ?? ""
             let subtitle = (raw["subtitle"] as? String) ?? ""
             let itemId = (raw["id"] as? String) ?? ""
             let checked = (raw["checked"] as? Bool) ?? false
             let disabled = (raw["disabled"] as? Bool) ?? false
+            let subItems = raw["submenu"] as? [[String: Any]]
+            let subKind = (raw["subKind"] as? String) ?? kind
 
-            let mi = NSMenuItem(title: title, action: disabled ? nil : #selector(handleNativePopupClick(_:)), keyEquivalent: "")
-            mi.target = disabled ? nil : self
-            mi.isEnabled = !disabled
+            let hasSub = (subItems != nil && !(subItems!.isEmpty))
+            let mi = NSMenuItem(title: itemTitle, action: (disabled || hasSub) ? nil : #selector(handleNativePopupClick(_:)), keyEquivalent: "")
+            mi.target = (disabled || hasSub) ? nil : self
+            mi.isEnabled = !disabled || hasSub
             mi.state = checked ? .on : .off
             mi.representedObject = ["kind": kind, "id": itemId]
 
             if !subtitle.isEmpty {
                 let attr = NSMutableAttributedString(
-                    string: title,
+                    string: itemTitle,
                     attributes: [
                         .font: NSFont.systemFont(ofSize: 12.5, weight: disabled ? .semibold : .medium),
                         .foregroundColor: disabled ? NSColor.secondaryLabelColor : NSColor.labelColor,
@@ -658,8 +669,16 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 ))
                 mi.attributedTitle = attr
             }
+            if let children = subItems, !children.isEmpty {
+                mi.submenu = buildNativeMenu(title: itemTitle, kind: subKind, items: children)
+            }
             menu.addItem(mi)
         }
+        return menu
+    }
+
+    private func showNativePopupMenu(kind: String, items: [[String: Any]]) {
+        let menu = buildNativeMenu(title: kind, kind: kind, items: items)
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 

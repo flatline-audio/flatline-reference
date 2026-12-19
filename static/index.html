@@ -943,9 +943,32 @@
               <button id="toggle-autohide-side-btn" class="mac-switch" aria-label="Toggle Auto-Hide Sidebar"></button>
             </div>
 
-            <!-- Dedicated Strip Window Modules Section with Algorithm Descriptions -->
-            <div class="settings-subhead" style="margin-top:8px;">Strip Window Modules &amp; Metering Algorithms</div>
-            <div class="setting-desc" style="margin-top:-4px; margin-bottom:6px;">Toggle modules inside the floating Strip Window. Enabling stretchable visual analyzers unlocks elastic resizing with zero dead gaps. Also accessible via the <strong>⊞</strong> button directly on the Strip Window.</div>
+            <!-- Dedicated Strip Window Color Mode & Modules Section -->
+            <div class="settings-subhead" style="margin-top:8px;">Strip Window Color Mode &amp; Modules</div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">Strip Meter Color Mode</span>
+                <span id="settings-strip-color-desc" class="setting-desc">True frequency-mapped RGB: Bass = Red → Mids = Emerald → Highs = Cyan/Blue.</span>
+              </div>
+              <select id="settings-strip-color-select" class="select-clean">
+                <option value="rgb">RGB (Spectral)</option>
+                <option value="dj3">3-Band Split (DJ)</option>
+                <option value="greyscale">Greyscale</option>
+                <option value="thermal">Thermal / Inferno</option>
+                <option value="phosphor">Phosphor Scope</option>
+                <option value="nordic">Nordic Ice</option>
+                <option value="theme">Theme Sync</option>
+                <option value="custom">Custom…</option>
+              </select>
+            </div>
+            <div id="settings-strip-custom-colors" class="strip-custom-colors-row hidden">
+              <label class="strip-color-pick"><span>Low</span><input id="strip-cust-low" type="color" value="#f43f5e" /></label>
+              <label class="strip-color-pick"><span>Mid</span><input id="strip-cust-mid" type="color" value="#a855f7" /></label>
+              <label class="strip-color-pick"><span>High</span><input id="strip-cust-high" type="color" value="#38bdf8" /></label>
+              <label class="strip-color-pick"><span>Peak</span><input id="strip-cust-peak" type="color" value="#fde047" /></label>
+            </div>
+
+            <div class="setting-desc" style="margin-top:2px; margin-bottom:6px;">Toggle modules inside the floating Strip Window, or drag any module's right edge (and bottom edge) to resize freely. Also accessible via the <strong>⊞</strong> button directly on the Strip Window.</div>
             <div id="settings-strip-modules-list" class="strip-modules-settings-list"></div>
           </section>
 
@@ -1091,53 +1114,43 @@
        ============================================================ -->
   <div id="strip-window" class="strip-window hidden" aria-label="FlatLine Reference Strip Window">
     <!-- Module: Reference EQ Preview (Final Result Curve Only — FFT Separated) -->
-    <div class="strip-mod strip-stretch strip-graph-box" data-strip-mod="eq" title="Reference EQ Preview (Final Result magnitude only)">
-      <canvas id="strip-eq-canvas"></canvas>
-      <span class="strip-canvas-tag">EQ</span>
+    <div class="strip-mod strip-resizable strip-graph-box" data-strip-mod="eq" title="Reference EQ Preview (Final Result magnitude only)">
+      <div class="strip-mod-inner">
+        <canvas id="strip-eq-canvas"></canvas>
+        <span class="strip-canvas-tag">EQ</span>
+      </div>
+      <div class="strip-mod-handle" data-resize-mod="eq" title="Drag to resize EQ Preview · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
     <!-- Module: Dedicated 32-Band IEC 61260 1/3-Octave RTA / FFT -->
-    <div class="strip-mod strip-stretch strip-rta-box" data-strip-mod="rta" title="32-Band IEC 61260 1/3-Octave Hann-Windowed FFT RTA">
-      <canvas id="strip-rta-canvas"></canvas>
-      <span class="strip-canvas-tag">RTA</span>
+    <div class="strip-mod strip-resizable strip-rta-box" data-strip-mod="rta" title="32-Band IEC 61260 1/3-Octave Hann-Windowed FFT RTA">
+      <div class="strip-mod-inner">
+        <canvas id="strip-rta-canvas"></canvas>
+        <span class="strip-canvas-tag">RTA</span>
+      </div>
+      <div class="strip-mod-handle" data-resize-mod="rta" title="Drag to resize 32-Band RTA · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
     <!-- Module: 45° M/S Lissajous Stereo Goniometer -->
-    <div class="strip-mod strip-gonio-box hidden" data-strip-mod="goniometer" title="45° M/S Lissajous Stereo Goniometer / Vectorscope">
-      <canvas id="strip-goniometer-canvas"></canvas>
+    <div class="strip-mod strip-gonio-box hidden" data-strip-mod="goniometer" title="45° M/S Lissajous Stereo Goniometer / Vectorscope (scales with Strip height)">
+      <div class="strip-mod-inner">
+        <canvas id="strip-goniometer-canvas"></canvas>
+      </div>
     </div>
 
-    <!-- Module: Dual-Envelope Peak + RMS Scrolling Waveform -->
-    <div class="strip-mod strip-stretch strip-wave-box hidden" data-strip-mod="waveform" title="Dual-Envelope Peak + RMS Scrolling Waveform">
-      <canvas id="strip-waveform-canvas"></canvas>
-      <span class="strip-canvas-tag">WAVE</span>
+    <!-- Module: Dual-Envelope & Spectral Scrolling Waveform -->
+    <div class="strip-mod strip-resizable strip-wave-box hidden" data-strip-mod="waveform" title="Dual-Envelope & Spectral Scrolling Waveform (drag right handle to stretch super long)">
+      <div class="strip-mod-inner">
+        <canvas id="strip-waveform-canvas"></canvas>
+        <span class="strip-canvas-tag">WAVE</span>
+      </div>
+      <div class="strip-mod-handle" data-resize-mod="waveform" title="Drag to resize Waveform · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
-    <!-- Module: Stereo Twin Analog VU / dBTP / LUFS Output Metering -->
-    <div class="strip-mod strip-meter-group" data-strip-mod="meter">
-      <div id="strip-vu-wrap" class="vu-analog-wrap">
-        <div class="vu-dial-box strip-vu-dial">
-          <svg class="vu-svg" viewBox="0 0 88 28">
-            <defs><clipPath id="svu-clip-l"><rect x="0" y="0" width="88" height="28" rx="5" /></clipPath></defs>
-            <g clip-path="url(#svu-clip-l)">
-              <text x="5" y="9" fill="currentColor" fill-opacity="0.48" font-size="6.5" font-weight="700">L</text>
-              <path d="M 18.1 24.9 A 42 42 0 0 1 54.2 17.3" fill="none" stroke="currentColor" stroke-opacity="0.32" stroke-width="1.2" stroke-linecap="round" />
-              <path d="M 54.8 17.4 A 42 42 0 0 1 69.9 24.9" fill="none" stroke="#fb7185" stroke-opacity="0.92" stroke-width="1.8" stroke-linecap="round" />
-              <line id="strip-vu-needle-l" x1="44" y1="58" x2="44" y2="15" stroke="var(--text)" stroke-width="1.3" stroke-linecap="round" transform="rotate(-38 44 58)" />
-            </g>
-          </svg>
-        </div>
-        <div class="vu-dial-box strip-vu-dial">
-          <svg class="vu-svg" viewBox="0 0 88 28">
-            <defs><clipPath id="svu-clip-r"><rect x="0" y="0" width="88" height="28" rx="5" /></clipPath></defs>
-            <g clip-path="url(#svu-clip-r)">
-              <text x="5" y="9" fill="currentColor" fill-opacity="0.48" font-size="6.5" font-weight="700">R</text>
-              <path d="M 18.1 24.9 A 42 42 0 0 1 54.2 17.3" fill="none" stroke="currentColor" stroke-opacity="0.32" stroke-width="1.2" stroke-linecap="round" />
-              <path d="M 54.8 17.4 A 42 42 0 0 1 69.9 24.9" fill="none" stroke="#fb7185" stroke-opacity="0.92" stroke-width="1.8" stroke-linecap="round" />
-              <line id="strip-vu-needle-r" x1="44" y1="58" x2="44" y2="15" stroke="var(--text)" stroke-width="1.3" stroke-linecap="round" transform="rotate(-38 44 58)" />
-            </g>
-          </svg>
-        </div>
+    <!-- Module: Adaptive Centered Stereo Twin Analog VU / dBTP / LUFS Output Metering -->
+    <div class="strip-mod strip-resizable strip-meter-group" data-strip-mod="meter">
+      <div id="strip-vu-wrap" class="strip-vu-canvas-box">
+        <canvas id="strip-vu-canvas"></canvas>
       </div>
 
       <div id="strip-bars-wrap" class="meter-bars-wrap strip-bars-wrap hidden">
@@ -1153,6 +1166,7 @@
 
       <button id="strip-meter-tag" class="meter-mode-tag" type="button" title="Cycle ANSI VU+TP / 4× dBTP / EBU R128 LUFS">VU+TP</button>
       <button id="strip-clip-btn" class="clip-pill hidden" type="button" title="Click to clean trim clipping">CLIP</button>
+      <div class="strip-mod-handle" data-resize-mod="meter" title="Drag to resize Output Meter · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
     <!-- Module: Studio Loudness Block (EBU R128 LUFS + 4× dBTP + PLR Dynamic Range) -->
@@ -1232,6 +1246,11 @@
         </svg>
       </button>
     </div>
+
+    <!-- Bottom Vertical Height Resize Handle (68px -> 200px) -->
+    <div id="strip-height-handle" class="strip-height-handle" title="Drag vertically to resize Strip Window height (68–200 px) · Double-click to reset">
+      <span id="strip-height-badge" class="strip-size-badge"></span>
+    </div>
   </div>
 
   <!-- Web fallback popover for Strip Menus (native macOS uses NSMenu outside the 68px window) -->
@@ -1247,6 +1266,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=21"></script>
+  <script type="module" src="/static/app.js?v=22"></script>
 </body>
 </html>

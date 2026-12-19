@@ -584,10 +584,35 @@ export class ProQCanvas {
       }
     }
 
-    // Compact Strip Window mode: dedicated Reference EQ Preview ONLY (FFT is separated into its own 32-Band RTA module)
+    // Compact Strip Window mode: dedicated Reference EQ Preview ONLY (FFT separated into 32-Band RTA)
+    // Adapts to Strip Meter Color Palette & reveals dB/Hz scale labels when Strip Window is resized taller
     if (this.compactMode) {
-      const outColor = state.masterBypass ? c.raw : c.accent;
-      this._drawCurve(curves.outputDb, outColor, 2.2, [], 0.14);
+      const stripPal = telemetry?.stripPalette;
+      const tall = this.height >= 92;
+      if (tall) {
+        ctx.save();
+        ctx.fillStyle = c.muted;
+        ctx.globalAlpha = 0.65;
+        ctx.font = `600 9.5px ${c.mono}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(`+${this.dbRange}`, p.left + 3, p.top + 12);
+        ctx.fillText('0 dB', p.left + 3, this.dbToY(0) - 5);
+        ctx.fillText(`-${this.dbRange}`, p.left + 3, this.height - p.bottom - 5);
+        ctx.textAlign = 'center';
+        ctx.fillText('100', this.freqToX(100), this.height - p.bottom - 4);
+        ctx.fillText('1k', this.freqToX(1000), this.height - p.bottom - 4);
+        ctx.fillText('10k', this.freqToX(10000), this.height - p.bottom - 4);
+        ctx.restore();
+      }
+      let outStroke = state.masterBypass ? c.raw : c.accent;
+      if (!state.masterBypass && stripPal && stripPal.id !== 'theme') {
+        const grad = ctx.createLinearGradient(p.left, 0, this.width - p.right, 0);
+        grad.addColorStop(0, stripPal.low);
+        grad.addColorStop(0.5, stripPal.mid);
+        grad.addColorStop(1, stripPal.high);
+        outStroke = grad;
+      }
+      this._drawCurve(curves.outputDb, outStroke, 2.2, [], 0.14);
       ctx.restore();
       return curves;
     }

@@ -1,6 +1,14 @@
 import { WebAudioEngine, computeAllCurves } from './dsp-web.js';
 import { BAND_COLORS, ProQCanvas, formatFreq } from './proq-canvas.js';
-import { RtaMeterCanvas, GoniometerCanvas, WaveformCanvas } from './strip-meters.js';
+import {
+  STRIP_COLOR_MODES,
+  resolveStripPalette,
+  computeBandEnergiesFromRta,
+  RtaMeterCanvas,
+  GoniometerCanvas,
+  WaveformCanvas,
+  StereoVuCanvas,
+} from './strip-meters.js';
 
 const STRIP_MODULE_DEFS = [
   {
@@ -157,6 +165,35 @@ function loadSavedCustomTheme() {
   }
 }
 
+function loadStripLayout() {
+  const defaultWidths = { eq: 162, rta: 170, waveform: 220, meter: 204 };
+  try {
+    const saved = JSON.parse(localStorage.getItem('flatline_strip_layout_v1') || '{}');
+    return {
+      widths: { ...defaultWidths, ...(saved.widths || {}) },
+      height: typeof saved.height === 'number' ? Math.max(68, Math.min(200, saved.height)) : 68,
+    };
+  } catch {
+    return { widths: defaultWidths, height: 68 };
+  }
+}
+
+function loadStripCustomColors() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('flatline_strip_custom_colors_v1') || '{}');
+    return {
+      low: saved.low || '#f43f5e',
+      mid: saved.mid || '#a855f7',
+      high: saved.high || '#38bdf8',
+      peak: saved.peak || '#fde047',
+    };
+  } catch {
+    return { low: '#f43f5e', mid: '#a855f7', high: '#38bdf8', peak: '#fde047' };
+  }
+}
+
+const initialStripLayout = loadStripLayout();
+
 const state = {
   theme: localStorage.getItem('flatline_theme') || 'obsidian',
   customTheme: loadSavedCustomTheme(),
@@ -173,6 +210,10 @@ const state = {
   stripAlwaysOnTop: localStorage.getItem('flatline_strip_ontop') !== 'false',
   minimizeToStrip: localStorage.getItem('flatline_min_to_strip') !== 'false',
   stripModules: loadStripModules(),
+  stripWidths: initialStripLayout.widths,
+  stripHeight: initialStripLayout.height,
+  stripColorMode: localStorage.getItem('flatline_strip_color_mode_v1') || 'rgb',
+  stripCustomColors: loadStripCustomColors(),
   quickHeadphones: [],
   engineMode: 'standalone', // 'standalone' | 'system'
 
@@ -224,6 +265,7 @@ let stripCanvas = null;
 let stripRtaCanvas = null;
 let stripGonioCanvas = null;
 let stripWaveCanvas = null;
+let stripVuCanvas = null;
 let webAudioRafId = null;
 let dspSyncTimer = null;
 let toastTimer = null;
@@ -563,51 +605,106 @@ function resizeAllStripCanvases() {
   stripRtaCanvas?.resize();
   stripGonioCanvas?.resize();
   stripWaveCanvas?.resize();
+  stripVuCanvas?.resize();
 }
 
+function saveStripLayout() {
+  try {
+    localStorage.setItem(
+      'flatline_strip_layout_v1',
+      JSON.stringify({ widths: state.stripWidths, height: state.stripHeight })
+    );
+  } catch {}
+}
+
+function applyStripColorMode(modeId, announce = false) {
+  const def = STRIP_COLOR_MODES.find((m) => m.id === modeId) || STRIP_COLOR_MODES[0];
+  state.stripColorMode = def.id;
+  localStorage.setItem('flatline_strip_color_mode_v1', def.id);
+  if ($('settings-strip-color-select')) $('settings-strip-color-select').value = def.id;
+  if ($('settings-strip-color-desc')) $('settings-strip-color-desc').textContent = def.desc;
+  $('settings-strip-custom-colors')?.classList.toggle('hidden', def.id !== 'custom');
+  if (announce) showToast(`Strip Color Mode: ${def.name}`);
+}
+
+function syncStripCustomColorInputs() {
+  const c = state.stripCustomColors;
+  if ($('strip-cust-low')) $('strip-cust-low').value = c.low;
+  if ($('strip-cust-mid')) $('strip-cust-mid').value = c.mid;
+  if ($('strip-cust-high')) $('strip-cust-high').value = c.high;
+  if ($('strip-cust-peak')) $('strip-cust-peak').value = c.peak;
+}
+
+const STRIP_RESIZE_LIMITS = {
+  eq: { min: 100, def: 162, max: 480 },
+  rta: { min: 110, def: 170, max: 520 },
+  waveform: { min: 120, def: 220, max: 760 },
+  meter: { min: 164, def: 204, max: 320 },
+};
+
 function computeStripLayoutBounds() {
-  // Base right cluster (profile pill + ON + ⊞ + pin + expand) + padding
+  const innerH = Math.max(50, state.stripHeight - 14);
+  let idealW = 328; // right cluster + padding
   let minW = 310;
-  let idealW = 326;
-  let maxW = 326;
-  let hasStretch = false;
-  let activeCount = 0;
+  let maxW = 340;
 
   for (const m of STRIP_MODULE_DEFS) {
     if (!state.stripModules[m.id]) continue;
-    activeCount++;
-    minW += m.minW + 10;
-    idealW += m.idealW + 10;
-    maxW += m.maxW + 10;
-    if (m.stretch) hasStretch = true;
+    let w = m.idealW;
+    let mn = m.minW;
+    let mx = m.maxW;
+    if (m.id === 'goniometer') {
+      w = innerH;
+      mn = innerH;
+      mx = innerH;
+    } else if (STRIP_RESIZE_LIMITS[m.id]) {
+      const lim = STRIP_RESIZE_LIMITS[m.id];
+      w = Math.max(lim.min, Math.min(lim.max, state.stripWidths[m.id] || lim.def));
+      mn = lim.min;
+      mx = lim.max;
+    }
+    idealW += w + 10;
+    minW += mn + 10;
+    maxW += mx + 10;
   }
 
-  // Only unlock resizing when stretchable analyzers are present or modules overflow compact width
-  const resizable = hasStretch || idealW > 780;
   return {
     minWidth: Math.round(minW),
     idealWidth: Math.round(idealW),
-    maxWidth: Math.round(resizable ? Math.max(idealW + 120, maxW) : idealW),
-    resizable,
-    activeCount,
+    maxWidth: Math.round(Math.max(idealW + 80, maxW)),
+    idealHeight: Math.round(state.stripHeight),
+    resizable: true,
   };
 }
 
-function applyStripModulesLayout(syncNative = true) {
+function applyStripModulesLayout(syncNative = true, animate = true) {
+  const innerH = Math.max(50, state.stripHeight - 14);
   for (const m of STRIP_MODULE_DEFS) {
     const on = !!state.stripModules[m.id];
     const el = document.querySelector(`.strip-mod[data-strip-mod="${m.id}"]`);
-    if (el) el.classList.toggle('hidden', !on);
+    if (el) {
+      el.classList.toggle('hidden', !on);
+      if (on) {
+        if (m.id === 'goniometer') {
+          el.style.width = `${Math.round(innerH)}px`;
+        } else if (STRIP_RESIZE_LIMITS[m.id]) {
+          const lim = STRIP_RESIZE_LIMITS[m.id];
+          const w = Math.max(lim.min, Math.min(lim.max, state.stripWidths[m.id] || lim.def));
+          el.style.width = `${Math.round(w)}px`;
+        }
+      }
+    }
     const sw = document.querySelector(`.strip-mod-switch[data-strip-mod="${m.id}"]`);
     if (sw) sw.classList.toggle('on', on);
   }
   localStorage.setItem('flatline_strip_modules_v1', JSON.stringify(state.stripModules));
+  saveStripLayout();
   if (syncNative && state.stripMode) {
     const bounds = computeStripLayoutBounds();
-    postNativeWindow({ action: 'updateStripLayout', ...bounds });
+    postNativeWindow({ action: 'updateStripLayout', ...bounds, animate });
   }
   requestAnimationFrame(resizeAllStripCanvases);
-  setTimeout(resizeAllStripCanvases, 240);
+  if (animate) setTimeout(resizeAllStripCanvases, 240);
 }
 
 function toggleStripModule(modId, announce = false) {
@@ -690,11 +787,15 @@ function showStripMenu(kind, items, anchorEl) {
     }
     const chk = document.createElement('span');
     chk.style.color = 'var(--accent)';
-    chk.textContent = item.checked ? '✓' : '';
+    chk.textContent = item.submenu ? '▸' : (item.checked ? '✓' : '');
     btn.append(left, chk);
     if (!item.disabled) {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (item.submenu) {
+          showStripMenu(item.subKind || kind, item.submenu, anchorEl);
+          return;
+        }
         closeStripWebPopover();
         handleStripPopupSelection(kind, item.id);
       });
@@ -711,9 +812,24 @@ function showStripMenu(kind, items, anchorEl) {
 }
 
 function openStripModulesMenu(anchorEl) {
+  const activeColor = STRIP_COLOR_MODES.find((c) => c.id === state.stripColorMode) || STRIP_COLOR_MODES[0];
+  const colorSubmenu = STRIP_COLOR_MODES.map((c) => ({
+    id: c.id,
+    title: c.name,
+    subtitle: c.desc,
+    checked: c.id === state.stripColorMode,
+  }));
+
   const items = [
-    { id: '_hdr', title: 'Strip Window Modules', subtitle: 'Toggle meters & controls (elastic modules unlock resizing)', disabled: true },
+    {
+      id: '_color_sub',
+      title: `Meter Color: ${activeColor.name}`,
+      subtitle: 'Applies to EQ, RTA, Waveform, Goniometer, VU, Loudness & Correlation',
+      subKind: 'color',
+      submenu: colorSubmenu,
+    },
     { separator: true },
+    { id: '_hdr', title: 'Strip Window Modules', subtitle: 'Drag any module edge (⋮) or bottom bar to resize freely', disabled: true },
     ...STRIP_MODULE_DEFS.map((m) => ({
       id: m.id,
       title: m.name,
@@ -761,6 +877,14 @@ function openStripProfileMenu(anchorEl) {
 }
 
 function handleStripPopupSelection(kind, id) {
+  if (kind === 'color') {
+    applyStripColorMode(id, true);
+    if (id === 'custom') {
+      applyStripWindow(false);
+      setTimeout(() => openSettingsModal('appearance'), 240);
+    }
+    return;
+  }
   if (kind === 'modules') {
     toggleStripModule(id, true);
     return;
@@ -2051,10 +2175,112 @@ function bindAllEvents() {
     }
   });
   window.addEventListener('resize', () => {
-    if (state.stripMode) resizeAllStripCanvases();
+    if (state.stripMode) {
+      // Sync height when user resizes native Strip Window vertically from macOS edges
+      const h = Math.max(68, Math.min(200, Math.round(window.innerHeight)));
+      if (Math.abs(h - state.stripHeight) >= 2) {
+        state.stripHeight = h;
+        const gEl = document.querySelector('.strip-mod[data-strip-mod="goniometer"]');
+        if (gEl && state.stripModules.goniometer) {
+          gEl.style.width = `${Math.max(50, h - 14)}px`;
+        }
+        saveStripLayout();
+      }
+      resizeAllStripCanvases();
+    }
   });
+
+  // Per-module right-edge drag handles (Strip Window follows module resizing automatically!)
+  document.querySelectorAll('.strip-mod-handle').forEach((handle) => {
+    const modId = handle.dataset.resizeMod;
+    const lim = STRIP_RESIZE_LIMITS[modId];
+    if (!lim) return;
+    const badge = handle.querySelector('.strip-size-badge');
+
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      handle.setPointerCapture(e.pointerId);
+      handle.classList.add('dragging');
+      const startX = e.clientX;
+      const startW = state.stripWidths[modId] || lim.def;
+      if (badge) badge.textContent = `${Math.round(startW)} px`;
+
+      const onMove = (ev) => {
+        const nextW = Math.max(lim.min, Math.min(lim.max, Math.round(startW + (ev.clientX - startX))));
+        state.stripWidths[modId] = nextW;
+        if (badge) badge.textContent = `${nextW} px`;
+        applyStripModulesLayout(true, false);
+      };
+      const onUp = () => {
+        handle.classList.remove('dragging');
+        handle.removeEventListener('pointermove', onMove);
+        handle.removeEventListener('pointerup', onUp);
+        handle.removeEventListener('pointercancel', onUp);
+      };
+      handle.addEventListener('pointermove', onMove);
+      handle.addEventListener('pointerup', onUp);
+      handle.addEventListener('pointercancel', onUp);
+    });
+
+    handle.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      state.stripWidths[modId] = lim.def;
+      applyStripModulesLayout(true, true);
+      showToast(`Reset ${modId.toUpperCase()} width to ${lim.def} px`);
+    });
+  });
+
+  // Bottom vertical height drag handle (68px -> 200px)
+  const shHandle = $('strip-height-handle');
+  const shBadge = $('strip-height-badge');
+  if (shHandle) {
+    shHandle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      shHandle.setPointerCapture(e.pointerId);
+      shHandle.classList.add('dragging');
+      const startY = e.clientY;
+      const startH = state.stripHeight;
+      if (shBadge) shBadge.textContent = `${Math.round(startH)} px`;
+
+      const onMove = (ev) => {
+        const nextH = Math.max(68, Math.min(200, Math.round(startH + (ev.clientY - startY))));
+        state.stripHeight = nextH;
+        if (shBadge) shBadge.textContent = `${nextH} px`;
+        applyStripModulesLayout(true, false);
+      };
+      const onUp = () => {
+        shHandle.classList.remove('dragging');
+        shHandle.removeEventListener('pointermove', onMove);
+        shHandle.removeEventListener('pointerup', onUp);
+        shHandle.removeEventListener('pointercancel', onUp);
+      };
+      shHandle.addEventListener('pointermove', onMove);
+      shHandle.addEventListener('pointerup', onUp);
+      shHandle.addEventListener('pointercancel', onUp);
+    });
+    shHandle.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      state.stripHeight = 68;
+      applyStripModulesLayout(true, true);
+      showToast('Strip height reset to 68 px');
+    });
+  }
+
+  // Settings -> Strip Meter Color Mode selector & Custom 4-color pickers
+  $('settings-strip-color-select')?.addEventListener('change', (e) => {
+    applyStripColorMode(e.target.value, true);
+  });
+  for (const [id, key] of [['strip-cust-low', 'low'], ['strip-cust-mid', 'mid'], ['strip-cust-high', 'high'], ['strip-cust-peak', 'peak']]) {
+    $(id)?.addEventListener('input', (e) => {
+      state.stripCustomColors[key] = e.target.value;
+      localStorage.setItem('flatline_strip_custom_colors_v1', JSON.stringify(state.stripCustomColors));
+    });
+  }
+
   $('strip-window')?.addEventListener('mousedown', (e) => {
-    if (e.target.closest('button, select, input')) return;
+    if (e.target.closest('button, select, input, .strip-mod-handle, .strip-height-handle')) return;
     postNativeWindow({ action: 'startDrag' });
   });
 
@@ -2949,15 +3175,18 @@ function tickFrame() {
 
   if (state.stripMode) {
     const active = telemetry?.mode === 'standalone' ? !!telemetry.active : !!telemetry?.running;
+    const stripPal = resolveStripPalette(state.stripColorMode, state.stripCustomColors);
+    const bandEnergies = computeBandEnergiesFromRta(telemetry?.rta);
+
     if (state.stripModules.eq && stripCanvas) {
-      stripCanvas.render(state, telemetry);
+      stripCanvas.render(state, { ...(telemetry || {}), stripPalette: stripPal });
     }
     if (state.stripModules.rta && stripRtaCanvas) {
-      stripRtaCanvas.render(telemetry?.rta, active);
+      stripRtaCanvas.render(telemetry?.rta, active, stripPal);
     }
     if (state.stripModules.goniometer && stripGonioCanvas) {
       const corrVal = telemetry?.corr ?? 1.0;
-      stripGonioCanvas.render(telemetry?.vec, corrVal, active);
+      stripGonioCanvas.render(telemetry?.vec, corrVal, active, stripPal, bandEnergies.centroid);
     }
     if (state.stripModules.waveform && stripWaveCanvas) {
       const pkDb = telemetry?.mode === 'standalone'
@@ -2967,7 +3196,12 @@ function tickFrame() {
         ? Math.max(telemetry.rmsL ?? -90, telemetry.rmsR ?? -90)
         : Math.max(telemetry?.rms_l ?? -90, telemetry?.rms_r ?? -90);
       const isClip = (telemetry?.clipOverDb || telemetry?.clip_over_db || 0) > 0.05;
-      stripWaveCanvas.render(pkDb, rmsDb, isClip, active);
+      stripWaveCanvas.render(pkDb, rmsDb, isClip, active, stripPal, bandEnergies);
+    }
+    if (state.stripModules.meter && state.meterMode === 'vu_tp' && stripVuCanvas) {
+      const vuL = telemetry?.mode === 'standalone' ? (telemetry.vuL ?? -90) : (telemetry?.vu_l ?? -90);
+      const vuR = telemetry?.mode === 'standalone' ? (telemetry.vuR ?? -90) : (telemetry?.vu_r ?? -90);
+      stripVuCanvas.render(vuL, vuR, stripPal);
     }
     if (state.stripModules.loudness) {
       const lufs = telemetry?.lufs ?? -70;
@@ -2975,9 +3209,26 @@ function tickFrame() {
         ? Math.max(telemetry.tpL ?? -90, telemetry.tpR ?? -90)
         : Math.max(telemetry?.tp_l ?? -90, telemetry?.tp_r ?? -90);
       const plr = tp > -60 && lufs > -60 ? Math.max(0, tp - lufs) : null;
-      if ($('strip-lufs-val')) $('strip-lufs-val').textContent = active && lufs > -60 ? lufs.toFixed(1) : '-∞';
-      if ($('strip-tp-val')) $('strip-tp-val').textContent = active && tp > -60 ? tp.toFixed(1) : '-∞';
-      if ($('strip-plr-val')) $('strip-plr-val').textContent = active && plr !== null ? `${plr.toFixed(1)}` : '--';
+      if ($('strip-lufs-val')) {
+        $('strip-lufs-val').textContent = active && lufs > -60 ? lufs.toFixed(1) : '-∞';
+        $('strip-lufs-val').style.color = stripPal.mid;
+      }
+      if ($('strip-tp-val')) {
+        $('strip-tp-val').textContent = active && tp > -60 ? tp.toFixed(1) : '-∞';
+        $('strip-tp-val').style.color = tp > -0.3 ? stripPal.clip : stripPal.high;
+      }
+      if ($('strip-plr-val')) {
+        $('strip-plr-val').textContent = active && plr !== null ? `${plr.toFixed(1)}` : '--';
+        $('strip-plr-val').style.color = stripPal.low;
+      }
+    }
+    // Tint Strip Phase Correlation dot with active meter palette
+    if (state.stripModules.corr && $('strip-corr-dot') && $('strip-corr-val')) {
+      const corrVal = telemetry?.corr ?? 1.0;
+      const cCol = corrVal < 0 ? stripPal.clip : stripPal.high;
+      $('strip-corr-dot').style.background = cCol;
+      $('strip-corr-dot').style.boxShadow = `0 0 8px ${cCol}`;
+      $('strip-corr-val').style.color = cCol;
     }
   } else {
     proqCanvas.render(state, telemetry);
@@ -3017,8 +3268,13 @@ async function init() {
   if ($('strip-waveform-canvas')) {
     stripWaveCanvas = new WaveformCanvas($('strip-waveform-canvas'));
   }
+  if ($('strip-vu-canvas')) {
+    stripVuCanvas = new StereoVuCanvas($('strip-vu-canvas'));
+  }
+  syncStripCustomColorInputs();
+  applyStripColorMode(state.stripColorMode, false);
   renderSettingsStripModules();
-  applyStripModulesLayout(false);
+  applyStripModulesLayout(false, false);
 
   applySidebarMode(state.sidebarAutoHide, false);
 

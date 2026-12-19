@@ -5,6 +5,20 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.1] — 2026-12-19
+
+### Added — Elastic Per-Module Resizing, Vertical Strip Scaling & 8 Pro Meter Color Modes
+- **Per-Module Resize Handles (`⋮`) + Automatic Strip Window Following:** Drag the right edge of **EQ Preview**, **32-Band RTA**, **Scrolling Waveform** (stretch up to `760 px`!), or **Output Meter** directly—the native macOS Strip Window automatically expands/contracts in lockstep with zero empty gaps. Double-click any handle to reset.
+- **Vertical Strip Window Resizing (`68 px → 200 px`):** Drag the bottom edge (or native macOS window border) to expand the Strip Window into a tall studio metering rack. EQ & RTA reveal dB/Hz scale labels, Goniometer scales proportionally as a true square, and custom widths/height persist automatically.
+- **Adaptive Centered Stereo Analog VU Canvas:** Replaced fixed-height SVG VU dials with a dedicated centered HiDPI canvas (`StereoVuCanvas`) anchored cleanly to radius so the twin VU meters never sink when resized tall.
+- **8 Pro Meter Color Modes (Synced Across Every Strip Module):**
+  - **RGB (Spectral)** — real-time frequency-mapped Low/Mid/High colors from live 32-band RTA energy
+  - **3-Band Split (DJ)** — layered Crimson Low · Warm Amber Mid · Electric Blue High
+  - **Greyscale**, **Thermal / Inferno**, **Phosphor Scope**, **Nordic Ice**, **Theme Sync**, and **Custom…** (live Low / Mid / High / Peak pickers)
+  - Accessible both via the **`⊞` Strip Window menu → `Meter Color ▸`** native macOS submenu AND **Settings → Appearance & Window → Strip Meter Color Mode**.
+
+---
+
 ## [v1.3.0] — 2026-12-19
 
 ### Added — Modular Pro Metering Strip Window, Native Strip Menus & Studio RMS FFT Engine
