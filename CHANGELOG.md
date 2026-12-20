@@ -5,6 +5,18 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.6] — 2026-12-20
+
+### Added & Fixed — 3 Independent Native Windows (Main + Strip + Settings) & Direct Tap Auto-Physical Output Fix
+- **3 Independent Native macOS Windows (View Main + Strip Simultaneously!):**
+  - **Main Studio Window (`?view=main`), Floating Strip Metering Window (`?view=strip`), and Dedicated Settings Window (`?view=settings`)** now run as 3 completely independent native macOS windows (`NSWindow`).
+  - You can keep **both** the Main Parametric EQ Window and the Floating Strip Window open side-by-side while mixing, or close either one independently!
+  - Opening **Settings (`⌘,`)** from the Strip Window, Main Window, or macOS Menu Bar always launches a crisp, uncropped `780×580` native Settings Window.
+  - Added real-time cross-window sync (`BroadcastChannel` + `storage` events) so changes to EQ, profiles, themes, Waveform HD tuning, FFT styles, or Output Metering update all open windows instantaneously at 60 FPS.
+- **Direct Tap Auto-Physical Output Fix:** Sorted physical audio outputs above virtual drivers (`BlackHole 2ch`, `ZoomAudioDevice`) and prioritized your active macOS default physical output (`is_default && !is_virtual`, labeled `(Active)`) so Direct Tap Live always routes processed audio straight to your active headphones or speakers instead of silently routing to a virtual sink.
+
+---
+
 ## [v1.3.5] — 2026-12-20
 
 ### Added & Fixed — FlatLine Pro HD 60 FPS Audio-Rate Waveform (8 Shapes), Vertical Output Meters, 5 FFT Styles, Apple-Grouped Option 01 Settings, Option B Tray Menu & Unified Dark Profile Menu

@@ -71,7 +71,7 @@
   - Native Windows desktop wrapper (Edge WebView2 + Windows WASAPI audio routing + `%APPDATA%\FlatLineReference` preset storage + `.ico` icon) via `.github/workflows/build-windows.yml`.
 
 ## Current Release Info
-- **Latest Version:** `v1.3.5`
+- **Latest Version:** `v1.3.6`
 - **Website:** https://flatline-audio.github.io/
 - **GitHub Repo:** https://github.com/flatline-audio/flatline-reference
 - **Project Folder:** `/Users/radhi/.gemini/antigravity/scratch/flatline-reference`

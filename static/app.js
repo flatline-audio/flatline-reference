@@ -20,6 +20,17 @@ import {
   DspHudCanvas,
 } from './strip-meters.js';
 
+const URL_PARAMS = new URLSearchParams(window.location.search);
+const VIEW_MODE = URL_PARAMS.get('view') || 'main'; // 'main' | 'strip' | 'settings'
+const SYNC_CHANNEL = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('flatline_sync_v1') : null;
+let _suppressSyncBroadcast = false;
+let remoteStandaloneTelemetry = null;
+
+function broadcastSync(msg) {
+  if (_suppressSyncBroadcast || !SYNC_CHANNEL) return;
+  try { SYNC_CHANNEL.postMessage({ from: VIEW_MODE, ...msg }); } catch {}
+}
+
 const STRIP_MODULE_DEFS = [
   {
     id: 'eq',
@@ -1381,8 +1392,7 @@ function handleStripPopupSelection(kind, id) {
     return;
   }
   if (kind === 'color_settings') {
-    applyStripWindow(false);
-    setTimeout(() => openSettingsModal('strip'), 240);
+    openSettingsModal('strip');
     return;
   }
   if (kind === 'lufs_baseline') {
@@ -1466,6 +1476,21 @@ function handleStripPopupSelection(kind, id) {
 window.__onNativePopupSelect = handleStripPopupSelection;
 
 function applyStripWindow(enabled) {
+  const isNative = !!(window.__FLATLINE_NATIVE_MACOS__ && window.webkit?.messageHandlers?.flatlineWindow);
+  if (isNative) {
+    if (VIEW_MODE === 'strip') {
+      if (!enabled) {
+        // Clicking Expand (⤢) in independent Strip Window brings Main Window to front (both can stay open!)
+        postNativeWindow({ action: 'showMainWindow' });
+      }
+      return;
+    }
+    if (VIEW_MODE === 'main') {
+      // In independent-window mode, toggling Strip opens/closes the separate Strip Window without hiding Main!
+      postNativeWindow({ action: 'setStripMode', enabled: !!enabled, alwaysOnTop: state.stripAlwaysOnTop });
+      return;
+    }
+  }
   state.stripMode = !!enabled;
   closeStripWebPopover();
   document.body.classList.toggle('strip-mode', state.stripMode);
@@ -1653,9 +1678,16 @@ function applyTonalSlope(enabled, slopeVal = state.tonalSlopeDbOct, announce = f
 
 function openSettingsModal(tab = 'audio') {
   closeAllPopovers();
+  const isNative = !!(window.__FLATLINE_NATIVE_MACOS__ && window.webkit?.messageHandlers?.flatlineWindow);
+  if (isNative && VIEW_MODE !== 'settings') {
+    postNativeWindow({ action: 'openSettings', tab });
+    return;
+  }
   $('settings-modal').classList.remove('hidden');
   switchSettingsTab(tab);
 }
+
+window.__switchSettingsTab = switchSettingsTab;
 
 function toggleSettingsModal(tab = 'audio') {
   const modal = $('settings-modal');
@@ -2016,6 +2048,7 @@ function syncDspAll() {
   syncNativeTray();
   syncStripUI();
   saveSessionState();
+  broadcastSync({ type: 'dsp_sync', masterBypass: state.masterBypass, dryWet: state.dryWet, outputGainDb: state.outputGainDb, phaseMode: state.phaseMode, targetMode: state.targetMode, sourceId: state.sourceProfile?.id || null, simId: state.simProfile?.id || null });
 
   // Sync Python System-Wide CoreAudio DSP (debounced lightly during rapid dragging)
   clearTimeout(dspSyncTimer);
@@ -2467,15 +2500,19 @@ async function refreshAudioDevices() {
     }
     captureSel.value = state.systemCaptureMode;
 
-    // Populate Direct Tap hardware outputs (prioritizing physical interfaces over virtual BlackHole)
+    // Populate Direct Tap hardware outputs (sort physical first; default to active macOS physical output!)
     const tapOutSel = $('sys-tap-out-select');
-    const tapOuts = data.tap_outputs || [];
+    const tapOuts = [...(data.tap_outputs || [])].sort((a, b) => {
+      if (a.is_virtual !== b.is_virtual) return a.is_virtual ? 1 : -1;
+      if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
     tapOutSel.innerHTML = tapOuts
-      .map((d) => `<option value="${d.uid}">${d.name}${d.is_virtual ? ' (Virtual)' : ''}</option>`)
+      .map((d) => `<option value="${d.uid}">${d.name}${d.is_default && !d.is_virtual ? ' (Active)' : ''}${d.is_virtual ? ' (Virtual)' : ''}</option>`)
       .join('');
     const bestPhysical =
-      tapOuts.find((d) => !d.is_virtual && d.name.toLowerCase().includes('headphone')) ||
       tapOuts.find((d) => !d.is_virtual && d.is_default) ||
+      tapOuts.find((d) => !d.is_virtual && d.name.toLowerCase().includes('headphone')) ||
       tapOuts.find((d) => !d.is_virtual) ||
       tapOuts[0];
     if (bestPhysical) tapOutSel.value = bestPhysical.uid;
@@ -3926,9 +3963,22 @@ function updateClipBadge(overDb) {
 
 function tickFrame() {
   let telemetry = null;
-  if (state.engineMode === 'standalone') {
+  if (state.engineMode === 'standalone' && VIEW_MODE !== 'strip') {
     const t = webAudio.getLiveTelemetry();
     telemetry = { mode: 'standalone', ...t };
+    if (t.active) {
+      broadcastSync({
+        type: 'standalone_telemetry',
+        data: {
+          active: true, outL: t.outL, outR: t.outR, tpL: t.tpL, tpR: t.tpR,
+          vuL: t.vuL, vuR: t.vuR, rmsL: t.rmsL, rmsR: t.rmsR, lufs: t.lufs,
+          corr: t.corr, clipOverDb: t.clipOverDb, rta: t.rta, vec: t.vec,
+          wf_slices: t.wf_slices, sampleRate: t.sampleRate,
+        },
+      });
+    } else if (remoteStandaloneTelemetry?.active) {
+      broadcastSync({ type: 'standalone_telemetry', data: { active: false } });
+    }
     updateClipBadge(t.clipOverDb || 0);
     updateMeters(
       { outL: t.outL, outR: t.outR, tpL: t.tpL, tpR: t.tpR, vuL: t.vuL, vuR: t.vuR, lufs: t.lufs, corr: t.corr },
@@ -3941,6 +3991,9 @@ function tickFrame() {
       $('track-time').textContent = `${formatTime(prog.current)} / ${formatTime(prog.duration)}`;
       $('track-seek').value = Math.round(prog.ratio * 1000);
     }
+  } else if (VIEW_MODE === 'strip' && remoteStandaloneTelemetry?.active && !state.systemTelemetry?.running) {
+    telemetry = { mode: 'standalone', ...remoteStandaloneTelemetry };
+    updateClipBadge(telemetry.clipOverDb || 0);
   } else {
     const st = state.systemTelemetry;
     telemetry = { mode: 'system', ...st };
@@ -4082,6 +4135,14 @@ function tickFrame() {
 // Bootstrap
 // ============================================================
 async function init() {
+  if (VIEW_MODE === 'strip') {
+    state.stripMode = true;
+    document.body.classList.add('view-strip', 'strip-mode');
+    $('strip-window')?.classList.remove('hidden');
+  } else if (VIEW_MODE === 'settings') {
+    document.body.classList.add('view-settings');
+  }
+
   applyTheme(state.theme);
   applyGlassMode(state.glassEnabled, false);
   applyAutoHideTopChrome(state.autoHideTopChrome, false);
@@ -4091,7 +4152,81 @@ async function init() {
   applyStripAlwaysOnTop(state.stripAlwaysOnTop, false);
   applyMinimizeToStrip(state.minimizeToStrip, false);
   syncFftSubControlsDisabled();
-  initLaunchIntro();
+  if (VIEW_MODE === 'main') {
+    initLaunchIntro();
+  } else {
+    $('launch-intro')?.remove();
+  }
+  if (VIEW_MODE === 'settings') {
+    openSettingsModal(URL_PARAMS.get('tab') || 'audio');
+  }
+
+  // Real-time multi-window sync across Main Window, Strip Window, and Settings Window
+  if (SYNC_CHANNEL) {
+    SYNC_CHANNEL.onmessage = (ev) => {
+      const msg = ev.data;
+      if (!msg || msg.from === VIEW_MODE) return;
+      if (msg.type === 'standalone_telemetry') {
+        remoteStandaloneTelemetry = msg.data;
+        return;
+      }
+      if (msg.type === 'dsp_sync') {
+        _suppressSyncBroadcast = true;
+        if (typeof msg.masterBypass === 'boolean') state.masterBypass = msg.masterBypass;
+        if (typeof msg.dryWet === 'number') state.dryWet = msg.dryWet;
+        if (typeof msg.outputGainDb === 'number') state.outputGainDb = msg.outputGainDb;
+        if (msg.phaseMode) state.phaseMode = msg.phaseMode;
+        if (msg.targetMode) state.targetMode = msg.targetMode;
+        syncControlsToState();
+        syncStripUI();
+        if (msg.sourceId && state.sourceProfile?.id !== msg.sourceId) {
+          selectSourceProfile(msg.sourceId, true);
+        }
+        _suppressSyncBroadcast = false;
+      }
+    };
+  }
+  // Cross-window localStorage sync (when Settings Window updates any theme, meter, FFT, or Waveform HD option!)
+  window.addEventListener('storage', (ev) => {
+    if (!ev.key) return;
+    _suppressSyncBroadcast = true;
+    try {
+      if (ev.key === 'flatline_theme') applyTheme(localStorage.getItem('flatline_theme') || 'obsidian');
+      else if (ev.key === 'flatline_glass') applyGlassMode(localStorage.getItem('flatline_glass') !== 'false', false);
+      else if (ev.key === 'flatline_meter_mode') applyMeterMode(localStorage.getItem('flatline_meter_mode') || 'vu_tp', false);
+      else if (ev.key === 'flatline_lufs_baseline_v1') applyLufsBaseline(Number(localStorage.getItem('flatline_lufs_baseline_v1') ?? -14), false);
+      else if (ev.key === 'flatline_dbtp_ceiling_v1') applyDbtpCeiling(Number(localStorage.getItem('flatline_dbtp_ceiling_v1') ?? -1.0), false);
+      else if (ev.key === 'flatline_strip_modules_v1') { state.stripModules = loadStripModules(); applyStripModulesLayout(false, false); }
+      else if (ev.key === 'flatline_strip_mod_colors_v1' || ev.key === 'flatline_strip_color_mode_v1') {
+        state.stripColorMode = localStorage.getItem('flatline_strip_color_mode_v1') || 'spectral_pro';
+        state.stripModuleColors = loadStripModuleColors();
+      }
+      else if (ev.key.startsWith('flatline_wf_')) {
+        applyWaveformSettings({
+          channels: localStorage.getItem('flatline_wf_channels_v1') || 'stereo',
+          zoomSec: Number(localStorage.getItem('flatline_wf_zoom_v1') ?? 3),
+          trimDb: Number(localStorage.getItem('flatline_wf_trim_v1') ?? 0),
+          shape: localStorage.getItem('flatline_wf_shape_v1') || 'bipolar_hd',
+          midPop: Number(localStorage.getItem('flatline_wf_midpop_v1') ?? 1.30),
+          pastelLum: Number(localStorage.getItem('flatline_wf_pastel_v1') ?? 0.24),
+          contrast: Number(localStorage.getItem('flatline_wf_contrast_v1') ?? 1.45),
+        }, false);
+      }
+      else if (ev.key === 'flatline_strip_rta_style_v1') {
+        state.stripRtaStyle = localStorage.getItem('flatline_strip_rta_style_v1') || 'bars';
+        syncStripInlineChips();
+      }
+      else if (ev.key === 'flatline_strip_rta_speed_v1') {
+        state.stripRtaSpeed = localStorage.getItem('flatline_strip_rta_speed_v1') || 'normal';
+        syncStripInlineChips();
+      }
+      else if (ev.key === 'flatline_phase_overlay') applyPhaseOverlay(localStorage.getItem('flatline_phase_overlay') === 'true', false);
+      else if (ev.key === 'flatline_tonal_slope' || ev.key === 'flatline_tonal_slope_val') {
+        applyTonalSlope(localStorage.getItem('flatline_tonal_slope') === 'true', Number(localStorage.getItem('flatline_tonal_slope_val') ?? -4.5), false);
+      }
+    } catch {}
+    _suppressSyncBroadcast = false;
+  });
 
   proqCanvas = new ProQCanvas($('eq-canvas'), {
     onAddBand: (opts) => addBand(opts),

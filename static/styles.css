@@ -3813,6 +3813,50 @@ body.strip-mode .toast {
   z-index: 9999;
 }
 
+/* Independent Native Settings Window (?view=settings) */
+body.view-settings .app-shell,
+body.view-settings #strip-window,
+body.view-settings #launch-intro {
+  display: none !important;
+}
+
+body.view-settings #settings-modal {
+  display: flex !important;
+  position: fixed !important;
+  inset: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+}
+
+body.view-settings .settings-modal {
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+body.view-settings .settings-nav {
+  padding-top: 34px !important;
+}
+
+body.view-settings .settings-header {
+  -webkit-app-region: drag;
+}
+
+body.view-settings #close-settings-btn {
+  display: none !important;
+}
+
+/* Independent Native Strip Window (?view=strip) */
+body.view-strip .app-shell,
+body.view-strip #launch-intro {
+  display: none !important;
+}
+
 /* Zero-Overlap Responsive Breakpoints for Horizon Canvas */
 @media (max-width: 1200px) {
   .horizon-top .brand-title {

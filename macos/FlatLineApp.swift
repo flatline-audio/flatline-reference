@@ -47,6 +47,12 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var window: NSWindow!
     private var effectView: NSVisualEffectView!
     private var webView: WKWebView!
+    private var stripWindow: NSWindow?
+    private var stripEffectView: NSVisualEffectView?
+    private var stripWebView: WKWebView?
+    private var settingsWindow: NSWindow?
+    private var settingsEffectView: NSVisualEffectView?
+    private var settingsWebView: WKWebView?
     private var serverProcess: Process?
     private var port: Int = 8765
     private var appVersion: String = "1.2.0"
@@ -135,7 +141,19 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if isAllowingQuit { return true }
-        // Hide to macOS Menu Bar tray so system-wide DSP keeps running silently
+        if sender === stripWindow {
+            closeCustomStripMenuPanel()
+            persistStripFrame(sender.frame)
+            sender.orderOut(nil)
+            isStripMode = false
+            trayStripMenuItem?.state = .off
+            return false
+        }
+        if sender === settingsWindow {
+            sender.orderOut(nil)
+            return false
+        }
+        // Hide Main Window independently (Strip Window & DSP keep running!)
         window.orderOut(nil)
         return false
     }
@@ -246,8 +264,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func openSettingsFromTray() {
-        showMainWindow()
-        toggleSettings()
+        openSettingsWindow(tab: "audio")
     }
 
     @objc private func toggleBypassFromTray() {
@@ -438,22 +455,45 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
             case "setGlass":
                 let enabled = (body["enabled"] as? Bool) ?? true
+                let solidBg = NSColor(red: 0.055, green: 0.063, blue: 0.082, alpha: 1.0)
                 self.effectView.isHidden = !enabled
-                if !enabled {
-                    self.window.backgroundColor = NSColor(red: 0.055, green: 0.063, blue: 0.082, alpha: 1.0)
-                } else {
-                    self.window.backgroundColor = .clear
-                }
+                self.window.backgroundColor = enabled ? .clear : solidBg
+                self.stripEffectView?.isHidden = !enabled
+                self.stripWindow?.backgroundColor = enabled ? .clear : solidBg
+                self.settingsEffectView?.isHidden = !enabled
+                self.settingsWindow?.backgroundColor = enabled ? .clear : solidBg
 
             case "setAppearance":
                 let isLight = (body["isLight"] as? Bool) ?? false
-                self.window.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
-                self.effectView.material = isLight ? .underWindowBackground : .hudWindow
+                let appStyle = NSAppearance(named: isLight ? .aqua : .darkAqua)
+                let mat: NSVisualEffectView.Material = isLight ? .underWindowBackground : .hudWindow
+                self.window.appearance = appStyle
+                self.effectView.material = mat
+                self.stripWindow?.appearance = appStyle
+                self.stripEffectView?.material = mat
+                self.settingsWindow?.appearance = appStyle
+                self.settingsEffectView?.material = mat
 
             case "startDrag":
                 if let evt = NSApp.currentEvent {
-                    self.window.performDrag(with: evt)
+                    if message.webView === self.stripWebView, let sw = self.stripWindow {
+                        sw.performDrag(with: evt)
+                    } else if message.webView === self.settingsWebView, let setW = self.settingsWindow {
+                        setW.performDrag(with: evt)
+                    } else {
+                        self.window.performDrag(with: evt)
+                    }
                 }
+
+            case "showMainWindow":
+                self.showMainWindow()
+
+            case "openSettings":
+                let tab = (body["tab"] as? String) ?? "audio"
+                self.openSettingsWindow(tab: tab)
+
+            case "closeSettings":
+                self.settingsWindow?.orderOut(nil)
 
             case "syncTray":
                 let label = (body["label"] as? String) ?? "FlatLine Reference"
@@ -473,21 +513,19 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 let enabled = (body["enabled"] as? Bool) ?? false
                 let onTop = (body["alwaysOnTop"] as? Bool) ?? self.stripAlwaysOnTop
                 self.stripAlwaysOnTop = onTop
-                self.applyStripWindowFrame(enabled)
+                self.setStripWindowVisible(enabled)
 
             case "setAlwaysOnTop":
                 let onTop = (body["enabled"] as? Bool) ?? true
                 self.stripAlwaysOnTop = onTop
-                if self.isStripMode {
-                    self.window.level = onTop ? .floating : .normal
-                }
+                self.stripWindow?.level = onTop ? .floating : .normal
 
             case "setMinimizeToStrip":
                 self.minimizeToStrip = (body["enabled"] as? Bool) ?? true
 
             case "updateStripLayout":
-                guard self.isStripMode else { return }
-                let idealH = CGFloat((body["idealHeight"] as? Double) ?? Double(self.window.frame.height))
+                guard self.isStripMode, let sw = self.stripWindow else { return }
+                let idealH = CGFloat((body["idealHeight"] as? Double) ?? Double(sw.frame.height))
                 let resizeWindow = (body["resizeWindow"] as? Bool) ?? false
                 let animate = (body["animate"] as? Bool) ?? false
                 if resizeWindow {
@@ -512,7 +550,11 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 let safeKind = kind.replacingOccurrences(of: "'", with: "\\'")
                 let safeId = id.replacingOccurrences(of: "'", with: "\\'")
                 let js = "window.__onNativePopupSelect && window.__onNativePopupSelect('\(safeKind)', '\(safeId)');"
-                self.webView.evaluateJavaScript(js, completionHandler: nil)
+                if let swv = self.stripWebView, self.stripWindow?.isVisible == true {
+                    swv.evaluateJavaScript(js, completionHandler: nil)
+                } else {
+                    self.webView.evaluateJavaScript(js, completionHandler: nil)
+                }
 
             case "showNativePopupMenu":
                 let kind = (body["kind"] as? String) ?? "modules"
@@ -628,7 +670,11 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func toggleSettings() {
-        webView.evaluateJavaScript("window.__toggleSettingsModal && window.__toggleSettingsModal('audio');", completionHandler: nil)
+        if let sw = settingsWindow, sw.isVisible {
+            sw.orderOut(nil)
+        } else {
+            openSettingsWindow(tab: "audio")
+        }
     }
 
     @objc private func performSmartUndo() {
@@ -640,16 +686,160 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func toggleStripFromNative() {
-        showMainWindow()
-        webView.evaluateJavaScript("window.__toggleStripWindow && window.__toggleStripWindow();", completionHandler: nil)
+        setStripWindowVisible(!isStripMode)
     }
 
     @objc private func handleYellowMinimize() {
-        if minimizeToStrip && !isStripMode {
-            webView.evaluateJavaScript("window.__setStripWindow && window.__setStripWindow(true);", completionHandler: nil)
+        if minimizeToStrip {
+            window.orderOut(nil)
+            setStripWindowVisible(true)
         } else {
             window.performMiniaturize(nil)
         }
+    }
+
+    private func makeConfiguredWebView(frame: NSRect) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.userContentController.add(self, name: "flatlineWindow")
+        let bridgeScript = WKUserScript(
+            source: "window.__FLATLINE_NATIVE_MACOS__ = true;",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        )
+        cfg.userContentController.addUserScript(bridgeScript)
+        cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        let wv = WKWebView(frame: frame, configuration: cfg)
+        wv.autoresizingMask = [.width, .height]
+        wv.uiDelegate = self
+        wv.navigationDelegate = self
+        wv.setValue(false, forKey: "drawsBackground")
+        return wv
+    }
+
+    private func ensureStripWindow() {
+        if stripWindow != nil { return }
+        let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var targetRect: NSRect
+        if var saved = loadPersistedStripFrame() {
+            saved.size.width = min(screenFrame.width - 8, max(460, saved.size.width))
+            saved.size.height = min(280, max(68, saved.size.height))
+            saved.origin.x = max(screenFrame.origin.x + 4, min(screenFrame.maxX - saved.size.width - 4, saved.origin.x))
+            saved.origin.y = max(screenFrame.origin.y + 4, min(screenFrame.maxY - saved.size.height - 4, saved.origin.y))
+            targetRect = saved
+        } else {
+            let stripW: CGFloat = min(1040, screenFrame.width - 40)
+            let stripH: CGFloat = 110
+            let x = screenFrame.origin.x + (screenFrame.width - stripW) * 0.5
+            let y = screenFrame.origin.y + 22
+            targetRect = NSRect(x: x, y: y, width: stripW, height: stripH)
+        }
+
+        let sw = NSWindow(
+            contentRect: targetRect,
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        sw.title = "FlatLine Strip Metering"
+        sw.titleVisibility = .hidden
+        sw.titlebarAppearsTransparent = true
+        sw.isOpaque = false
+        sw.backgroundColor = .clear
+        sw.minSize = NSSize(width: 460, height: 68)
+        sw.maxSize = NSSize(width: screenFrame.width - 8, height: 280)
+        sw.level = stripAlwaysOnTop ? .floating : .normal
+        sw.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        sw.appearance = window.appearance
+        sw.delegate = self
+        for bType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+            sw.standardWindowButton(bType)?.alphaValue = 0
+        }
+
+        let root = NSView(frame: sw.contentView!.bounds)
+        root.autoresizingMask = [.width, .height]
+        let ev = NSVisualEffectView(frame: root.bounds)
+        ev.autoresizingMask = [.width, .height]
+        ev.material = effectView.material
+        ev.blendingMode = .behindWindow
+        ev.state = .active
+        ev.isHidden = effectView.isHidden
+        root.addSubview(ev)
+
+        let wv = makeConfiguredWebView(frame: root.bounds)
+        root.addSubview(wv)
+        sw.contentView = root
+
+        stripWindow = sw
+        stripEffectView = ev
+        stripWebView = wv
+
+        if let url = URL(string: "http://127.0.0.1:\(port)/?view=strip") {
+            wv.load(URLRequest(url: url))
+        }
+    }
+
+    private func setStripWindowVisible(_ visible: Bool) {
+        closeCustomStripMenuPanel()
+        isStripMode = visible
+        trayStripMenuItem?.state = visible ? .on : .off
+        if visible {
+            ensureStripWindow()
+            stripWindow?.level = stripAlwaysOnTop ? .floating : .normal
+            stripWindow?.orderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            if let f = stripWindow?.frame { persistStripFrame(f) }
+            stripWindow?.orderOut(nil)
+        }
+    }
+
+    private func openSettingsWindow(tab: String = "audio") {
+        if settingsWindow == nil {
+            let rect = NSRect(x: 0, y: 0, width: 780, height: 580)
+            let sw = NSWindow(
+                contentRect: rect,
+                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                backing: .buffered,
+                defer: false
+            )
+            sw.title = "FlatLine Reference Settings"
+            sw.titleVisibility = .hidden
+            sw.titlebarAppearsTransparent = true
+            sw.isOpaque = false
+            sw.backgroundColor = .clear
+            sw.minSize = NSSize(width: 640, height: 460)
+            sw.maxSize = NSSize(width: 1040, height: 820)
+            sw.appearance = window.appearance
+            sw.center()
+            sw.delegate = self
+
+            let root = NSView(frame: sw.contentView!.bounds)
+            root.autoresizingMask = [.width, .height]
+            let ev = NSVisualEffectView(frame: root.bounds)
+            ev.autoresizingMask = [.width, .height]
+            ev.material = effectView.material
+            ev.blendingMode = .behindWindow
+            ev.state = .active
+            ev.isHidden = effectView.isHidden
+            root.addSubview(ev)
+
+            let wv = makeConfiguredWebView(frame: root.bounds)
+            root.addSubview(wv)
+            sw.contentView = root
+
+            settingsWindow = sw
+            settingsEffectView = ev
+            settingsWebView = wv
+
+            if let url = URL(string: "http://127.0.0.1:\(port)/?view=settings&tab=\(tab)") {
+                wv.load(URLRequest(url: url))
+            }
+        } else {
+            let safeTab = tab.replacingOccurrences(of: "'", with: "")
+            settingsWebView?.evaluateJavaScript("window.__switchSettingsTab && window.__switchSettingsTab('\(safeTab)');", completionHandler: nil)
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func persistStripFrame(_ frame: NSRect) {
@@ -670,20 +860,16 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func windowDidMove(_ notification: Notification) {
-        if (notification.object as? NSWindow) === window {
+        if let w = notification.object as? NSWindow, w === stripWindow {
             closeCustomStripMenuPanel()
-            if isStripMode {
-                persistStripFrame(window.frame)
-            }
+            persistStripFrame(w.frame)
         }
     }
 
     func windowDidResize(_ notification: Notification) {
-        if (notification.object as? NSWindow) === window {
+        if let w = notification.object as? NSWindow, w === stripWindow {
             closeCustomStripMenuPanel()
-            if isStripMode {
-                persistStripFrame(window.frame)
-            }
+            persistStripFrame(w.frame)
         }
     }
 
@@ -733,13 +919,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func updateStripHeightOnly(idealH: CGFloat, animate: Bool) {
-        let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        guard let sw = stripWindow else { return }
+        let screenFrame = sw.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let stripH = min(280, max(68, idealH))
-        let cur = window.frame
+        let cur = sw.frame
         let topY = cur.origin.y + cur.height
-        let newY = max(screenFrame.origin.y + 8, min(screenFrame.maxY - stripH - 8, topY - stripH))
+        let newY = max(screenFrame.origin.y + 4, min(screenFrame.maxY - stripH - 4, topY - stripH))
         let next = NSRect(x: cur.origin.x, y: newY, width: cur.width, height: stripH)
-        window.setFrame(next, display: true, animate: animate)
+        sw.setFrame(next, display: true, animate: animate)
         persistStripFrame(next)
     }
 
@@ -763,13 +950,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
         let panelW: CGFloat = 468
         let panelH: CGFloat = 296
-        let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let anchorWin = (stripWindow?.isVisible == true ? stripWindow! : window!)
+        let screenFrame = anchorWin.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let mouse = NSEvent.mouseLocation
         let px = min(screenFrame.maxX - panelW - 8, max(screenFrame.origin.x + 8, mouse.x - panelW + 34))
-        let openAbove = (window.frame.maxY + 2 + panelH) <= (screenFrame.maxY - 4)
+        let openAbove = (anchorWin.frame.maxY + 2 + panelH) <= (screenFrame.maxY - 4)
         let py: CGFloat = openAbove
-            ? (window.frame.maxY + 2)
-            : max(screenFrame.origin.y + 4, window.frame.minY - panelH - 2)
+            ? (anchorWin.frame.maxY + 2)
+            : max(screenFrame.origin.y + 4, anchorWin.frame.minY - panelH - 2)
         let rect = NSRect(x: px, y: py, width: panelW, height: panelH)
         let alignItems = openAbove ? "flex-end" : "flex-start"
 
@@ -916,13 +1104,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
         let panelW: CGFloat = 304
         let panelH: CGFloat = 344
-        let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let anchorWin = (stripWindow?.isVisible == true ? stripWindow! : window!)
+        let screenFrame = anchorWin.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let mouse = NSEvent.mouseLocation
         let px = min(screenFrame.maxX - panelW - 8, max(screenFrame.origin.x + 8, mouse.x - panelW * 0.5))
-        let openAbove = (window.frame.maxY + 2 + panelH) <= (screenFrame.maxY - 4)
+        let openAbove = (anchorWin.frame.maxY + 2 + panelH) <= (screenFrame.maxY - 4)
         let py: CGFloat = openAbove
-            ? (window.frame.maxY + 2)
-            : max(screenFrame.origin.y + 4, window.frame.minY - panelH - 2)
+            ? (anchorWin.frame.maxY + 2)
+            : max(screenFrame.origin.y + 4, anchorWin.frame.minY - panelH - 2)
         let rect = NSRect(x: px, y: py, width: panelW, height: panelH)
         let alignItems = openAbove ? "flex-end" : "flex-start"
 
