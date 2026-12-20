@@ -942,11 +942,58 @@
               <div class="setting-row">
                 <div class="setting-info">
                   <span class="setting-name">Minimize to Strip Metering Module</span>
-                  <span class="setting-desc">Clicking the yellow minimize button morphs FlatLine Reference into the compact floating Strip Window.</span>
+                  <span class="setting-desc">Clicking the yellow minimize button hides the Main Window and opens the floating Strip Window.</span>
                 </div>
                 <button id="toggle-min-strip-btn" class="mac-switch on" type="button" aria-label="Toggle Minimize to Strip Window"></button>
               </div>
             </div>
+
+            <div class="settings-group-lbl">MacBook Camera Notch (Dynamic Studio Island)</div>
+            <details id="notch-settings-accordion" class="settings-accordion" open>
+              <summary class="settings-accordion-head">
+                <div class="setting-info">
+                  <span class="setting-name">Dynamic Studio Island <span class="accordion-caret">▾</span></span>
+                  <span class="setting-desc">Blends into the MacBook Air/Pro camera notch with rotatable live meters (auto-hides on non-notch displays).</span>
+                </div>
+                <button id="settings-notch-enable-switch" class="mac-switch" type="button" aria-label="Toggle Dynamic Studio Island"></button>
+              </summary>
+              <div id="notch-settings-body" class="settings-accordion-body">
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Idle Appearance</span>
+                    <span class="setting-desc">Ambient Ears shows live spectral pulse &amp; LUFS beside the notch; Stealth stays invisible until triggered.</span>
+                  </div>
+                  <select id="settings-notch-idle" class="select-clean">
+                    <option value="ears" selected>Ambient Ears</option>
+                    <option value="stealth">Stealth (Hidden)</option>
+                  </select>
+                </div>
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Expand Trigger</span>
+                    <span class="setting-desc">Choose whether hovering or clicking the camera notch opens the Dynamic Island preview.</span>
+                  </div>
+                  <select id="settings-notch-trigger" class="select-clean">
+                    <option value="hover" selected>Hover to Show</option>
+                    <option value="click">Click to Show</option>
+                  </select>
+                </div>
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Default Preview Module</span>
+                    <span class="setting-desc">Rotate anytime inside the Island across 6 studio analyzers (no headphone name clutter).</span>
+                  </div>
+                  <select id="settings-notch-mod" class="select-clean">
+                    <option value="waveform" selected>HD Waveform</option>
+                    <option value="rta">32-Band RTA / FFT</option>
+                    <option value="spectrogram">Spectrogram</option>
+                    <option value="vu">Stereo Analog VU</option>
+                    <option value="eq">Reference EQ Curve</option>
+                    <option value="goniometer">Stereo Goniometer</option>
+                  </select>
+                </div>
+              </div>
+            </details>
           </section>
 
           <!-- TAB 3: EQ & GRAPH -->
@@ -1471,17 +1518,54 @@
           <path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path>
         </svg>
       </button>
-      <button id="strip-expand-btn" class="btn btn-icon strip-icon-btn" type="button" title="Expand to Full Window (⌘⇧M)">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline>
-          <line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line>
-        </svg>
-      </button>
+      <button id="strip-expand-btn" class="btn strip-eq-toggle-btn active-tool" type="button" title="Toggle Main Studio EQ Window (⌘1)">EQ</button>
     </div>
 
     <!-- Bottom Vertical Height Resize Handle (68px -> 200px) -->
     <div id="strip-height-handle" class="strip-height-handle" title="Drag vertically to resize Strip Window height (68–200 px) · Double-click to reset">
       <span id="strip-height-badge" class="strip-size-badge"></span>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       MACBOOK CAMERA NOTCH — DYNAMIC STUDIO ISLAND (?view=notch)
+       ============================================================ -->
+  <div id="notch-island" class="notch-island hidden ears" aria-label="FlatLine Dynamic Studio Island">
+    <div class="notch-ears-row">
+      <div class="notch-ear-left">
+        <canvas id="notch-ear-bars" width="24" height="14"></canvas>
+        <span id="notch-ear-mod-tag" class="mono">WAVE</span>
+      </div>
+      <div class="notch-ear-right">
+        <span id="notch-ear-lufs" class="mono">-∞ LUFS</span>
+      </div>
+    </div>
+
+    <div class="notch-body">
+      <div class="notch-stage">
+        <canvas id="notch-wave-canvas" class="notch-mod-canvas"></canvas>
+        <canvas id="notch-rta-canvas" class="notch-mod-canvas hidden"></canvas>
+        <canvas id="notch-spec-canvas" class="notch-mod-canvas hidden"></canvas>
+        <canvas id="notch-vu-canvas" class="notch-mod-canvas hidden"></canvas>
+        <canvas id="notch-eq-canvas" class="notch-mod-canvas hidden"></canvas>
+        <canvas id="notch-gonio-canvas" class="notch-mod-canvas hidden"></canvas>
+        <span id="notch-stage-tag" class="notch-stage-tag mono">HD WAVEFORM</span>
+        <span id="notch-stage-tp" class="notch-stage-tp mono">-∞ dBTP</span>
+      </div>
+
+      <div class="notch-controls">
+        <div class="notch-ctrl-group">
+          <button id="notch-prev-mod" class="notch-btn notch-nav-btn" type="button" title="Previous Module">‹</button>
+          <button id="notch-mod-cycle" class="notch-btn notch-mod-pill" type="button" title="Click to rotate preview module">WAVE</button>
+          <button id="notch-next-mod" class="notch-btn notch-nav-btn" type="button" title="Next Module">›</button>
+        </div>
+        <div class="notch-ctrl-group">
+          <button id="notch-cal-btn" class="notch-btn active-green" type="button" title="Toggle Calibration ON/OFF">ON</button>
+          <button id="notch-eq-win-btn" class="notch-btn active-blue" type="button" title="Toggle Main Studio Window (⌘1)">EQ</button>
+          <button id="notch-strip-win-btn" class="notch-btn" type="button" title="Toggle Strip Metering Module (⌘⇧M)">⊞</button>
+          <button id="notch-settings-btn" class="notch-btn" type="button" title="Open Settings (⌘,)">⚙</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1498,6 +1582,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=27"></script>
+  <script type="module" src="/static/app.js?v=28"></script>
 </body>
 </html>

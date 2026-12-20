@@ -53,6 +53,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var settingsWindow: NSWindow?
     private var settingsEffectView: NSVisualEffectView?
     private var settingsWebView: WKWebView?
+    private var notchWindow: NSPanel?
+    private var notchWebView: WKWebView?
+    private var notchEnabled: Bool = false
+    private var notchIdleMode: String = "ears"
     private var serverProcess: Process?
     private var port: Int = 8765
     private var appVersion: String = "1.2.0"
@@ -71,6 +75,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var statusItem: NSStatusItem?
     private var trayStatusMenuItem: NSMenuItem?
     private var trayBypassMenuItem: NSMenuItem?
+    private var trayMainMenuItem: NSMenuItem?
     private var trayStripMenuItem: NSMenuItem?
     private var trayProfileMenuItem: NSMenuItem?
     private var trayPhaseMenuItem: NSMenuItem?
@@ -90,7 +95,19 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             name: NSApplication.didResignActiveNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleScreenChange),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
         startBackendAndLoad()
+    }
+
+    @objc private func handleScreenChange() {
+        if notchEnabled {
+            updateNotchFrame(expanded: false, idleMode: notchIdleMode)
+        }
     }
 
     @objc private func handleAppResignActive() {
@@ -133,9 +150,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            showMainWindow()
-        }
+        showMainWindow()
         return true
     }
 
@@ -155,6 +170,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         // Hide Main Window independently (Strip Window & DSP keep running!)
         window.orderOut(nil)
+        syncMainWindowState(false)
         return false
     }
 
@@ -212,6 +228,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         menu.addItem(bypassEntry)
         trayBypassMenuItem = bypassEntry
 
+        menu.addItem(NSMenuItem.separator())
+
+        let mainWinEntry = NSMenuItem(title: "Main Studio Window", action: #selector(toggleMainWindowFromNative), keyEquivalent: "1")
+        mainWinEntry.keyEquivalentModifierMask = .command
+        mainWinEntry.state = .on
+        menu.addItem(mainWinEntry)
+        trayMainMenuItem = mainWinEntry
+
         let stripEntry = NSMenuItem(title: "Toggle Strip Metering Module", action: #selector(toggleStripFromNative), keyEquivalent: "M")
         stripEntry.keyEquivalentModifierMask = [.command, .shift]
         stripEntry.state = .off
@@ -230,8 +254,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         menu.addItem(phaseItem)
         trayPhaseMenuItem = phaseItem
 
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(withTitle: "Open FlatLine Reference", action: #selector(showMainWindow), keyEquivalent: "")
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "Settings…", action: #selector(openSettingsFromTray), keyEquivalent: ",")
         menu.addItem(NSMenuItem.separator())
@@ -261,6 +283,23 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func showMainWindow() {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        syncMainWindowState(true)
+    }
+
+    @objc private func toggleMainWindowFromNative() {
+        if window.isVisible {
+            window.orderOut(nil)
+            syncMainWindowState(false)
+        } else {
+            showMainWindow()
+        }
+    }
+
+    private func syncMainWindowState(_ visible: Bool) {
+        trayMainMenuItem?.state = visible ? .on : .off
+        let js = "window.__onMainWindowVisibility && window.__onMainWindowVisibility(\(visible ? "true" : "false"));"
+        stripWebView?.evaluateJavaScript(js, completionHandler: nil)
+        notchWebView?.evaluateJavaScript(js, completionHandler: nil)
     }
 
     @objc private func openSettingsFromTray() {
@@ -330,6 +369,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let viewMenuItem = NSMenuItem()
         mainMenu.addItem(viewMenuItem)
         let viewMenu = NSMenu(title: "View")
+        let mainWinViewItem = NSMenuItem(title: "Toggle Main Studio Window", action: #selector(toggleMainWindowFromNative), keyEquivalent: "1")
+        mainWinViewItem.keyEquivalentModifierMask = .command
+        viewMenu.addItem(mainWinViewItem)
         let stripItem = NSMenuItem(title: "Toggle Strip Metering Module", action: #selector(toggleStripFromNative), keyEquivalent: "M")
         stripItem.keyEquivalentModifierMask = [.command, .shift]
         viewMenu.addItem(stripItem)
@@ -488,12 +530,26 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             case "showMainWindow":
                 self.showMainWindow()
 
+            case "toggleMainWindow":
+                self.toggleMainWindowFromNative()
+
             case "openSettings":
                 let tab = (body["tab"] as? String) ?? "audio"
                 self.openSettingsWindow(tab: tab)
 
             case "closeSettings":
                 self.settingsWindow?.orderOut(nil)
+
+            case "setNotchIsland":
+                let enabled = (body["enabled"] as? Bool) ?? false
+                let idle = (body["idleMode"] as? String) ?? self.notchIdleMode
+                self.setNotchIsland(enabled: enabled, idleMode: idle)
+
+            case "setNotchExpanded":
+                let expanded = (body["expanded"] as? Bool) ?? false
+                let idle = (body["idleMode"] as? String) ?? self.notchIdleMode
+                self.notchIdleMode = idle
+                self.updateNotchFrame(expanded: expanded, idleMode: idle)
 
             case "syncTray":
                 let label = (body["label"] as? String) ?? "FlatLine Reference"
@@ -692,10 +748,69 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func handleYellowMinimize() {
         if minimizeToStrip {
             window.orderOut(nil)
+            syncMainWindowState(false)
             setStripWindowVisible(true)
         } else {
             window.performMiniaturize(nil)
         }
+    }
+
+    private func findNotchedScreen() -> NSScreen? {
+        if #available(macOS 12.0, *) {
+            if let main = NSScreen.main, main.safeAreaInsets.top > 0 { return main }
+            return NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 })
+        }
+        return nil
+    }
+
+    private func setNotchIsland(enabled: Bool, idleMode: String) {
+        notchEnabled = enabled
+        notchIdleMode = idleMode
+        guard enabled, let screen = findNotchedScreen() else {
+            notchWindow?.orderOut(nil)
+            return
+        }
+        if notchWindow == nil {
+            let notchH: CGFloat = max(32, screen.safeAreaInsets.top)
+            let w: CGFloat = idleMode == "stealth" ? 184 : 352
+            let rect = NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - notchH, width: w, height: notchH)
+            let panel = NSPanel(
+                contentRect: rect,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+
+            let wv = makeConfiguredWebView(frame: NSRect(origin: .zero, size: rect.size))
+            panel.contentView = wv
+            notchWindow = panel
+            notchWebView = wv
+            if let url = URL(string: "http://127.0.0.1:\(port)/?view=notch") {
+                wv.load(URLRequest(url: url))
+            }
+        } else {
+            updateNotchFrame(expanded: false, idleMode: idleMode)
+        }
+        notchWindow?.orderFrontRegardless()
+    }
+
+    private func updateNotchFrame(expanded: Bool, idleMode: String) {
+        guard notchEnabled, let panel = notchWindow else { return }
+        guard let screen = findNotchedScreen() else {
+            panel.orderOut(nil)
+            return
+        }
+        let notchH: CGFloat = max(32, screen.safeAreaInsets.top)
+        let w: CGFloat = expanded ? 484 : (idleMode == "stealth" ? 184 : 352)
+        let h: CGFloat = expanded ? 156 : notchH
+        let rect = NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - h, width: w, height: h)
+        panel.setFrame(rect, display: true, animate: false)
+        panel.orderFrontRegardless()
     }
 
     private func makeConfiguredWebView(frame: NSRect) -> WKWebView {

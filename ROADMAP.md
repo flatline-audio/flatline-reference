@@ -71,7 +71,8 @@
   - Native Windows desktop wrapper (Edge WebView2 + Windows WASAPI audio routing + `%APPDATA%\FlatLineReference` preset storage + `.ico` icon) via `.github/workflows/build-windows.yml`.
 
 ## Current Release Info
-- **Latest Version:** `v1.3.6`
+- **Latest Version:** `v1.3.7`
+- **v1.3.7 Highlights:** Draggable independent Settings window, Menu Bar `✓ Main Studio Window (⌘1)` + `✓ Strip Metering Module (⌘⇧M)` live checkmarks, Strip `EQ` Main Window toggle button, Dock icon reopen to Main Window, and **MacBook Camera Notch Dynamic Studio Island** (rotatable 6-module preview: `WAVE`, `RTA`, `SPEC`, `VU`, `EQ`, `M/S`; Settings toggle with parent-anchored options for `Ambient Ears / Stealth` and `Hover to Show / Click to Show`).
 - **Website:** https://flatline-audio.github.io/
 - **GitHub Repo:** https://github.com/flatline-audio/flatline-reference
 - **Project Folder:** `/Users/radhi/.gemini/antigravity/scratch/flatline-reference`

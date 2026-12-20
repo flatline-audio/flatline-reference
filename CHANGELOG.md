@@ -5,6 +5,22 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.7] — 2026-12-20
+
+### Added & Fixed — MacBook Camera Notch Dynamic Studio Island, Draggable Settings Window & Main Window Toggle Upgrades
+- **MacBook Camera Notch — Dynamic Studio Island (`?view=notch`):**
+  - Native borderless floating `NSPanel` anchored seamlessly to MacBook Air M2/M3/M4 & MacBook Pro 14"/16" camera cutouts (`NSScreen.safeAreaInsets.top > 0`), auto-hiding cleanly on external non-notch displays.
+  - **6 Rotatable Live Studio Modules (No Headphone Name Clutter):** Rotate right inside the Dynamic Island via `‹ / Module / ›` across **HD Waveform (`WAVE`)**, **32-Band Live RTA (`RTA`)**, **Spectrogram (`SPEC`)**, **Stereo Analog VU (`VU`)**, **Reference EQ (`EQ`)**, and **Stereo Goniometer (`M/S`)** — each proportionally framed inside the island.
+  - **Ambient Ears & Stealth Modes:** Left ear shows a 5-bar live spectral pulse + active module tag; Right ear shows live `LUFS` + instant crimson `CLIP!` flash.
+  - **Full Settings Controls (`Settings → Appearance`):** Opt-in master toggle with parent-anchored dependency locking for **Idle Appearance (`Ambient Ears` / `Stealth`)**, **Expand Trigger (`Hover to Show` / `Click to Show`)**, and **Default Preview Module**.
+- **Freely Draggable Independent Settings Window:** Wired `.settings-header` and `.settings-nav` empty space to native macOS `performDrag(with:)` so the independent Settings window moves smoothly across any display.
+- **3 Main Window Toggle Upgrades:**
+  - **Menu Bar Live Checkmarks:** `✓ Main Studio Window (⌘1)` and `✓ Toggle Strip Metering Module (⌘⇧M)` both show live synced checkmarks.
+  - **Strip Window `EQ` Toggle Pill:** Replaced the ambiguous `⤢` arrow on the Strip Window with a clear glowing **`EQ`** button to toggle the Main Window on/off.
+  - **Dock Icon Reopen:** Clicking the FlatLine Reference Dock icon always brings the Main Window to front, even when only the Strip Window is visible.
+
+---
+
 ## [v1.3.6] — 2026-12-20
 
 ### Added & Fixed — 3 Independent Native Windows (Main + Strip + Settings) & Direct Tap Auto-Physical Output Fix

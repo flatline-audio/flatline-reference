@@ -3857,6 +3857,225 @@ body.view-strip #launch-intro {
   display: none !important;
 }
 
+.strip-eq-toggle-btn {
+  height: 28px !important;
+  padding: 0 9px !important;
+  border-radius: 999px !important;
+  font-family: var(--font-mono) !important;
+  font-size: 10.5px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.04em !important;
+  border: none !important;
+  background: var(--bg-elevated) !important;
+  color: var(--text-secondary) !important;
+}
+
+.strip-eq-toggle-btn.active-tool {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+}
+
+/* Independent MacBook Camera Notch Dynamic Studio Island (?view=notch) */
+body.view-notch {
+  background: transparent !important;
+  overflow: hidden !important;
+}
+
+body.view-notch .app-shell,
+body.view-notch #strip-window,
+body.view-notch #settings-modal,
+body.view-notch #launch-intro {
+  display: none !important;
+}
+
+.notch-island {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  height: 100%;
+  background: #000000;
+  color: #f8fafc;
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+  transition: border-radius 0.24s ease;
+}
+
+.notch-island.expanded {
+  border-bottom-left-radius: 22px;
+  border-bottom-right-radius: 22px;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.notch-ears-row {
+  height: 32px;
+  flex: 0 0 32px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  font-size: 10px;
+  font-weight: 700;
+  transition: opacity 0.18s ease;
+}
+
+.notch-island.stealth:not(.expanded) .notch-ears-row {
+  opacity: 0;
+}
+
+.notch-ear-left,
+.notch-ear-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#notch-ear-mod-tag {
+  color: #cbd5e1;
+  letter-spacing: 0.05em;
+}
+
+#notch-ear-lufs {
+  color: #34d399;
+}
+
+#notch-ear-lufs.clip-alert {
+  background: #f43f5e;
+  color: #ffffff;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.notch-body {
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 4px 12px 10px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.notch-island.expanded .notch-body {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.notch-stage {
+  flex: 1 1 0%;
+  min-height: 62px;
+  background: #07090e;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notch-mod-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#notch-gonio-canvas {
+  width: 72px;
+  height: 72px;
+}
+
+.notch-stage-tag {
+  position: absolute;
+  top: 4px;
+  left: 7px;
+  font-size: 9px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.5);
+  pointer-events: none;
+  letter-spacing: 0.05em;
+}
+
+.notch-stage-tp {
+  position: absolute;
+  top: 4px;
+  right: 7px;
+  font-size: 9px;
+  font-weight: 700;
+  color: #7dd3fc;
+  pointer-events: none;
+}
+
+.notch-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.notch-ctrl-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.notch-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  line-height: 1;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.notch-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.notch-nav-btn {
+  padding: 4px 7px;
+  font-size: 12px;
+}
+
+.notch-mod-pill {
+  font-family: var(--font-mono);
+  min-width: 52px;
+  text-align: center;
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(59, 130, 246, 0.45);
+  color: #93c5fd;
+}
+
+.notch-btn.active-green {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #34d399;
+}
+
+.notch-btn.active-blue {
+  background: #2f7cf6;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
 /* Zero-Overlap Responsive Breakpoints for Horizon Canvas */
 @media (max-width: 1200px) {
   .horizon-top .brand-title {
