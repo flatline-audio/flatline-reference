@@ -332,8 +332,8 @@ export class WebAudioEngine {
 
     this._fftBufPre = new Float32Array(1024);
     this._fftBufPost = new Float32Array(1024);
-    this._timeL = new Float32Array(256);
-    this._timeR = new Float32Array(256);
+    this._timeL = new Float32Array(1024);
+    this._timeR = new Float32Array(1024);
     this.fftSpeed = 'normal';
   }
 
@@ -351,6 +351,8 @@ export class WebAudioEngine {
       this.ctx = new AudioCtx({ latencyHint: 'interactive' });
 
       this.inputNode = this.ctx.createGain();
+      this.inputNode.channelCount = 2;
+      this.inputNode.channelCountMode = 'explicit';
       this.preAnalyser = this.ctx.createAnalyser();
       this.preAnalyser.fftSize = 2048;
 
@@ -359,13 +361,15 @@ export class WebAudioEngine {
       this.setFftSpeed(this.fftSpeed);
 
       this.preampNode = this.ctx.createGain();
+      this.preampNode.channelCount = 2;
+      this.preampNode.channelCountMode = 'explicit';
       this.clipOverDb = 0;
 
       this.splitter = this.ctx.createChannelSplitter(2);
       this.analyserL = this.ctx.createAnalyser();
       this.analyserR = this.ctx.createAnalyser();
-      this.analyserL.fftSize = 256;
-      this.analyserR.fftSize = 256;
+      this.analyserL.fftSize = 1024;
+      this.analyserR.fftSize = 1024;
 
       // Pure uncompressed floating-point chain (NO DynamicsCompressor limiter!)
       this.inputNode.connect(this.preAnalyser);
@@ -627,9 +631,10 @@ export class WebAudioEngine {
         kick.stop(now + 0.36);
       }
 
-      // Lush chord pad on beat 0
+      // Lush true-stereo chord pad on beat 0
       if (beatInBar === 0) {
         const notes = chords[bar];
+        const pans = [0, -0.48, 0.48, -0.28, 0.34];
         notes.forEach((freq, idx) => {
           const osc = this.ctx.createOscillator();
           const g = this.ctx.createGain();
@@ -639,27 +644,41 @@ export class WebAudioEngine {
           lp.type = 'lowpass';
           lp.frequency.value = idx === 0 ? 450 : 3200;
           g.gain.setValueAtTime(0.001, now);
-          g.gain.linearRampToValueAtTime(idx === 0 ? 0.11 : 0.042, now + 0.12);
+          g.gain.linearRampToValueAtTime(idx === 0 ? 0.11 : 0.045, now + 0.12);
           g.gain.exponentialRampToValueAtTime(0.001, now + 1.85);
           osc.connect(lp);
           lp.connect(g);
-          g.connect(this.inputNode);
+          if (this.ctx.createStereoPanner) {
+            const panner = this.ctx.createStereoPanner();
+            panner.pan.value = pans[idx % pans.length];
+            g.connect(panner);
+            panner.connect(this.inputNode);
+          } else {
+            g.connect(this.inputNode);
+          }
           osc.start(now);
           osc.stop(now + 1.9);
         });
       }
 
-      // Crisp metallic air hi-hat on every eighth note
+      // Crisp metallic air hi-hat with stereo ping-pong spread on every eighth note
       const hat = this.ctx.createBufferSource();
       hat.buffer = hatBuf;
       const hp = this.ctx.createBiquadFilter();
       hp.type = 'highpass';
       hp.frequency.value = 6500;
       const hg = this.ctx.createGain();
-      hg.gain.value = beatInBar % 2 === 0 ? 0.08 : 0.045;
+      hg.gain.value = beatInBar % 2 === 0 ? 0.085 : 0.05;
       hat.connect(hp);
       hp.connect(hg);
-      hg.connect(this.inputNode);
+      if (this.ctx.createStereoPanner) {
+        const hpPan = this.ctx.createStereoPanner();
+        hpPan.pan.value = beatInBar % 2 === 0 ? -0.32 : 0.32;
+        hg.connect(hpPan);
+        hpPan.connect(this.inputNode);
+      } else {
+        hg.connect(this.inputNode);
+      }
       hat.start(now);
 
       step++;
@@ -802,6 +821,24 @@ export class WebAudioEngine {
       rta[b] = Math.max(-90, Math.min(0, 10 * Math.log10(Math.max(pwr, 1e-10))));
     }
 
+    // 8 audio-rate 128-sample bipolar [minL, maxL, rmsL, minR, maxR, rmsR] slices for HD 60fps Waveform
+    const wfSlices = [];
+    const sliceLen = 128;
+    const nSlices = Math.floor(len / sliceLen);
+    for (let s = 0; s < nSlices; s++) {
+      let mnL = 1, mxL = -1, sqSL = 0;
+      let mnR = 1, mxR = -1, sqSR = 0;
+      const base = s * sliceLen;
+      for (let i = 0; i < sliceLen; i++) {
+        const vl = this._timeL[base + i];
+        const vr = this._timeR[base + i];
+        if (vl < mnL) mnL = vl; if (vl > mxL) mxL = vl;
+        if (vr < mnR) mnR = vr; if (vr > mxR) mxR = vr;
+        sqSL += vl * vl; sqSR += vr * vr;
+      }
+      wfSlices.push([mnL, mxL, Math.sqrt(sqSL / sliceLen), mnR, mxR, Math.sqrt(sqSR / sliceLen)]);
+    }
+
     return {
       active: true,
       outL: 20 * Math.log10(peakL),
@@ -819,6 +856,7 @@ export class WebAudioEngine {
       postSpectrum: this._fftBufPost,
       rta,
       vec,
+      wf_slices: wfSlices,
       cbMs: 0.18,
       jitterMs: 0.04,
       xruns: 0,

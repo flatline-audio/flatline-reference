@@ -656,6 +656,8 @@ final class RealTimeDSP: @unchecked Sendable {
         var ringCopy = [Float](repeating: 0, count: fftSize)
         var vecPairs = [[Double]]()
         vecPairs.reserveCapacity(32)
+        var wfSlices = [[Double]]()
+        wfSlices.reserveCapacity(12)
         os_unfair_lock_lock(&lock)
         let wIdx = fftWriteIdx
         let inL = 20.0 * log10(Double(max(inPeakL, 1e-5)))
@@ -685,6 +687,36 @@ final class RealTimeDSP: @unchecked Sendable {
             let lv = (Double(fftRingL[idx]) * 1000.0).rounded() / 1000.0
             let rv = (Double(fftRingR[idx]) * 1000.0).rounded() / 1000.0
             vecPairs.append([lv, rv])
+        }
+        // 12 audio-rate 128-sample bipolar [minL, maxL, rmsL, minR, maxR, rmsR] slices for HD 60fps Waveform
+        let sliceLen = 128
+        let nSlices = 12
+        let totalWin = sliceLen * nSlices
+        for s in 0..<nSlices {
+            var mnL: Float = 1.0, mxL: Float = -1.0, sqL: Double = 0.0
+            var mnR: Float = 1.0, mxR: Float = -1.0, sqR: Double = 0.0
+            let base = wIdx - totalWin + s * sliceLen
+            for i in 0..<sliceLen {
+                let idx = (base + i + fftSize) & (fftSize - 1)
+                let vl = fftRingL[idx]
+                let vr = fftRingR[idx]
+                if vl < mnL { mnL = vl }
+                if vl > mxL { mxL = vl }
+                if vr < mnR { mnR = vr }
+                if vr > mxR { mxR = vr }
+                sqL += Double(vl) * Double(vl)
+                sqR += Double(vr) * Double(vr)
+            }
+            let rL = sqrt(sqL / Double(sliceLen))
+            let rR = sqrt(sqR / Double(sliceLen))
+            wfSlices.append([
+                (Double(mnL) * 1000.0).rounded() / 1000.0,
+                (Double(mxL) * 1000.0).rounded() / 1000.0,
+                (rL * 1000.0).rounded() / 1000.0,
+                (Double(mnR) * 1000.0).rounded() / 1000.0,
+                (Double(mxR) * 1000.0).rounded() / 1000.0,
+                (rR * 1000.0).rounded() / 1000.0,
+            ])
         }
         os_unfair_lock_unlock(&lock)
 
@@ -754,6 +786,7 @@ final class RealTimeDSP: @unchecked Sendable {
             "spectrum": spectrum,
             "rta": rta,
             "vec": vecPairs,
+            "wf_slices": wfSlices,
             "cb_ms": (cbMsVal * 100.0).rounded() / 100.0,
             "jitter_ms": (jitMsVal * 100.0).rounded() / 100.0,
             "xruns": xrunsVal,

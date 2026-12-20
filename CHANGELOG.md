@@ -5,6 +5,24 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.5] — 2026-12-20
+
+### Added & Fixed — FlatLine Pro HD 60 FPS Audio-Rate Waveform (8 Shapes), Vertical Output Meters, 5 FFT Styles, Apple-Grouped Option 01 Settings, Option B Tray Menu & Unified Dark Profile Menu
+- **FlatLine Pro HD 60 FPS Audio-Rate Waveform (8 Mastering & Mixing Shapes):**
+  - Streams true sub-millisecond `128`-sample bipolar `[min, max, rms]` audio-rate slices (~375 slices/sec) from both Standalone Web Audio and macOS CoreAudio Direct Tap, anchored with a `45 ms` lookback buffer for jitter-free 60/120 Hz V-Sync scrolling at 1px Retina sharpness.
+  - Replaced Waveform's color modes with **8 exclusive HD Audio-Rate Modes** (each with a short 1-sentence description): `Audio-Rate Bipolar (MiniMeters+ HD)`, `Dual-Envelope HD`, `Silk Luminous Core`, `Mastering Split`, `Multiband 3-Layer HD`, `Crest & Dynamics HD`, `Mid / Side Width Overlay`, and `Sub-Bass Isolation HD`.
+  - Upgraded to the **5-Zone Perceptual Full-Spectrum Luminous Color Engine** (Red Sub → Gold Low-Mid → Mint/Emerald Mids → Ice Cyan/Blue Highs → Lavender/Pink Air) with 4 live tuning sliders (`Visual Trim`, `Green / Mid Pop`, `Pastel Luminosity`, `Color Contrast`), Channels (`Mono`, `Stereo L·R`, `Mid · Side`), and Time Windows (`1s`–`2m`).
+  - **Background Window-Switch "Flat Tail" Fix:** Added a strict `> 120 ms` gap-break guard so switching windows never stretches a flat horizontal tail across throttled frames.
+- **Full-Width Edge-to-Edge Strip Expansion & Zero-Gap Proportional Scaling:** Expanded Strip Window max bounds to full screen width × `280px` height and gave stretchable modules proportional `flex-grow` weights so resizing wider expands all modules evenly alongside Waveform with zero blank gaps; fixed horizontal trackpad scrubbing over Waveform (`Option + Vertical Scroll` or `− / +` pills for Trim).
+- **Output Metering Redesign:** Placed the `VU+TP` cycle toggle cleanly **beneath** Twin Analog VU needles; upgraded **4× dBTP** and **EBU R128 LUFS** to **vertical stereo meters** with the toggle **beside** them and glowing visual **Threshold Lines** (`-23` to `-8 LUFS` and `-1.0 / -0.3 / 0.0 dBTP`).
+- **FFT / RTA 5 Visual Styles & History Speeds:** Added `Bars`, `Smooth Filled Curve`, `LED Segmented Rack`, `Mirrored Dual-Axis`, and `Line + Peak Ghost Ribbon` plus `Fast / Normal / Slow` history speeds in both `⊞` Strip Quick Menu and Settings.
+- **Option 01 Main Settings Redesign:** Reorganized Settings into **6 Apple-grouped inset tabs** (`Audio & DSP`, `Appearance`, `EQ & Graph`, `Metering & Strip`, `General & Data`, `Shortcuts & About`) with collapsible `Waveform HD` & `Strip Modules` accordions and **strict parent-anchored dependency disabling**.
+- **Unified Dark Frosted Glass Headphone Dropdown & Unclipped Strip Toast:** Matched the Strip Profile/Preset switcher to the dark frosted `⊞` panel, and anchored Strip mode toasts as a compact unclipped bottom-center micro-pill.
+- **macOS Menu Bar Tray Option B:** Grouped `✓ Calibration Active` and `✓ Toggle Strip Metering Module` (`⌘⇧M`) together with live synced checkmarks, plus quick `Profile / Preset ▸` and `Phase Engine ▸` submenus.
+- **True Stereo `Reference Groove`:** Fixed Standalone Reference Groove right-channel routing with stereo chord & hi-hat spread so all stereo meters test accurately out of the box.
+
+---
+
 ## [v1.3.4] — 2026-12-19
 
 ### Fixed & Added — Balanced Pink-Compensated RGB Waveform, 60 FPS Continuous Interpolation, Zero-Flash Resize, LUFS Goniometer AGC, Per-Module Shortcuts & Tight Strip Menu

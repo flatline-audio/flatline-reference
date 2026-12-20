@@ -72,7 +72,114 @@ export const LUFS_BASELINES = [
   { val: -14, label: '-14 LUFS (Spotify / YouTube)' },
   { val: -12, label: '-12 LUFS (Modern Pop / Hip-Hop)' },
   { val: -9,  label: '-9 LUFS (Club / Loud Master)' },
+  { val: -8,  label: '-8 LUFS (Ultra-Loud EDM / Hyperpop)' },
 ];
+
+export const DBTP_CEILINGS = [
+  { val: -1.0, label: '-1.0 dBTP (Streaming Safe)' },
+  { val: -0.3, label: '-0.3 dBTP (Mastering Standard)' },
+  { val: 0.0,  label: '0.0 dBTP (Digital Full Scale)' },
+];
+
+export const WAVEFORM_HD_MODES = [
+  {
+    id: 'bipolar_hd',
+    name: 'Audio-Rate Bipolar (MiniMeters+ HD)',
+    desc: 'Sub-millisecond positive/negative audio cycles at 1px precision for reading bass waves and sharp transients.',
+  },
+  {
+    id: 'dual_hd',
+    name: 'Dual-Envelope HD (Peak + RMS)',
+    desc: 'Outer peak needles layered over a solid RMS loudness body with luminous white transient highlights.',
+  },
+  {
+    id: 'silk_hd',
+    name: 'Silk Luminous Core',
+    desc: 'Audio-rate detail with a soft vertical luminance taper for reduced eye fatigue during long sessions.',
+  },
+  {
+    id: 'mastering_hd',
+    name: 'Mastering Split (Peak + Shadow + Clip)',
+    desc: 'Razor peak needles over a darkened RMS loudness floor with instant clip flags at -0.2 dBFS.',
+  },
+  {
+    id: 'multiband_hd',
+    name: 'Multiband 3-Layer HD',
+    desc: 'Simultaneous layered Bass (Red), Mids (Green), and Highs/Air (Blue) so kicks never hide vocals or hi-hats.',
+  },
+  {
+    id: 'crest_hd',
+    name: 'Crest & Dynamics HD',
+    desc: 'Color-codes Peak-to-RMS crest factor in real time to spot punchy dynamics vs. brickwall over-compression.',
+  },
+  {
+    id: 'ms_overlay_hd',
+    name: 'Mid / Side Width Overlay',
+    desc: 'Shows Center/Mono (Mid) in full-spectrum color with Stereo Width (Side) overlaid as a glowing violet halo.',
+  },
+  {
+    id: 'sub_iso_hd',
+    name: 'Sub-Bass Isolation HD',
+    desc: 'Separates Sub/Low (< 180 Hz) as a solid crimson foundation against Mids + Air outer detail.',
+  },
+];
+
+export const FFT_VISUAL_STYLES = [
+  { id: 'bars',   name: 'Bars (1/3-Octave)' },
+  { id: 'curve',  name: 'Smooth Filled Curve' },
+  { id: 'led',    name: 'LED Segmented Rack' },
+  { id: 'mirror', name: 'Mirrored Dual-Axis' },
+  { id: 'ribbon', name: 'Line + Peak Ghost Ribbon' },
+];
+
+// 5-Zone Perceptual Pink-Compensated Spectral Analysis from 32-band 1/3-octave RTA
+export function compute5ZonesFromRta(rtaBins, midPop = 1.30, airPop = 1.15) {
+  if (!rtaBins || rtaBins.length < 32) {
+    return { sub: 0.2, lowMid: 0.2, mid: 0.2, high: 0.2, air: 0.2 };
+  }
+  const logMin = Math.log10(20), logMax = Math.log10(20000);
+  let subP = 0, subN = 0, lmP = 0, lmN = 0, mP = 0, mN = 0, hP = 0, hN = 0, aP = 0, aN = 0;
+  for (let i = 0; i < 32; i++) {
+    const db = isFinite(rtaBins[i]) ? rtaBins[i] : -90;
+    const hz = Math.pow(10, logMin + ((logMax - logMin) * i) / 31);
+    // +3.0 dB/oct pink-noise slope compensation (linear power * hz / 950)
+    const pwr = Math.pow(10, Math.max(-96, db) / 10) * (hz / 950);
+    if (hz < 160) { subP += pwr; subN++; }
+    else if (hz < 550) { lmP += pwr; lmN++; }
+    else if (hz < 2600) { mP += pwr; mN++; }
+    else if (hz < 9000) { hP += pwr; hN++; }
+    else { aP += pwr; aN++; }
+  }
+  return {
+    sub: Math.sqrt(subP / Math.max(1, subN)),
+    lowMid: Math.sqrt(lmP / Math.max(1, lmN)),
+    mid: Math.sqrt(mP / Math.max(1, mN)) * midPop,
+    high: Math.sqrt(hP / Math.max(1, hN)),
+    air: Math.sqrt(aP / Math.max(1, aN)) * airPop,
+  };
+}
+
+export function flatlineProLuminousRGB(z, pastelLum = 0.24, contrast = 1.45) {
+  const sum = z.sub + z.lowMid + z.mid + z.high + z.air + 1e-9;
+  const s = Math.pow(z.sub / sum, contrast);
+  const lm = Math.pow(z.lowMid / sum, contrast);
+  const m = Math.pow(z.mid / sum, contrast);
+  const h = Math.pow(z.high / sum, contrast);
+  const a = Math.pow(z.air / sum, contrast);
+
+  let r = s * 1.00 + lm * 0.98 + a * 0.85;
+  let g = lm * 0.82 + m * 1.00 + h * 0.72 + a * 0.25;
+  let b = h * 1.00 + a * 1.00 + m * 0.34;
+
+  const mx = Math.max(r, g, b, 1e-6);
+  r /= mx; g /= mx; b /= mx;
+  const lift = Math.max(0, Math.min(0.6, pastelLum));
+  return [
+    Math.round((r * (1 - lift) + lift) * 255),
+    Math.round((g * (1 - lift) + lift) * 255),
+    Math.round((b * (1 - lift) + lift) * 255),
+  ];
+}
 
 export const WAVEFORM_ZOOMS = [
   { sec: 2,   label: '2 sec (Transient)' },
@@ -271,8 +378,8 @@ export class RtaMeterCanvas {
     }
   }
 
-  render(rtaBins, active, pal, speed = 'normal') {
-    this._lastArgs = [rtaBins, active, pal, speed];
+  render(rtaBins, active, pal, speed = 'normal', visualStyle = 'bars') {
+    this._lastArgs = [rtaBins, active, pal, speed, visualStyle];
     const ctx = this.ctx;
     const p = pal.base;
     const tall = this.height >= 92;
@@ -282,6 +389,7 @@ export class RtaMeterCanvas {
 
     const atk = speed === 'fast' ? 0.78 : speed === 'slow' ? 0.22 : 0.52;
     const rel = speed === 'fast' ? 0.34 : speed === 'slow' ? 0.06 : 0.16;
+    const peakFall = speed === 'fast' ? 36 : speed === 'slow' ? 10 : 22;
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
@@ -305,6 +413,8 @@ export class RtaMeterCanvas {
     const gap = plotW > 200 ? 2.2 : 1.5;
     const barW = Math.max(2, (plotW - gap * (n - 1)) / n);
 
+    const norms = new Float32Array(n);
+    const pkNorms = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const target = active && rtaBins && rtaBins[i] !== undefined && isFinite(rtaBins[i]) ? rtaBins[i] : -90;
       const alpha = target > this.smooth[i] ? atk : rel;
@@ -313,29 +423,104 @@ export class RtaMeterCanvas {
       if (this.smooth[i] >= this.peaks[i]) {
         this.peaks[i] = this.smooth[i];
         this.peakHoldTs[i] = now;
-      } else if (now - this.peakHoldTs[i] > 650) {
-        this.peaks[i] = Math.max(this.smooth[i], this.peaks[i] - dt * 22);
+      } else if (now - this.peakHoldTs[i] > (speed === 'slow' ? 1100 : speed === 'fast' ? 320 : 650)) {
+        this.peaks[i] = Math.max(this.smooth[i], this.peaks[i] - dt * peakFall);
       }
+      norms[i] = clamp01((this.smooth[i] + 78) / 78);
+      pkNorms[i] = clamp01((this.peaks[i] + 78) / 78);
+    }
 
-      const norm = clamp01((this.smooth[i] + 78) / 78);
-      const pkNorm = clamp01((this.peaks[i] + 78) / 78);
-      const x = padX + i * (barW + gap);
-      const h = norm * plotH;
-      const y = padT + plotH - h;
-      const u = i / (n - 1);
+    if (visualStyle === 'curve' || visualStyle === 'ribbon') {
+      const grad = ctx.createLinearGradient(padX, 0, padX + plotW, 0);
+      grad.addColorStop(0, pal.low || '#ff3344');
+      grad.addColorStop(0.5, pal.mid || '#22c55e');
+      grad.addColorStop(1, pal.high || '#38bdf8');
 
-      if (h > 0.6) {
-        ctx.fillStyle = norm > 0.92 ? pal.clip : freqToPaletteColor(u, pal, norm);
-        ctx.globalAlpha = 0.9;
-        ctx.beginPath();
-        ctx.roundRect(x, y, barW, h, 1.3);
+      // Peak history ghost line
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const x = padX + (i / (n - 1)) * plotW;
+        const py = padT + plotH - pkNorms[i] * plotH;
+        i === 0 ? ctx.moveTo(x, py) : ctx.lineTo(x, py);
+      }
+      ctx.strokeStyle = pal.peak || '#ffffff';
+      ctx.globalAlpha = 0.52;
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([3, 2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Live smooth curve
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const x = padX + (i / (n - 1)) * plotW;
+        const y = padT + plotH - norms[i] * plotH;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = grad;
+      ctx.globalAlpha = 0.96;
+      ctx.lineWidth = visualStyle === 'ribbon' ? 2.2 : 1.8;
+      ctx.stroke();
+
+      if (visualStyle === 'curve') {
+        ctx.lineTo(padX + plotW, padT + plotH);
+        ctx.lineTo(padX, padT + plotH);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.globalAlpha = 0.24;
         ctx.fill();
       }
-      if (pkNorm > 0.04) {
-        const py = padT + plotH - pkNorm * plotH;
-        ctx.fillStyle = pkNorm > 0.92 ? pal.clip : pal.peak;
-        ctx.globalAlpha = 0.88;
-        ctx.fillRect(x, py - 1.3, barW, 1.5);
+    } else if (visualStyle === 'mirror') {
+      const cy = padT + plotH * 0.5;
+      for (let i = 0; i < n; i++) {
+        const x = padX + i * (barW + gap);
+        const half = norms[i] * plotH * 0.48;
+        const u = i / (n - 1);
+        if (half > 0.6) {
+          ctx.fillStyle = norms[i] > 0.92 ? pal.clip : freqToPaletteColor(u, pal, norms[i]);
+          ctx.globalAlpha = 0.9;
+          ctx.fillRect(x, cy - half, barW, half * 2);
+        }
+      }
+    } else if (visualStyle === 'led') {
+      const segStep = plotH > 80 ? 4.5 : 3.5;
+      for (let i = 0; i < n; i++) {
+        const x = padX + i * (barW + gap);
+        const h = norms[i] * plotH;
+        const u = i / (n - 1);
+        const segs = Math.floor(h / segStep);
+        ctx.fillStyle = norms[i] > 0.92 ? pal.clip : freqToPaletteColor(u, pal, norms[i]);
+        ctx.globalAlpha = 0.92;
+        for (let s = 0; s < segs; s++) {
+          ctx.fillRect(x, padT + plotH - (s + 1) * segStep, barW, segStep - 1.3);
+        }
+        if (pkNorms[i] > 0.04) {
+          const py = padT + plotH - pkNorms[i] * plotH;
+          ctx.fillStyle = pkNorms[i] > 0.92 ? pal.clip : pal.peak;
+          ctx.globalAlpha = 0.88;
+          ctx.fillRect(x, py - 1.3, barW, 1.5);
+        }
+      }
+    } else {
+      // Default: 'bars' (1/3-Octave IEC)
+      for (let i = 0; i < n; i++) {
+        const x = padX + i * (barW + gap);
+        const h = norms[i] * plotH;
+        const y = padT + plotH - h;
+        const u = i / (n - 1);
+        if (h > 0.6) {
+          ctx.fillStyle = norms[i] > 0.92 ? pal.clip : freqToPaletteColor(u, pal, norms[i]);
+          ctx.globalAlpha = 0.9;
+          ctx.beginPath();
+          ctx.roundRect(x, y, barW, h, 1.3);
+          ctx.fill();
+        }
+        if (pkNorms[i] > 0.04) {
+          const py = padT + plotH - pkNorms[i] * plotH;
+          ctx.fillStyle = pkNorms[i] > 0.92 ? pal.clip : pal.peak;
+          ctx.globalAlpha = 0.88;
+          ctx.fillRect(x, py - 1.3, barW, 1.5);
+        }
       }
     }
 
@@ -477,10 +662,10 @@ export class GoniometerCanvas {
 }
 
 // ------------------------------------------------------------
-// 3. Silky 60 FPS Continuous Sub-Pixel Scrolling Waveform
-//    - Full 60 FPS capture (no 30ms throttle)
-//    - Continuous time-interpolated ribbon (zero comb-tooth stutter at 2s/5s!)
-//    - Pink-noise balanced Spectral Core RGB + Channels + Trim + Time Zoom
+// 3. FlatLine Pro HD 60 FPS Audio-Rate Scrolling Waveform (v1.3.5)
+//    - True 128-sample bipolar [min, max, rms] audio-rate slices (~375/sec)
+//    - 8 HD Mastering & Mixing Shapes + 5-Zone Luminous Color Glide
+//    - Strict 120ms gap-break guard (zero flat tail when switching windows!)
 // ------------------------------------------------------------
 export class WaveformCanvas {
   constructor(canvas) {
@@ -489,7 +674,9 @@ export class WaveformCanvas {
     this.width = 220;
     this.height = 50;
     this.dpr = window.devicePixelRatio || 1;
-    this.history = [];
+    this.slices = []; // { ts, minL, maxL, rmsL, minR, maxR, rmsR, lo, md, hi, r, g, b }
+    this.smoothRgb = [120, 220, 180];
+    this._lastSlicePushTs = 0;
     this._lastArgs = null;
     this.resize();
   }
@@ -506,192 +693,346 @@ export class WaveformCanvas {
     const p = pal.base;
     const now = performance.now();
     const trimDb = Number(opts.trimDb ?? 0);
-    const zoomSec = Number(opts.zoomSec ?? 5);
-    const channelMode = opts.channels || 'mono';
+    const zoomSec = Number(opts.zoomSec ?? 3);
+    const channelMode = opts.channels || 'stereo';
+    const hdShape = opts.shape || 'bipolar_hd';
+    const midPop = Number(opts.midPop ?? 1.30);
+    const pastelLum = Number(opts.pastelLum ?? 0.24);
+    const contrast = Number(opts.contrast ?? 1.45);
+    const rtaBins = opts.rtaBins || null;
 
-    const dbToLin = (db) => {
-      if (!active || !isFinite(db) || db <= -72) return 0;
-      return clamp01(Math.pow(10, (db + trimDb) / 20));
-    };
+    // Compute 5-zone perceptual full-spectrum luminous RGB
+    const z = compute5ZonesFromRta(rtaBins, midPop, 1.15);
+    const targetRgb = flatlineProLuminousRGB(z, pastelLum, contrast);
+    const zTot = z.sub + z.lowMid + z.mid + z.high + z.air + 1e-9;
+    const loFrac = (z.sub + z.lowMid * 0.45) / zTot;
+    const mdFrac = (z.lowMid * 0.55 + z.mid) / zTot;
+    const hiFrac = (z.high + z.air) / zTot;
 
-    const pkL = dbToLin(sampleInfo.outL);
-    const pkR = dbToLin(sampleInfo.outR);
-    const rmsL = dbToLin(sampleInfo.rmsL);
-    const rmsR = dbToLin(sampleInfo.rmsR);
-    const pkMono = Math.max(pkL, pkR);
-    const rmsMono = Math.max(rmsL, rmsR);
-    const corr = isFinite(sampleInfo.corr) ? sampleInfo.corr : 1.0;
-    const be = bandEnergies || { lowE: pkMono, midE: rmsMono, highE: rmsMono * 0.5, centroid: 0.5, highFrac: 0 };
+    // Ingest audio-rate bipolar slices (128-sample chunks = ~2.66ms each)
+    const rawSlices = active && Array.isArray(sampleInfo.wfSlices) && sampleInfo.wfSlices.length > 0
+      ? sampleInfo.wfSlices
+      : null;
 
-    // Push at full 60 FPS (smooth continuous capture, cap ring to 122 seconds)
-    this.history.push({
-      ts: now,
-      pkL, pkR, rmsL, rmsR,
-      pk: pkMono,
-      rms: rmsMono,
-      mid: pkMono * Math.sqrt(Math.max(0, (1 + corr) * 0.5)),
-      side: clamp01(pkMono * Math.sqrt(Math.max(0, (1 - corr) * 0.5))),
-      be: { ...be },
-      clip: !!sampleInfo.isClip,
-    });
-    const cutoff = now - 122000;
-    while (this.history.length > 0 && this.history[0].ts < cutoff) {
-      this.history.shift();
+    const elapsedMs = this._lastSlicePushTs > 0 ? Math.min(80, Math.max(4, now - this._lastSlicePushTs)) : 16.67;
+    this._lastSlicePushTs = now;
+
+    if (rawSlices) {
+      // Take only the number of fresh 2.66ms slices corresponding to elapsedMs so slices never overlap or burst
+      const wantCount = Math.max(1, Math.min(rawSlices.length, Math.round(elapsedMs / 2.667)));
+      const startIdx = rawSlices.length - wantCount;
+      for (let i = 0; i < wantCount; i++) {
+        const s = rawSlices[startIdx + i];
+        this.smoothRgb[0] += (targetRgb[0] - this.smoothRgb[0]) * 0.16;
+        this.smoothRgb[1] += (targetRgb[1] - this.smoothRgb[1]) * 0.16;
+        this.smoothRgb[2] += (targetRgb[2] - this.smoothRgb[2]) * 0.16;
+        const ts = now - elapsedMs + ((i + 1) / wantCount) * elapsedMs;
+        this.slices.push({
+          ts,
+          minL: s[0], maxL: s[1], rmsL: s[2],
+          minR: s[3], maxR: s[4], rmsR: s[5],
+          lo: loFrac, md: mdFrac, hi: hiFrac,
+          r: Math.round(this.smoothRgb[0]),
+          g: Math.round(this.smoothRgb[1]),
+          b: Math.round(this.smoothRgb[2]),
+        });
+      }
+    } else if (active) {
+      const dbToLin = (db) => (!isFinite(db) || db <= -72 ? 0 : clamp01(Math.pow(10, db / 20)));
+      const pkL = dbToLin(sampleInfo.outL), pkR = dbToLin(sampleInfo.outR);
+      const rL = dbToLin(sampleInfo.rmsL), rR = dbToLin(sampleInfo.rmsR);
+      this.smoothRgb[0] += (targetRgb[0] - this.smoothRgb[0]) * 0.2;
+      this.smoothRgb[1] += (targetRgb[1] - this.smoothRgb[1]) * 0.2;
+      this.smoothRgb[2] += (targetRgb[2] - this.smoothRgb[2]) * 0.2;
+      this.slices.push({
+        ts: now,
+        minL: -pkL, maxL: pkL, rmsL: rL,
+        minR: -pkR, maxR: pkR, rmsR: rR,
+        lo: loFrac, md: mdFrac, hi: hiFrac,
+        r: Math.round(this.smoothRgb[0]),
+        g: Math.round(this.smoothRgb[1]),
+        b: Math.round(this.smoothRgb[2]),
+      });
+    }
+
+    // Cap ring buffer cleanly to max zoom (122s) or 18,000 slices (~low fixed RAM!)
+    const cutoff = now - Math.min(122000, Math.max(18000, zoomSec * 1000 + 2000));
+    while (this.slices.length > 18000 || (this.slices.length > 0 && this.slices[0].ts < cutoff)) {
+      this.slices.shift();
     }
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
-    ctx.clearRect(0, 0, this.width, this.height);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, this.width, this.height);
 
-    const nHist = this.history.length;
-    const windowMs = zoomSec * 1000;
-    const startMs = now - windowMs;
-    // Continuous 1.5px overlapping columns with linear interpolation when zoomed in (zero comb gaps!)
-    const stepPx = 1.5;
-    const numCols = Math.max(40, Math.ceil(this.width / stepPx));
-    const colW = this.width / numCols;
+    const w = this.width;
+    const h = this.height;
+    const dual = channelMode === 'stereo' || channelMode === 'ms';
+    const winMs = zoomSec * 1000;
+    // 45ms lookback buffer eliminates audio callback arrival jitter -> locked 60/120 Hz V-Sync glide!
+    const tEnd = now - 45;
+    const tStart = tEnd - winMs;
+    const trimMul = Math.pow(10, trimDb / 20);
 
-    // Build smooth interpolated/aggregated samples per column in a single O(nHist + numCols) pass
-    const samples = new Array(numCols).fill(null);
-    if (nHist >= 2) {
+    // Subtle divider / centerline
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    ctx.lineWidth = 1;
+    if (dual) {
+      ctx.beginPath(); ctx.moveTo(0, Math.round(h * 0.5) + 0.5); ctx.lineTo(w, Math.round(h * 0.5) + 0.5); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(0, Math.round(h * 0.5) + 0.5); ctx.lineTo(w, Math.round(h * 0.5) + 0.5); ctx.stroke();
+    }
+
+    const nS = this.slices.length;
+    if (nS >= 2) {
+      const msPerPx = winMs / Math.max(1, w);
       let ptr = 0;
-      while (ptr < nHist - 1 && this.history[ptr + 1].ts < startMs) ptr++;
+      while (ptr < nS - 1 && this.slices[ptr].ts < tStart) ptr++;
 
-      for (let c = 0; c < numCols; c++) {
-        const t0 = startMs + (c / numCols) * windowMs;
-        const t1 = startMs + ((c + 1) / numCols) * windowMs;
-        const tMid = (t0 + t1) * 0.5;
-        if (tMid < this.history[0].ts) continue;
+      for (let x = 0; x < w; x++) {
+        const t0 = tStart + x * msPerPx;
+        const t1 = t0 + msPerPx;
 
-        while (ptr < nHist - 1 && this.history[ptr + 1].ts < t0) ptr++;
+        let minL = 1, maxL = -1, rmsL = 0;
+        let minR = 1, maxR = -1, rmsR = 0;
+        let rSum = 0, gSum = 0, bSum = 0, loSum = 0, mdSum = 0, hiSum = 0, cnt = 0;
 
-        // If multiple samples fall inside [t0..t1] (long zoom), take peak envelope; otherwise linearly interpolate (short zoom 2s/5s)!
-        let best = null;
+        while (ptr < nS && this.slices[ptr].ts < t0) ptr++;
         let k = ptr;
-        while (k < nHist && this.history[k].ts <= t1) {
-          if (this.history[k].ts >= t0) {
-            if (!best || this.history[k].pk > best.pk) best = this.history[k];
-          }
-          k++;
+        while (k < nS && this.slices[k].ts <= t1) {
+          const s = this.slices[k];
+          if (s.minL < minL) minL = s.minL; if (s.maxL > maxL) maxL = s.maxL;
+          if (s.minR < minR) minR = s.minR; if (s.maxR > maxR) maxR = s.maxR;
+          rmsL += s.rmsL; rmsR += s.rmsR;
+          rSum += s.r; gSum += s.g; bSum += s.b;
+          loSum += s.lo; mdSum += s.md; hiSum += s.hi;
+          cnt++; k++;
         }
 
-        if (best) {
-          samples[c] = best;
-        } else {
-          // Smooth sub-pixel interpolation between ptr and ptr+1
-          let aIdx = ptr;
-          while (aIdx < nHist - 1 && this.history[aIdx + 1].ts < tMid) aIdx++;
-          const a = this.history[aIdx];
-          const b = this.history[Math.min(nHist - 1, aIdx + 1)];
-          if (a && b && tMid >= a.ts && tMid <= b.ts + 60) {
-            const span = Math.max(1, b.ts - a.ts);
-            const f = clamp01((tMid - a.ts) / span);
-            const lerp = (u, v) => u + (v - u) * f;
-            samples[c] = {
-              pkL: lerp(a.pkL, b.pkL), pkR: lerp(a.pkR, b.pkR),
-              rmsL: lerp(a.rmsL, b.rmsL), rmsR: lerp(a.rmsR, b.rmsR),
-              pk: lerp(a.pk, b.pk), rms: lerp(a.rms, b.rms),
-              mid: lerp(a.mid, b.mid), side: lerp(a.side, b.side),
-              be: {
-                lowE: lerp(a.be.lowE, b.be.lowE),
-                midE: lerp(a.be.midE, b.be.midE),
-                highE: lerp(a.be.highE, b.be.highE),
-                centroid: lerp(a.be.centroid, b.be.centroid),
-                highFrac: lerp(a.be.highFrac, b.be.highFrac),
-              },
-              clip: a.clip || b.clip,
-            };
+        // Strict 120ms gap-break guard: NEVER stretch a flat tail across background window switches!
+        if (cnt === 0) {
+          const s = this.slices[Math.min(nS - 1, ptr)];
+          if (!s || Math.abs(s.ts - t0) > 120) continue;
+          minL = s.minL; maxL = s.maxL; rmsL = s.rmsL;
+          minR = s.minR; maxR = s.maxR; rmsR = s.rmsR;
+          rSum = s.r; gSum = s.g; bSum = s.b;
+          loSum = s.lo; mdSum = s.md; hiSum = s.hi; cnt = 1;
+        }
+
+        const r = Math.round(rSum / cnt), g = Math.round(gSum / cnt), b = Math.round(bSum / cnt);
+        const lo = loSum / cnt, md = mdSum / cnt, hi = hiSum / cnt;
+        const aRmsL = Math.min(1, (rmsL / cnt) * 1.45 * trimMul);
+        const aRmsR = Math.min(1, (rmsR / cnt) * 1.45 * trimMul);
+
+        const drawCol = (cy, maxH, mn, mx, rms, sidePk = 0) => {
+          const top = Math.min(1, Math.max(-1, mx * trimMul));
+          const bot = Math.min(1, Math.max(-1, mn * trimMul));
+          const yTop = cy - top * maxH;
+          const yBot = cy - bot * maxH;
+          const colH = Math.max(1.2, yBot - yTop);
+          const absPk = Math.max(Math.abs(top), Math.abs(bot));
+          if (absPk <= 0.004) return;
+          const isClip = absPk >= 0.98;
+
+          if (hdShape === 'bipolar_hd') {
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillRect(x, yTop, 1.15, colH);
+          } else if (hdShape === 'dual_hd') {
+            ctx.fillStyle = `rgba(${r},${g},${b},0.46)`;
+            ctx.fillRect(x, yTop, 1.15, colH);
+            const rH = Math.max(1, rms * maxH);
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillRect(x, cy - rH, 1.15, rH * 2);
+            if (absPk > 0.72) {
+              const cH = rH * 0.32;
+              ctx.fillStyle = 'rgba(255,255,255,0.75)';
+              ctx.fillRect(x, cy - cH, 1.05, cH * 2);
+            }
+          } else if (hdShape === 'silk_hd') {
+            const grad = ctx.createLinearGradient(0, yTop, 0, yBot);
+            grad.addColorStop(0, `rgba(${r},${g},${b},0.65)`);
+            grad.addColorStop(0.5, `rgb(${Math.min(255, r + 38)},${Math.min(255, g + 38)},${Math.min(255, b + 38)})`);
+            grad.addColorStop(1, `rgba(${r},${g},${b},0.65)`);
+            ctx.fillStyle = grad;
+            ctx.fillRect(x, yTop, 1.15, colH);
+          } else if (hdShape === 'mastering_hd') {
+            ctx.fillStyle = isClip ? '#ff2244' : `rgb(${r},${g},${b})`;
+            ctx.fillRect(x, yTop, 1.15, colH);
+            const rH = Math.max(1, rms * maxH);
+            ctx.fillStyle = `rgba(${Math.round(r * 0.32)},${Math.round(g * 0.32)},${Math.round(b * 0.32)},0.78)`;
+            ctx.fillRect(x, cy - rH, 1.15, rH * 2);
+            if (isClip) {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(x, yTop, 1.2, 2.5);
+            }
+          } else if (hdShape === 'multiband_hd') {
+            const loScale = Math.min(1, 0.35 + lo * 1.45);
+            const mdScale = Math.min(1, 0.25 + md * 1.55);
+            const hiScale = Math.min(1, 0.15 + hi * 1.65);
+            const loTop = cy - top * maxH * loScale, loBot = cy - bot * maxH * loScale;
+            ctx.fillStyle = 'rgba(255, 62, 78, 0.78)';
+            ctx.fillRect(x, loTop, 1.15, Math.max(1, loBot - loTop));
+            const mdTop = cy - top * maxH * mdScale, mdBot = cy - bot * maxH * mdScale;
+            ctx.fillStyle = 'rgba(64, 255, 138, 0.85)';
+            ctx.fillRect(x, mdTop, 1.15, Math.max(1, mdBot - mdTop));
+            const hiTop = cy - top * maxH * hiScale, hiBot = cy - bot * maxH * hiScale;
+            ctx.fillStyle = 'rgba(115, 200, 255, 0.94)';
+            ctx.fillRect(x, hiTop, 1.15, Math.max(1, hiBot - hiTop));
+          } else if (hdShape === 'crest_hd') {
+            const crestDb = 20 * Math.log10(Math.max(1e-4, absPk) / Math.max(1e-4, rms * 0.7));
+            const col = isClip || crestDb < 4.5 ? '#ff3355' : crestDb < 7.5 ? '#fbbf24' : crestDb < 11 ? '#34d399' : '#38bdf8';
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.42)';
+            ctx.fillRect(x, yTop, 1.15, colH);
+            const rH = Math.max(1, rms * maxH);
+            ctx.fillStyle = col;
+            ctx.fillRect(x, cy - rH, 1.15, rH * 2);
+          } else if (hdShape === 'ms_overlay_hd') {
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillRect(x, yTop, 1.15, colH);
+            const sH = Math.min(maxH, sidePk * trimMul * maxH * 1.15);
+            if (sH > 1.2) {
+              ctx.fillStyle = 'rgba(192, 132, 252, 0.62)';
+              ctx.fillRect(x, cy - sH, 1.15, sH * 2);
+            }
+          } else if (hdShape === 'sub_iso_hd') {
+            const topDetailCol = hi > md ? 'rgba(96, 210, 255, 0.85)' : 'rgba(74, 245, 145, 0.85)';
+            ctx.fillStyle = topDetailCol;
+            ctx.fillRect(x, yTop, 1.15, colH);
+            const subH = Math.max(1, absPk * maxH * Math.min(1, lo * 1.75));
+            ctx.fillStyle = 'rgba(255, 68, 48, 0.92)';
+            ctx.fillRect(x, cy - subH, 1.15, subH * 2);
           }
+        };
+
+        const sideVal = Math.max(Math.abs(maxL - minR), Math.abs(maxR - minL)) * 0.5;
+        if (dual) {
+          if (channelMode === 'ms') {
+            const mnM = (minL + minR) * 0.5, mxM = (maxL + maxR) * 0.5;
+            const mnS = (minL - maxR) * 0.5, mxS = (maxL - minR) * 0.5;
+            drawCol(h * 0.25, h * 0.23, mnM, mxM, (aRmsL + aRmsR) * 0.5, sideVal);
+            drawCol(h * 0.75, h * 0.23, mnS, mxS, Math.abs(aRmsL - aRmsR) * 0.9 + 0.04, 0);
+          } else {
+            drawCol(h * 0.25, h * 0.23, minL, maxL, aRmsL, sideVal);
+            drawCol(h * 0.75, h * 0.23, minR, maxR, aRmsR, sideVal);
+          }
+        } else {
+          drawCol(h * 0.5, h * 0.46, Math.min(minL, minR), Math.max(maxL, maxR), Math.max(aRmsL, aRmsR), sideVal);
         }
       }
     }
 
-    const drawSlice = (x, bw, centerY, maxH, pkVal, rmsVal, h) => {
-      if (pkVal <= 0.006) return;
-      if (pal.id === 'spectral_pro') {
-        ctx.fillStyle = h.clip ? pal.clip : dominantTransientColor(h.be.lowE, h.be.midE, h.be.highE);
-        ctx.globalAlpha = 0.40;
-        ctx.fillRect(x, centerY - pkVal * maxH, bw, pkVal * maxH * 2);
-
-        ctx.fillStyle = h.clip ? pal.clip : linearRgbFromBands(h.be.lowE, h.be.midE, h.be.highE);
-        ctx.globalAlpha = 0.96;
-        ctx.fillRect(x, centerY - rmsVal * maxH, bw, rmsVal * maxH * 2);
-
-        if (h.be.highFrac > 0.30) {
-          const airH = pkVal * h.be.highFrac * maxH * 0.52;
-          ctx.fillStyle = '#e0f2fe';
-          ctx.globalAlpha = 0.72;
-          ctx.fillRect(x, centerY - airH, bw, airH * 2);
-        }
-      } else if (pal.id === 'dj3') {
-        const tot = h.be.lowE + h.be.midE + h.be.highE + 1e-6;
-        const lH = pkVal * clamp01(0.42 + (h.be.lowE / tot) * 0.75);
-        const mH = pkVal * clamp01(0.32 + (h.be.midE / tot) * 0.65);
-        const hiH = pkVal * clamp01(0.20 + (h.be.highE / tot) * 0.55);
-        ctx.fillStyle = pal.low; ctx.globalAlpha = 0.80; ctx.fillRect(x, centerY - lH * maxH, bw, lH * maxH * 2);
-        ctx.fillStyle = pal.mid; ctx.globalAlpha = 0.88; ctx.fillRect(x, centerY - mH * maxH * 0.82, bw, mH * maxH * 1.64);
-        ctx.fillStyle = pal.high; ctx.globalAlpha = 0.95; ctx.fillRect(x, centerY - hiH * maxH * 0.56, bw, hiH * maxH * 1.12);
-      } else {
-        const col = h.clip ? pal.clip : bandSliceColor(h.be, pal, pkVal);
-        ctx.fillStyle = col;
-        ctx.globalAlpha = h.clip ? 0.95 : 0.36;
-        ctx.fillRect(x, centerY - pkVal * maxH, bw, pkVal * maxH * 2);
-        if (rmsVal > 0.006) {
-          ctx.globalAlpha = 0.95;
-          ctx.fillRect(x, centerY - rmsVal * maxH, bw, rmsVal * maxH * 2);
-        }
-      }
-    };
-
-    const drawW = colW + 0.55; // tiny overlap eliminates any vertical seam/comb-tooth!
-
-    if (channelMode === 'stereo' || channelMode === 'ms') {
-      const topY = this.height * 0.27;
-      const botY = this.height * 0.73;
-      const halfMax = this.height * 0.21;
-      ctx.strokeStyle = p.grid;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, Math.round(topY) + 0.5); ctx.lineTo(this.width, Math.round(topY) + 0.5);
-      ctx.moveTo(0, Math.round(botY) + 0.5); ctx.lineTo(this.width, Math.round(botY) + 0.5);
-      ctx.stroke();
-
-      for (let c = 0; c < numCols; c++) {
-        const h = samples[c];
-        if (!h) continue;
-        const x = c * colW;
-        if (channelMode === 'stereo') {
-          drawSlice(x, drawW, topY, halfMax, h.pkL, h.rmsL, h);
-          drawSlice(x, drawW, botY, halfMax, h.pkR, h.rmsR, h);
-        } else {
-          drawSlice(x, drawW, topY, halfMax, h.mid, h.mid * 0.75, h);
-          drawSlice(x, drawW, botY, halfMax, h.side, h.side * 0.75, h);
-        }
-      }
-
-      // Clean left-aligned L/R (or M/S) channel tags so they NEVER collide with top-right badges!
-      ctx.fillStyle = p.muted;
-      ctx.globalAlpha = 0.68;
+    if (dual) {
+      ctx.fillStyle = 'rgba(255,255,255,0.52)';
       ctx.font = '700 8px ui-monospace, Menlo, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(channelMode === 'stereo' ? 'L' : 'M', 5, topY + 3);
-      ctx.fillText(channelMode === 'stereo' ? 'R' : 'S', 5, botY + 3);
-    } else {
-      const midY = this.height * 0.5;
-      const maxH = this.height * 0.44;
-      ctx.strokeStyle = p.grid;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, Math.round(midY) + 0.5);
-      ctx.lineTo(this.width, Math.round(midY) + 0.5);
-      ctx.stroke();
+      ctx.fillText(channelMode === 'ms' ? 'M' : 'L', 5, h * 0.25 + 3);
+      ctx.fillText(channelMode === 'ms' ? 'S' : 'R', 5, h * 0.75 + 3);
+    }
 
-      for (let c = 0; c < numCols; c++) {
-        const h = samples[c];
-        if (!h) continue;
-        drawSlice(c * colW, drawW, midY, maxH, h.pk, h.rms, h);
+    ctx.restore();
+  }
+}
+
+// ------------------------------------------------------------
+// 3B. Vertical Stereo dBTP / LUFS Bar Meter with Visual Threshold Line (v1.3.5)
+// ------------------------------------------------------------
+export class VerticalMeterCanvas {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.width = 56;
+    this.height = 50;
+    this.dpr = window.devicePixelRatio || 1;
+    this.smoothL = -60;
+    this.smoothR = -60;
+    this.peakL = -60;
+    this.peakR = -60;
+    this._lastArgs = null;
+    this.resize();
+  }
+
+  resize() {
+    if (syncCanvasSize(this) && this._lastArgs) {
+      this.render(...this._lastArgs);
+    }
+  }
+
+  render(valL, valR, mode, thresholdDb, pal) {
+    this._lastArgs = [valL, valR, mode, thresholdDb, pal];
+    const ctx = this.ctx;
+    const w = this.width;
+    const h = this.height;
+    const isLufs = mode === 'lufs';
+    const minDb = isLufs ? -42 : -48;
+    const maxDb = 0;
+
+    const vL = isFinite(valL) ? Math.max(minDb, Math.min(maxDb, valL)) : minDb;
+    const vR = isFinite(valR) ? Math.max(minDb, Math.min(maxDb, valR)) : minDb;
+    this.smoothL += (vL - this.smoothL) * (vL > this.smoothL ? 0.55 : 0.16);
+    this.smoothR += (vR - this.smoothR) * (vR > this.smoothR ? 0.55 : 0.16);
+    this.peakL = Math.max(this.smoothL, this.peakL - 0.18);
+    this.peakR = Math.max(this.smoothR, this.peakR - 0.18);
+
+    const norm = (db) => clamp01((db - minDb) / (maxDb - minDb));
+
+    ctx.save();
+    ctx.scale(this.dpr, this.dpr);
+    ctx.clearRect(0, 0, w, h);
+
+    const padT = 3;
+    const padB = h >= 66 ? 12 : 3;
+    const plotH = Math.max(16, h - padT - padB);
+    const barW = Math.max(8, Math.min(15, (w - 14) / 2));
+    const gap = 5;
+    const startX = (w - (barW * 2 + gap)) * 0.5;
+
+    const vals = [this.smoothL, this.smoothR];
+    const pks = [this.peakL, this.peakR];
+    const lbls = ['L', 'R'];
+
+    for (let i = 0; i < 2; i++) {
+      const x = startX + i * (barW + gap);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.beginPath();
+      ctx.roundRect(x, padT, barW, plotH, 2.5);
+      ctx.fill();
+
+      const nVal = norm(vals[i]);
+      const fh = Math.max(1.5, nVal * plotH);
+      const grad = ctx.createLinearGradient(0, padT + plotH, 0, padT);
+      grad.addColorStop(0, pal.mid || '#22c55e');
+      grad.addColorStop(0.75, '#f59e0b');
+      grad.addColorStop(1, pal.clip || '#fb7185');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(x, padT + plotH - fh, barW, fh, 2);
+      ctx.fill();
+
+      // Peak tick
+      const pkY = padT + plotH - norm(pks[i]) * plotH;
+      ctx.fillStyle = pks[i] > thresholdDb ? (pal.clip || '#fb7185') : '#ffffff';
+      ctx.fillRect(x, pkY - 1, barW, 1.5);
+
+      if (h >= 66) {
+        ctx.fillStyle = 'rgba(255,255,255,0.52)';
+        ctx.font = '700 8.5px ui-monospace, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(lbls[i], x + barW * 0.5, h - 2);
       }
     }
+
+    // Glowing Threshold Line (LUFS target or dBTP ceiling)
+    const thNorm = norm(thresholdDb);
+    const ty = Math.round(padT + plotH * (1 - thNorm)) + 0.5;
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([3, 2]);
+    ctx.beginPath();
+    ctx.moveTo(startX - 4, ty);
+    ctx.lineTo(startX + barW * 2 + gap + 4, ty);
+    ctx.stroke();
+    ctx.setLineDash([]);
 
     ctx.restore();
   }

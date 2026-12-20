@@ -3686,6 +3686,133 @@ body.glass-on .strip-vu-canvas-box {
   color: #93c5fd;
 }
 
+/* ============================================================
+   v1.3.5: Option 01 Apple Inset Settings, Vertical Output Meters,
+   Proportional Zero-Gap Strip & Unclipped Strip Toast
+   ============================================================ */
+.settings-group-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  padding: 2px 4px 0;
+  margin-bottom: -6px;
+}
+
+.settings-inset-group {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-inset-group .setting-row {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 10px 13px;
+}
+
+.settings-inset-group .setting-row:last-child {
+  border-bottom: none;
+}
+
+.is-disabled {
+  opacity: 0.42;
+  pointer-events: none;
+  filter: grayscale(0.4);
+}
+
+/* Output Metering: VU Toggle Beneath vs Vertical dBTP/LUFS Toggle Beside */
+.strip-meter-group.meter-is-vu {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 6px 3px;
+}
+
+.strip-meter-group.meter-is-vu .strip-vu-canvas-box {
+  flex: 1 1 0%;
+  min-height: 30px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.strip-meter-group.meter-is-vu .strip-vu-canvas-box canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.strip-meter-group.meter-is-vu .strip-meter-ctrl-row {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.strip-meter-group.meter-is-vert {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 3px 8px;
+}
+
+.strip-vert-canvas-box {
+  width: 48px;
+  height: 100%;
+  flex: 0 0 48px;
+  display: flex;
+  align-items: stretch;
+}
+
+.strip-vert-canvas-box canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.strip-meter-group.meter-is-vert .strip-meter-ctrl-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+/* Unclipped Compact Micro-Pill Toast in Strip Window Mode */
+body.strip-mode #toast,
+body.strip-mode .toast {
+  top: auto !important;
+  bottom: 5px !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  padding: 4px 12px !important;
+  font-size: 11px !important;
+  line-height: 1.25 !important;
+  border-radius: 999px !important;
+  max-width: calc(100vw - 24px) !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 9999;
+}
+
 /* Zero-Overlap Responsive Breakpoints for Horizon Canvas */
 @media (max-width: 1200px) {
   .horizon-top .brand-title {

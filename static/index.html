@@ -773,14 +773,15 @@
     </div>
   </div>
 
-  <!-- DEDICATED 5-TAB IN-APP SETTINGS VIEW -->
+  <!-- DEDICATED 6-TAB APPLE-STYLE IN-APP SETTINGS VIEW (OPTION 01) -->
   <div id="settings-modal" class="modal-backdrop hidden">
     <div class="settings-modal">
       <nav class="settings-nav" role="tablist">
         <div class="settings-nav-title">Settings</div>
         <button class="settings-tab-btn active" data-stab="audio">Audio &amp; DSP</button>
-        <button class="settings-tab-btn" data-stab="appearance">Appearance &amp; Window</button>
-        <button class="settings-tab-btn" data-stab="graph">Graph &amp; Analyzer</button>
+        <button class="settings-tab-btn" data-stab="appearance">Appearance</button>
+        <button class="settings-tab-btn" data-stab="graph">EQ &amp; Graph</button>
+        <button class="settings-tab-btn" data-stab="strip">Metering &amp; Strip</button>
         <button class="settings-tab-btn" data-stab="general">General &amp; Data</button>
         <button class="settings-tab-btn" data-stab="about">Shortcuts &amp; About</button>
       </nav>
@@ -794,253 +795,207 @@
         <div class="settings-scroll">
           <!-- TAB 1: AUDIO & DSP -->
           <section id="spane-audio" class="settings-pane active">
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Studio Phase Engine</span>
-                <span class="setting-desc">Natural 2× (96 kHz oversampled), Zero Latency (1× Vicanek), or Linear Phase (2049-tap FIR).</span>
+            <div class="settings-group-lbl">Mastering DSP Engine</div>
+            <div class="settings-inset-group">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Studio Phase Engine</span>
+                  <span class="setting-desc">Natural 2× (96 kHz oversampled), Zero Latency (1× Vicanek), or Linear Phase (2049-tap FIR).</span>
+                </div>
+                <select id="settings-phase-select" class="select-clean">
+                  <option value="natural">Natural Analog (2×)</option>
+                  <option value="zero">Zero Latency (1×)</option>
+                  <option value="linear">Linear Phase (FIR)</option>
+                </select>
               </div>
-              <select id="settings-phase-select" class="select-clean">
-                <option value="natural">Natural Analog (2×)</option>
-                <option value="zero">Zero Latency (1×)</option>
-                <option value="linear">Linear Phase (FIR)</option>
-              </select>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Uncompressed Headroom Mode</span>
+                  <span class="setting-desc">Smart Musical protects calibration peaks without ducking Parametric EQ bands. Zero limiting.</span>
+                </div>
+                <select id="loudness-mode-select" class="select-clean">
+                  <option value="smart" selected>Smart Musical</option>
+                  <option value="safe">Strict Peak</option>
+                  <option value="manual">Manual (0 dB)</option>
+                </select>
+              </div>
             </div>
 
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Uncompressed Headroom Mode</span>
-                <span class="setting-desc">Smart Musical protects calibration peaks without ducking custom Parametric EQ bands. Zero limiting.</span>
+            <div class="settings-group-lbl">macOS System Audio Capture</div>
+            <div class="settings-inset-group">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">System Audio Capture Mode</span>
+                  <span class="setting-desc">Direct Tap requires zero virtual drivers on macOS 14.2+. Manual lets you pick BlackHole 2ch.</span>
+                </div>
+                <select id="settings-capture-select" class="select-clean">
+                  <option value="tap">Direct Tap (No Driver)</option>
+                  <option value="manual">Manual / BlackHole</option>
+                </select>
               </div>
-              <select id="loudness-mode-select" class="select-clean">
-                <option value="smart" selected>Smart Musical</option>
-                <option value="safe">Strict Peak</option>
-                <option value="manual">Manual (0 dB)</option>
-              </select>
-            </div>
 
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">System Audio Capture Mode</span>
-                <span class="setting-desc">Direct Tap requires zero virtual drivers on macOS 14.2+. Manual lets you pick BlackHole 2ch.</span>
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">macOS System Audio Routing Guide</span>
+                  <span class="setting-desc">Permissions &amp; setup steps for Direct Tap or BlackHole 2ch.</span>
+                </div>
+                <button id="menu-guide-btn" class="btn">Open Guide</button>
               </div>
-              <select id="settings-capture-select" class="select-clean">
-                <option value="tap">Direct Tap (No Driver)</option>
-                <option value="manual">Manual / BlackHole</option>
-              </select>
-            </div>
-
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">macOS System Audio Routing Guide</span>
-                <span class="setting-desc">Permissions &amp; setup steps for Direct Tap or BlackHole 2ch.</span>
-              </div>
-              <button id="menu-guide-btn" class="btn">Open Guide</button>
             </div>
           </section>
 
-          <!-- TAB 2: APPEARANCE & WINDOW -->
+          <!-- TAB 2: APPEARANCE -->
           <section id="spane-appearance" class="settings-pane">
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Studio Theme Preset</span>
-                <span class="setting-desc">Choose from 6 calibrated themes with automatic WCAG text legibility.</span>
-              </div>
-              <select id="theme-select" class="select-clean">
-                <option value="obsidian">Obsidian Dark</option>
-                <option value="macos">macOS Light</option>
-                <option value="black">Black (OLED)</option>
-                <option value="taupe">Warm Taupe</option>
-                <option value="direct">Direct (Metering)</option>
-                <option value="custom">Custom…</option>
-              </select>
-            </div>
-
-            <!-- Inline Custom Theme Editor (shown when Custom… is selected) -->
-            <div id="custom-theme-inline" class="hidden" style="display:flex; flex-direction:column; gap:10px; padding:12px; border-radius:10px; background:var(--bg-input); border:1px solid var(--border);">
-              <div class="field-group">
-                <div class="color-row">
-                  <label class="field-label" for="custom-bg-picker">Base Surface Color</label>
-                  <div class="color-input-wrap">
-                    <span id="custom-bg-hex" class="mono" style="font-size:11.5px; color:var(--text-muted);">#14161F</span>
-                    <input id="custom-bg-picker" class="color-picker" type="color" value="#14161f" />
-                  </div>
+            <div class="settings-group-lbl">Theme &amp; Vibrancy</div>
+            <div class="settings-inset-group">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Studio Theme Preset</span>
+                  <span class="setting-desc">Choose from 6 calibrated themes with automatic WCAG text legibility.</span>
                 </div>
-                <div class="swatch-bar" id="bg-swatches">
-                  <button class="mini-swatch" data-bg="#12141c" style="background:#12141c"></button>
-                  <button class="mini-swatch" data-bg="#1c1517" style="background:#1c1517"></button>
-                  <button class="mini-swatch" data-bg="#0d1b1e" style="background:#0d1b1e"></button>
-                  <button class="mini-swatch" data-bg="#1c1726" style="background:#1c1726"></button>
-                  <button class="mini-swatch" data-bg="#ece8df" style="background:#ece8df"></button>
-                  <button class="mini-swatch" data-bg="#e6eef2" style="background:#e6eef2"></button>
-                </div>
-              </div>
-
-              <div class="field-group">
-                <div class="color-row">
-                  <label class="field-label" for="custom-accent-picker">Primary Accent Color</label>
-                  <div class="color-input-wrap">
-                    <span id="custom-accent-hex" class="mono" style="font-size:11.5px; color:var(--text-muted);">#FF6B35</span>
-                    <input id="custom-accent-picker" class="color-picker" type="color" value="#ff6b35" />
-                  </div>
-                </div>
-                <div class="swatch-bar" id="accent-swatches">
-                  <button class="mini-swatch" data-accent="#ff6b35" style="background:#ff6b35"></button>
-                  <button class="mini-swatch" data-accent="#a855f7" style="background:#a855f7"></button>
-                  <button class="mini-swatch" data-accent="#14b8a6" style="background:#14b8a6"></button>
-                  <button class="mini-swatch" data-accent="#eab308" style="background:#eab308"></button>
-                  <button class="mini-swatch" data-accent="#ec4899" style="background:#ec4899"></button>
-                  <button class="mini-swatch" data-accent="#3b82f6" style="background:#3b82f6"></button>
-                </div>
-              </div>
-
-              <div class="field-group">
-                <div class="color-row">
-                  <label class="field-label" for="custom-sat-slider">Reference Curve Saturation Correlation</label>
-                  <span id="custom-sat-val" class="mono" style="font-size:11.5px;">100%</span>
-                </div>
-                <input id="custom-sat-slider" type="range" min="35" max="135" value="100" style="width:100%; accent-color:var(--accent);" />
-              </div>
-
-              <div class="theme-preview-strip">
-                <span style="color:var(--text); font-weight:600;">Derived Curves:</span>
-                <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-raw)"></span>Raw</span>
-                <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-sim)"></span>Target</span>
-                <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-cal)"></span>Cal EQ</span>
-                <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-custom)"></span>Custom</span>
-                <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--accent)"></span>Result</span>
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Liquid Glass Window</span>
-                <span class="setting-desc">Translucent frosted macOS vibrancy across the window, top bar, sidebar, and panels.</span>
-              </div>
-              <button id="toggle-glass-btn" class="mac-switch on" aria-label="Toggle Liquid Glass"></button>
-            </div>
-
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Auto-Hide Top Bar &amp; Traffic Lights</span>
-                <span class="setting-desc">Hides the top glass bar and red/yellow/green buttons; hover the top edge of the window to reveal them.</span>
-              </div>
-              <button id="toggle-autohide-top-btn" class="mac-switch" aria-label="Toggle Auto-Hide Top Bar"></button>
-            </div>
-
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Minimize to Strip Window</span>
-                <span class="setting-desc">Clicking the yellow minimize button morphs FlatLine Reference into the compact floating Strip Window.</span>
-              </div>
-              <button id="toggle-min-strip-btn" class="mac-switch on" type="button" aria-label="Toggle Minimize to Strip Window"></button>
-            </div>
-
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Auto-Hide Left Sidebar (Focus Mode)</span>
-                <span class="setting-desc">Expands the EQ graph to full width; hover the left edge to slide out Headphones &amp; Presets.</span>
-              </div>
-              <button id="toggle-autohide-side-btn" class="mac-switch" aria-label="Toggle Auto-Hide Sidebar"></button>
-            </div>
-
-            <!-- Dedicated Strip Window Color Mode, LUFS Baseline, Waveform & Modules Section -->
-            <div class="settings-subhead" style="margin-top:8px;">Strip Window Metering, Waveform &amp; Per-Module Colors</div>
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Metering Baseline (0 VU / LUFS Target)</span>
-                <span class="setting-desc">Calibrates 0 VU on Twin Analog VU meters and target coloring on Loudness LUFS so modern tracks sit cleanly around 0 VU.</span>
-              </div>
-              <select id="settings-lufs-baseline" class="select-clean">
-                <option value="-23">-23 LUFS (Broadcast)</option>
-                <option value="-18">-18 LUFS (Classic 0 VU)</option>
-                <option value="-16">-16 LUFS (Apple Music)</option>
-                <option value="-14" selected>-14 LUFS (Streaming)</option>
-                <option value="-12">-12 LUFS (Modern Pop)</option>
-                <option value="-9">-9 LUFS (Loud Master)</option>
-              </select>
-            </div>
-
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Waveform Channels &amp; Time Zoom</span>
-                <span class="setting-desc">Choose Mono, Stereo Split (L/R), or Mid/Side waveform display and time window (2 sec to 2 min).</span>
-              </div>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <select id="settings-wf-channels" class="select-clean">
-                  <option value="mono">Mono (L+R)</option>
-                  <option value="stereo">Stereo Split (L/R)</option>
-                  <option value="ms">Mid / Side (M/S)</option>
-                </select>
-                <select id="settings-wf-zoom" class="select-clean">
-                  <option value="2">2 sec</option>
-                  <option value="5" selected>5 sec</option>
-                  <option value="15">15 sec</option>
-                  <option value="30">30 sec</option>
-                  <option value="60">1 min</option>
-                  <option value="120">2 min</option>
+                <select id="theme-select" class="select-clean">
+                  <option value="obsidian">Obsidian Dark</option>
+                  <option value="macos">macOS Light</option>
+                  <option value="black">Black (OLED)</option>
+                  <option value="taupe">Warm Taupe</option>
+                  <option value="direct">Direct (Metering)</option>
+                  <option value="custom">Custom…</option>
                 </select>
               </div>
+
+              <!-- Inline Custom Theme Editor (shown when Custom… is selected) -->
+              <div id="custom-theme-inline" class="hidden" style="display:flex; flex-direction:column; gap:10px; padding:12px 14px; border-bottom:1px solid var(--border);">
+                <div class="field-group">
+                  <div class="color-row">
+                    <label class="field-label" for="custom-bg-picker">Base Surface Color</label>
+                    <div class="color-input-wrap">
+                      <span id="custom-bg-hex" class="mono" style="font-size:11.5px; color:var(--text-muted);">#14161F</span>
+                      <input id="custom-bg-picker" class="color-picker" type="color" value="#14161f" />
+                    </div>
+                  </div>
+                  <div class="swatch-bar" id="bg-swatches">
+                    <button class="mini-swatch" data-bg="#12141c" style="background:#12141c"></button>
+                    <button class="mini-swatch" data-bg="#1c1517" style="background:#1c1517"></button>
+                    <button class="mini-swatch" data-bg="#0d1b1e" style="background:#0d1b1e"></button>
+                    <button class="mini-swatch" data-bg="#1c1726" style="background:#1c1726"></button>
+                    <button class="mini-swatch" data-bg="#ece8df" style="background:#ece8df"></button>
+                    <button class="mini-swatch" data-bg="#e6eef2" style="background:#e6eef2"></button>
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <div class="color-row">
+                    <label class="field-label" for="custom-accent-picker">Primary Accent Color</label>
+                    <div class="color-input-wrap">
+                      <span id="custom-accent-hex" class="mono" style="font-size:11.5px; color:var(--text-muted);">#FF6B35</span>
+                      <input id="custom-accent-picker" class="color-picker" type="color" value="#ff6b35" />
+                    </div>
+                  </div>
+                  <div class="swatch-bar" id="accent-swatches">
+                    <button class="mini-swatch" data-accent="#ff6b35" style="background:#ff6b35"></button>
+                    <button class="mini-swatch" data-accent="#a855f7" style="background:#a855f7"></button>
+                    <button class="mini-swatch" data-accent="#14b8a6" style="background:#14b8a6"></button>
+                    <button class="mini-swatch" data-accent="#eab308" style="background:#eab308"></button>
+                    <button class="mini-swatch" data-accent="#ec4899" style="background:#ec4899"></button>
+                    <button class="mini-swatch" data-accent="#3b82f6" style="background:#3b82f6"></button>
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <div class="color-row">
+                    <label class="field-label" for="custom-sat-slider">Reference Curve Saturation Correlation</label>
+                    <span id="custom-sat-val" class="mono" style="font-size:11.5px;">100%</span>
+                  </div>
+                  <input id="custom-sat-slider" type="range" min="35" max="135" value="100" style="width:100%; accent-color:var(--accent);" />
+                </div>
+
+                <div class="theme-preview-strip">
+                  <span style="color:var(--text); font-weight:600;">Derived Curves:</span>
+                  <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-raw)"></span>Raw</span>
+                  <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-sim)"></span>Target</span>
+                  <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-cal)"></span>Cal EQ</span>
+                  <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-custom)"></span>Custom</span>
+                  <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--accent)"></span>Result</span>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Liquid Glass Window</span>
+                  <span class="setting-desc">Translucent frosted macOS vibrancy across the window and panels.</span>
+                </div>
+                <button id="toggle-glass-btn" class="mac-switch on" aria-label="Toggle Liquid Glass"></button>
+              </div>
             </div>
 
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Waveform Visual Trim</span>
-                <span class="setting-desc">Adjusts visual waveform amplitude only (-12 dB to +18 dB) without affecting audio volume.</span>
+            <div class="settings-group-lbl">Window Behavior</div>
+            <div class="settings-inset-group">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Auto-Hide Top Bar &amp; Traffic Lights</span>
+                  <span class="setting-desc">Hides the top glass bar and window buttons; hover the top edge to reveal them.</span>
+                </div>
+                <button id="toggle-autohide-top-btn" class="mac-switch" aria-label="Toggle Auto-Hide Top Bar"></button>
               </div>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <input id="settings-wf-trim" class="slider-med" type="range" min="-12" max="18" step="1" value="0" style="width:110px;" />
-                <span id="settings-wf-trim-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">0 dB</span>
-              </div>
-            </div>
 
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Apply Global Strip Color Preset</span>
-                <span id="settings-strip-color-desc" class="setting-desc">Set all modules at once—or pick an independent color mode per module in the list below.</span>
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Minimize to Strip Metering Module</span>
+                  <span class="setting-desc">Clicking the yellow minimize button morphs FlatLine Reference into the compact floating Strip Window.</span>
+                </div>
+                <button id="toggle-min-strip-btn" class="mac-switch on" type="button" aria-label="Toggle Minimize to Strip Window"></button>
               </div>
-              <select id="settings-strip-color-select" class="select-clean">
-                <option value="spectral_pro">FlatLine Pro (Spectral Core)</option>
-                <option value="rgb">Linear RGB (MiniMeters)</option>
-                <option value="dj3">3-Band Split (DJ)</option>
-                <option value="thermal">Thermal / Inferno</option>
-                <option value="greyscale">Greyscale</option>
-                <option value="phosphor">Phosphor Scope</option>
-                <option value="nordic">Nordic Ice</option>
-                <option value="theme">Theme Sync</option>
-                <option value="custom">Custom…</option>
-              </select>
             </div>
-            <div id="settings-strip-custom-colors" class="strip-custom-colors-row hidden">
-              <label class="strip-color-pick"><span>Low</span><input id="strip-cust-low" type="color" value="#f43f5e" /></label>
-              <label class="strip-color-pick"><span>Mid</span><input id="strip-cust-mid" type="color" value="#a855f7" /></label>
-              <label class="strip-color-pick"><span>High</span><input id="strip-cust-high" type="color" value="#38bdf8" /></label>
-              <label class="strip-color-pick"><span>Peak</span><input id="strip-cust-peak" type="color" value="#fde047" /></label>
-            </div>
-
-            <div class="setting-desc" style="margin-top:2px; margin-bottom:6px;">Toggle each Strip Window module and pick its own independent color mode. Also accessible via the <strong>⊞</strong> button directly on the Strip Window.</div>
-            <div id="settings-strip-modules-list" class="strip-modules-settings-list"></div>
           </section>
 
-          <!-- TAB 3: GRAPH & ANALYZER -->
+          <!-- TAB 3: EQ & GRAPH -->
           <section id="spane-graph" class="settings-pane">
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Output Metering Standard</span>
-                <span id="settings-meter-desc" class="setting-desc">Analog VU needle meter (300 ms ballistics · 0 VU = -18 dBFS) paired with 4× oversampled True Peak clip protection.</span>
+            <div class="settings-group-lbl">Parametric EQ Display</div>
+            <div class="settings-inset-group">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Vertical Graph Scale</span>
+                  <span class="setting-desc">Choose vertical dB zoom range for the Parametric EQ display.</span>
+                </div>
+                <select id="settings-scale-select" class="select-clean mono">
+                  <option value="12">±12 dB</option>
+                  <option value="18" selected>±18 dB</option>
+                  <option value="24">±24 dB</option>
+                </select>
               </div>
-              <select id="settings-meter-select" class="select-clean" style="min-width:190px;">
-                <option value="vu_tp">Analog VU Needle + TP</option>
-                <option value="true_peak">True Peak Bars (dBTP · 4×)</option>
-                <option value="lufs">Momentary LUFS Bars (R128)</option>
-              </select>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Phase Response Overlay (-180° ↔ +180°)</span>
+                  <span class="setting-desc">Shows live filter phase shift on the graph and adds the Phase ° focus pill.</span>
+                </div>
+                <button id="settings-phase-overlay-switch" class="mac-switch" type="button" aria-label="Toggle Phase Response Overlay"></button>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Tonal Balance Tilt Slope</span>
+                  <span class="setting-desc">Overlay a mastering reference tilt line over the spectrum.</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <select id="settings-slope-select" class="select-clean">
+                    <option value="-3">-3.0 dB/oct</option>
+                    <option value="-4.5" selected>-4.5 dB/oct</option>
+                    <option value="0">Flat (0 dB/oct)</option>
+                  </select>
+                  <button id="settings-slope-switch" class="mac-switch" type="button" aria-label="Toggle Tonal Balance Slope"></button>
+                </div>
+              </div>
             </div>
 
-            <!-- Collapsible FFT Settings Dropdown -->
+            <div class="settings-group-lbl">Live FFT Spectrum Analyzer</div>
+            <!-- Collapsible FFT Settings Accordion with Strict Parent-Anchored Dependency -->
             <details id="fft-settings-dropdown" class="settings-accordion" open>
               <summary class="settings-accordion-head">
                 <div class="setting-info">
-                  <span class="setting-name">Live FFT Spectrum Analyzer <span class="accordion-caret">▾</span></span>
-                  <span class="setting-desc">Real-time RTA frequency spectrum, peak history, and response speed.</span>
+                  <span class="setting-name">Show Live FFT Spectrum <span class="accordion-caret">▾</span></span>
+                  <span class="setting-desc">Real-time RTA frequency spectrum, peak history, visual style, and speed.</span>
                 </div>
                 <button id="settings-fft-switch" class="mac-switch on" type="button" aria-label="Toggle Live FFT"></button>
               </summary>
@@ -1054,8 +1009,8 @@
                 </div>
                 <div class="setting-subrow">
                   <div class="setting-info">
-                    <span class="setting-name">FFT Response Speed</span>
-                    <span class="setting-desc">Adjust real-time spectrum smoothing speed.</span>
+                    <span class="setting-name">FFT History &amp; Response Speed</span>
+                    <span class="setting-desc">Adjust real-time spectrum smoothing and peak fall speed.</span>
                   </div>
                   <select id="settings-fft-speed" class="select-clean">
                     <option value="slow">Slow</option>
@@ -1063,94 +1018,254 @@
                     <option value="fast">Fast</option>
                   </select>
                 </div>
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Strip RTA Visual Style</span>
+                    <span class="setting-desc">Choose how the 32-Band RTA displays frequency energy in Strip mode.</span>
+                  </div>
+                  <select id="settings-fft-style" class="select-clean">
+                    <option value="bars">Bars (1/3-Octave)</option>
+                    <option value="curve">Smooth Filled Curve</option>
+                    <option value="led">LED Segmented Rack</option>
+                    <option value="mirror">Mirrored Dual-Axis</option>
+                    <option value="ribbon">Line + Peak Ghost Ribbon</option>
+                  </select>
+                </div>
+              </div>
+            </details>
+          </section>
+
+          <!-- TAB 4: METERING & STRIP (DEDICATED HOME FOR OUTPUT METERS, WAVEFORM HD & 14 MODULES) -->
+          <section id="spane-strip" class="settings-pane">
+            <div class="settings-group-lbl">Output Metering &amp; Visual Thresholds</div>
+            <div class="settings-inset-group">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Output Metering Standard</span>
+                  <span id="settings-meter-desc" class="setting-desc">Analog VU needle meter (300 ms ballistics) with toggle beneath, or Vertical 4× dBTP / EBU R128 LUFS bars.</span>
+                </div>
+                <select id="settings-meter-select" class="select-clean" style="min-width:190px;">
+                  <option value="vu_tp">Analog VU Needle + TP</option>
+                  <option value="true_peak">Vertical True Peak (4× dBTP)</option>
+                  <option value="lufs">Vertical Momentary LUFS (R128)</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">LUFS / 0 VU Threshold Line</span>
+                  <span class="setting-desc">Calibrates 0 VU on Twin Analog VU meters and draws the target threshold line on Vertical LUFS.</span>
+                </div>
+                <select id="settings-lufs-baseline" class="select-clean">
+                  <option value="-23">-23 LUFS (Broadcast)</option>
+                  <option value="-18">-18 LUFS (Classic 0 VU)</option>
+                  <option value="-16">-16 LUFS (Apple Music)</option>
+                  <option value="-14" selected>-14 LUFS (Streaming)</option>
+                  <option value="-12">-12 LUFS (Modern Pop)</option>
+                  <option value="-9">-9 LUFS (Loud Master)</option>
+                  <option value="-8">-8 LUFS (Ultra-Loud)</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">True Peak Ceiling Line (dBTP)</span>
+                  <span class="setting-desc">Draws a reference ceiling line on Vertical 4× dBTP bars for mastering headroom checks.</span>
+                </div>
+                <select id="settings-dbtp-ceiling" class="select-clean">
+                  <option value="-1" selected>-1.0 dBTP (Streaming Safe)</option>
+                  <option value="-0.3">-0.3 dBTP (Mastering)</option>
+                  <option value="0">0.0 dBTP (Digital Full Scale)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="settings-group-lbl">Waveform HD Engine (60 FPS Audio-Rate)</div>
+            <details id="wf-settings-accordion" class="settings-accordion" open>
+              <summary class="settings-accordion-head">
+                <div class="setting-info">
+                  <span class="setting-name">Waveform HD Shapes &amp; Spectral Tuning <span class="accordion-caret">▾</span></span>
+                  <span id="settings-wf-shape-desc" class="setting-desc">Sub-millisecond positive/negative audio cycles at 1px precision for reading bass waves and sharp transients.</span>
+                </div>
+                <button id="settings-wf-enable-switch" class="mac-switch" type="button" aria-label="Toggle Waveform Module"></button>
+              </summary>
+              <div id="wf-settings-body" class="settings-accordion-body">
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">HD Waveform Mode (8 Audio-Rate Shapes)</span>
+                    <span class="setting-desc">Exclusive FlatLine Pro HD rendering modes for surgical mixing &amp; mastering analysis.</span>
+                  </div>
+                  <select id="settings-wf-shape" class="select-clean" style="min-width:210px;">
+                    <option value="bipolar_hd">1. Audio-Rate Bipolar (MiniMeters+ HD)</option>
+                    <option value="dual_hd">2. Dual-Envelope HD (Peak + RMS)</option>
+                    <option value="silk_hd">3. Silk Luminous Core</option>
+                    <option value="mastering_hd">4. Mastering Split (Peak + Shadow + Clip)</option>
+                    <option value="multiband_hd">5. Multiband 3-Layer HD</option>
+                    <option value="crest_hd">6. Crest &amp; Dynamics HD</option>
+                    <option value="ms_overlay_hd">7. Mid / Side Width Overlay</option>
+                    <option value="sub_iso_hd">8. Sub-Bass Isolation HD</option>
+                  </select>
+                </div>
+
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Channels &amp; Time Window</span>
+                    <span class="setting-desc">Mono, Stereo Split (L/R), or Mid/Side and scroll window (1 sec to 2 min).</span>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <select id="settings-wf-channels" class="select-clean">
+                      <option value="mono">Mono (L+R)</option>
+                      <option value="stereo" selected>Stereo Split (L/R)</option>
+                      <option value="ms">Mid / Side (M/S)</option>
+                    </select>
+                    <select id="settings-wf-zoom" class="select-clean">
+                      <option value="1">1 sec</option>
+                      <option value="3" selected>3 sec</option>
+                      <option value="5">5 sec</option>
+                      <option value="15">15 sec</option>
+                      <option value="30">30 sec</option>
+                      <option value="60">1 min</option>
+                      <option value="120">2 min</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Visual Trim</span>
+                    <span class="setting-desc">Display amplitude gain (-12 to +18 dB) without changing audio volume.</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <input id="settings-wf-trim" class="slider-med" type="range" min="-12" max="18" step="1" value="0" style="width:110px;" />
+                    <span id="settings-wf-trim-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">0 dB</span>
+                  </div>
+                </div>
+
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Green / Mid Pop</span>
+                    <span class="setting-desc">Boosts vocal &amp; snare emerald-green presence in the 5-zone color engine.</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <input id="settings-wf-midpop" class="slider-med" type="range" min="0.5" max="2.5" step="0.05" value="1.3" style="width:110px;" />
+                    <span id="settings-wf-midpop-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">1.30×</span>
+                  </div>
+                </div>
+
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Pastel Luminosity</span>
+                    <span class="setting-desc">Lifts color brightness on pure black for crisp MiniMeters-style readability.</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <input id="settings-wf-pastel" class="slider-med" type="range" min="0" max="0.55" step="0.02" value="0.24" style="width:110px;" />
+                    <span id="settings-wf-pastel-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">0.24</span>
+                  </div>
+                </div>
+
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Color Contrast</span>
+                    <span class="setting-desc">Sharpens separation between Sub Red, Mid Green, High Cyan, and Air Violet.</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <input id="settings-wf-contrast" class="slider-med" type="range" min="0.6" max="2.4" step="0.05" value="1.45" style="width:110px;" />
+                    <span id="settings-wf-contrast-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">1.45</span>
+                  </div>
+                </div>
               </div>
             </details>
 
-            <!-- Phase Response Overlay & Focus Mode -->
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Phase Response Overlay (-180° ↔ +180°)</span>
-                <span class="setting-desc">Shows live filter phase shift on the graph and adds the Phase ° focus pill beside the phase engine selector.</span>
+            <div class="settings-group-lbl">Strip Modules &amp; Per-Module Colors</div>
+            <details id="strip-mods-accordion" class="settings-accordion">
+              <summary class="settings-accordion-head">
+                <div class="setting-info">
+                  <span class="setting-name">Configure Strip Modules (14 Modules) <span class="accordion-caret">▾</span></span>
+                  <span class="setting-desc">Toggle modules &amp; per-module colors (also accessible via ⊞ directly on the Strip).</span>
+                </div>
+              </summary>
+              <div class="settings-accordion-body">
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Global Color Preset (Non-Waveform)</span>
+                    <span id="settings-strip-color-desc" class="setting-desc">Apply one palette across RTA, Spectrogram, Goniometer &amp; Meters at once.</span>
+                  </div>
+                  <select id="settings-strip-color-select" class="select-clean">
+                    <option value="spectral_pro">FlatLine Pro (Spectral Core)</option>
+                    <option value="rgb">Linear RGB (MiniMeters)</option>
+                    <option value="dj3">3-Band Split (DJ)</option>
+                    <option value="thermal">Thermal / Inferno</option>
+                    <option value="greyscale">Greyscale</option>
+                    <option value="phosphor">Phosphor Scope</option>
+                    <option value="nordic">Nordic Ice</option>
+                    <option value="theme">Theme Sync</option>
+                    <option value="custom">Custom…</option>
+                  </select>
+                </div>
+                <div id="settings-strip-custom-colors" class="strip-custom-colors-row hidden">
+                  <label class="strip-color-pick"><span>Low</span><input id="strip-cust-low" type="color" value="#f43f5e" /></label>
+                  <label class="strip-color-pick"><span>Mid</span><input id="strip-cust-mid" type="color" value="#a855f7" /></label>
+                  <label class="strip-color-pick"><span>High</span><input id="strip-cust-high" type="color" value="#38bdf8" /></label>
+                  <label class="strip-color-pick"><span>Peak</span><input id="strip-cust-peak" type="color" value="#fde047" /></label>
+                </div>
+                <div id="settings-strip-modules-list" class="strip-modules-settings-list"></div>
               </div>
-              <button id="settings-phase-overlay-switch" class="mac-switch" type="button" aria-label="Toggle Phase Response Overlay"></button>
-            </div>
-
-            <!-- Tonal Balance Tilt Slope -->
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Tonal Balance Tilt Slope</span>
-                <span class="setting-desc">Overlay a mastering reference tilt line over the spectrum.</span>
-              </div>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <select id="settings-slope-select" class="select-clean">
-                  <option value="-3">-3.0 dB/oct</option>
-                  <option value="-4.5" selected>-4.5 dB/oct</option>
-                  <option value="0">Flat (0 dB/oct)</option>
-                </select>
-                <button id="settings-slope-switch" class="mac-switch" type="button" aria-label="Toggle Tonal Balance Slope"></button>
-              </div>
-            </div>
-
-            <!-- Vertical dB Scale -->
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Vertical Graph Scale</span>
-                <span class="setting-desc">Choose vertical dB zoom range for the Parametric EQ display.</span>
-              </div>
-              <select id="settings-scale-select" class="select-clean mono">
-                <option value="12">±12 dB</option>
-                <option value="18" selected>±18 dB</option>
-                <option value="24">±24 dB</option>
-              </select>
-            </div>
+            </details>
           </section>
 
-          <!-- TAB 4: GENERAL & DATA -->
+          <!-- TAB 5: GENERAL & DATA -->
           <section id="spane-general" class="settings-pane">
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Interactive Help Hints (?)</span>
-                <span class="setting-desc">Show contextual hover descriptions over every studio control.</span>
+            <div class="settings-group-lbl">Guidance &amp; Export</div>
+            <div class="settings-inset-group">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Interactive Help Hints (?)</span>
+                  <span class="setting-desc">Show contextual hover descriptions over every studio control.</span>
+                </div>
+                <button id="settings-help-switch" class="mac-switch on" aria-label="Toggle Help Hints"></button>
               </div>
-              <button id="settings-help-switch" class="mac-switch on" aria-label="Toggle Help Hints"></button>
-            </div>
 
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Export Parametric EQ (EqualizerAPO)</span>
-                <span class="setting-desc">Download your active calibration + simulation + Parametric EQ chain as a universal .txt file.</span>
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Export Parametric EQ (EqualizerAPO)</span>
+                  <span class="setting-desc">Download your active calibration + simulation + Parametric EQ chain as a universal .txt file.</span>
+                </div>
+                <button id="export-apo-btn" class="btn">Export .txt</button>
               </div>
-              <button id="export-apo-btn" class="btn">Export .txt</button>
-            </div>
 
-            <div class="setting-row">
-              <div class="setting-info">
-                <span class="setting-name">Backup Saved Presets</span>
-                <span class="setting-desc">Download all saved presets as a JSON backup file.</span>
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">Backup Saved Presets</span>
+                  <span class="setting-desc">Download all saved presets as a JSON backup file.</span>
+                </div>
+                <button id="export-presets-btn" class="btn">Backup .json</button>
               </div>
-              <button id="export-presets-btn" class="btn">Backup .json</button>
             </div>
           </section>
 
-          <!-- TAB 5: SHORTCUTS & ABOUT -->
+          <!-- TAB 6: SHORTCUTS & ABOUT -->
           <section id="spane-about" class="settings-pane">
+            <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div>
             <div class="shortcut-grid">
+              <div class="shortcut-item"><span>Toggle Strip Metering</span><span class="kbd">⌘ ⇧ M</span></div>
               <div class="shortcut-item"><span>Master Active / Bypass</span><span class="kbd">B</span></div>
-              <div class="shortcut-item"><span>Focus Mode (Sidebar)</span><span class="kbd">S</span></div>
-              <div class="shortcut-item"><span>Play / Stop Standalone</span><span class="kbd">Space</span></div>
               <div class="shortcut-item"><span>Open Settings</span><span class="kbd">⌘ ,</span></div>
+              <div class="shortcut-item"><span>Spotlight Library</span><span class="kbd">⌘ K</span></div>
+              <div class="shortcut-item"><span>Play / Stop Standalone</span><span class="kbd">Space</span></div>
               <div class="shortcut-item"><span>Add EQ Band</span><span class="kbd">Double-Click Graph</span></div>
               <div class="shortcut-item"><span>Reset Any Control</span><span class="kbd">Double-Click</span></div>
-              <div class="shortcut-item"><span>Adjust Q Bandwidth</span><span class="kbd">Scroll on Node</span></div>
-              <div class="shortcut-item"><span>Bypass Single Band</span><span class="kbd">Right-Click Node</span></div>
+              <div class="shortcut-item"><span>Waveform Live Trim</span><span class="kbd">⌥ + Scroll</span></div>
             </div>
 
-            <div class="setting-row" style="margin-top:4px;">
-              <div class="setting-info">
-                <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.2.0</span></span>
-                <span class="setting-desc">8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap</span>
+            <div class="settings-group-lbl" style="margin-top:6px;">About</div>
+            <div class="settings-inset-group">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.5</span></span>
+                  <span class="setting-desc">8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap</span>
+                </div>
+                <a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>
               </div>
-              <a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>
             </div>
           </section>
         </div>
@@ -1182,7 +1297,8 @@
         <canvas id="strip-rta-canvas"></canvas>
         <span class="strip-canvas-tag">RTA</span>
         <div class="strip-inline-bar">
-          <button id="strip-rta-speed-chip" class="strip-chip" type="button" title="Cycle RTA speed (Fast / Normal / Slow)">Norm</button>
+          <button id="strip-rta-style-chip" class="strip-chip" type="button" title="Cycle FFT visual style (Bars / Curve / LED / Mirror / Ribbon)">Bars</button>
+          <button id="strip-rta-speed-chip" class="strip-chip" type="button" title="Cycle RTA history speed (Fast / Normal / Slow)">Norm</button>
         </div>
       </div>
       <div class="strip-mod-handle" data-resize-mod="rta" title="Drag to resize 32-Band RTA · Double-click to reset"><span class="strip-size-badge"></span></div>
@@ -1247,26 +1363,21 @@
       <div class="strip-mod-handle" data-resize-mod="impulse" title="Drag to resize Impulse Response · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
-    <!-- Module: Adaptive Centered Stereo Twin Analog VU / dBTP / LUFS Output Metering -->
-    <div class="strip-mod strip-resizable strip-meter-group" data-strip-mod="meter">
+    <!-- Module: Adaptive Centered Stereo Twin Analog VU (Toggle Beneath) / Vertical dBTP & LUFS (Toggle Beside) -->
+    <div id="strip-meter-mod" class="strip-mod strip-resizable strip-meter-group meter-is-vu" data-strip-mod="meter">
       <div id="strip-vu-wrap" class="strip-vu-canvas-box">
         <canvas id="strip-vu-canvas"></canvas>
       </div>
 
-      <div id="strip-bars-wrap" class="meter-bars-wrap strip-bars-wrap hidden">
-        <div class="meter-row">
-          <span class="mono" style="color:var(--text-muted)">L</span>
-          <div class="meter-track"><div id="strip-meter-l" class="meter-fill"></div><div id="strip-tp-l" class="meter-tp-tick"></div></div>
-        </div>
-        <div class="meter-row">
-          <span class="mono" style="color:var(--text-muted)">R</span>
-          <div class="meter-track"><div id="strip-meter-r" class="meter-fill"></div><div id="strip-tp-r" class="meter-tp-tick"></div></div>
-        </div>
+      <div id="strip-bars-wrap" class="strip-vert-canvas-box hidden">
+        <canvas id="strip-vert-meter-canvas"></canvas>
       </div>
 
-      <button id="strip-meter-tag" class="meter-mode-tag" type="button" title="Cycle ANSI VU+TP / 4× dBTP / EBU R128 LUFS">VU+TP</button>
-      <button id="strip-lufs-base-chip" class="meter-mode-tag strip-base-tag" type="button" title="Cycle 0 VU / LUFS Baseline (-23 to -9 LUFS)">-14</button>
-      <button id="strip-clip-btn" class="clip-pill hidden" type="button" title="Click to clean trim clipping">CLIP</button>
+      <div id="strip-meter-ctrl-row" class="strip-meter-ctrl-row">
+        <button id="strip-meter-tag" class="meter-mode-tag" type="button" title="Cycle ANSI VU+TP / Vertical 4× dBTP / Vertical EBU R128 LUFS">VU+TP</button>
+        <button id="strip-lufs-base-chip" class="meter-mode-tag strip-base-tag" type="button" title="Cycle Threshold Line (-23..-8 LUFS or dBTP ceiling)">-14</button>
+        <button id="strip-clip-btn" class="clip-pill hidden" type="button" title="Click to clean trim clipping">CLIP</button>
+      </div>
       <div class="strip-mod-handle" data-resize-mod="meter" title="Drag to resize Output Meter · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
@@ -1387,6 +1498,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=25"></script>
+  <script type="module" src="/static/app.js?v=26"></script>
 </body>
 </html>
