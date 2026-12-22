@@ -1444,6 +1444,27 @@ html.view-notch, html:has(body.view-notch), body.view-notch {
   overflow: hidden !important;
 }
 
+/* Low-Power / Eco Mode: disable heavy GPU glass blur */
+body.eco-mode .studio-app,
+body.eco-mode .horizon-top,
+body.eco-mode .horizon-dock,
+body.eco-mode .strip-window,
+body.eco-mode .settings-modal,
+body.eco-mode .popover-menu,
+body.eco-mode .band-inspector {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Main Window Strip Toggle Active Circular Border */
+#strip-mode-btn.strip-active-ring {
+  border-radius: 999px;
+  border: 1.5px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-glow);
+}
+
 /* Dynamic Camera Notch Island & Settings Preview */
 .notch-outer-wrap {
   position: fixed;
@@ -1461,7 +1482,7 @@ html.view-notch, html:has(body.view-notch), body.view-notch {
   flex: 1 1 0%; height: 100%; background: #000000; color: #f8fafc;
   border-bottom-left-radius: 15px; border-bottom-right-radius: 15px; overflow: hidden;
   display: flex; flex-direction: column; user-select: none; -webkit-user-select: none;
-  transition: border-radius 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: border-radius 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
 }
 .notch-island.stealth:not(.expanded) {
   border-bottom-left-radius: 13px;
@@ -1482,7 +1503,7 @@ html.view-notch, html:has(body.view-notch), body.view-notch {
   padding: 0 12px; font-size: 10px; font-weight: 700;
 }
 .notch-ear-left, .notch-ear-right {
-  transition: opacity 0.18s ease;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .notch-island.stealth:not(.expanded) .notch-ear-left { opacity: 0; pointer-events: none; }
 .notch-island.stealth:not(.expanded):not(.vol-active) .notch-ear-right { opacity: 0; pointer-events: none; }

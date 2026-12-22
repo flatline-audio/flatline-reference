@@ -5,6 +5,20 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.11] — 2026-12-22
+
+### Performance & UX — Shared WebKit Pool, Eco Mode Battery Toggle, Smoother Notch Transitions, Click-Outside Collapse & Main Window Strip Toggle Ring
+- **Always-On RAM & CPU Savings (Full 60fps Preserved):**
+  - Shared a single `WKProcessPool` across Main, Strip, Settings, Notch, and floating menu WebViews instead of spawning separate WebKit processes per window.
+  - Destroyed closed `settingsWindow` and `stripMenuPanel` `WKWebView` instances on close to release idle RAM immediately.
+  - Scoped canvas allocation strictly to each window's `VIEW_MODE` and lazily instantiated the 6 Notch analyzer canvases on first expanded render.
+  - Paused the Notch render loop in collapsed `Stealth` mode, throttled idle `Ambient Ears` bars to `30 Hz` (`15 Hz` in Eco Mode), and disabled `TopEdgeTrackingView` mouse tracking when Auto-Hide Top Bar is off.
+- **Opt-In Low-Power / Eco Mode (`Settings → Appearance`):** Added a **Low-Power / Eco Mode** switch that caps live analyzers at `30 fps` (`15 Hz` idle notch) and disables heavy GPU `backdrop-filter` glass blur while keeping 64-bit audio DSP untouched.
+- **Smoother Notch Animations & Click-Anywhere Collapse:** Animated Notch expand/collapse and volume peek/retract frames with `NSAnimationContext` (`240ms`, ease-out cubic-bezier `(0.22, 1, 0.36, 1)`) matching CSS transitions, and added local + global click monitors so clicking anywhere outside the expanded Notch collapses it immediately.
+- **Main Window Strip Toggle & Active Ring:** Updated `#strip-mode-btn` on the Main Window to toggle the Strip Metering Window on/off cleanly and added a high-contrast circular active border (`#strip-mode-btn.strip-active-ring`) synced across Main, Strip, Notch, and the Menu Bar tray.
+
+---
+
 ## [v1.3.10] — 2026-12-22
 
 ### Fixed & Added — Rounded MacBook Camera Notch Corners, Minimalistic Live Volume Meter, Right-Only Volume Peek, Optional macOS Volume OSD Replacement & 4 Notch/Window Bug Fixes

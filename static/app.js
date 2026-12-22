@@ -101,6 +101,7 @@ function hydrateStaticDom() {
       <div class="settings-inset-group">
         ${rowHtml('Auto-Hide Top Bar &amp; Traffic Lights', 'Hides the top glass bar and window buttons; hover the top edge to reveal them.', swHtml('toggle-autohide-top-btn', 'Toggle Auto-Hide Top Bar'))}
         ${rowHtml('Minimize to Strip Metering Module', 'Clicking the yellow minimize button hides the Main Window and opens the floating Strip Window.', swHtml('toggle-min-strip-btn', 'Toggle Minimize to Strip Window', true))}
+        ${rowHtml('Low-Power / Eco Mode', 'Caps live analyzers at 30 fps (15 Hz idle notch) and disables heavy glass blur to save MacBook battery without affecting 64-bit audio DSP.', swHtml('settings-eco-mode-switch', 'Toggle Low-Power Eco Mode'))}
       </div>
       <div class="settings-group-lbl">MacBook Camera Notch (Dynamic Studio Island)</div>
       <details id="notch-settings-accordion" class="settings-accordion" open>
@@ -294,6 +295,7 @@ const PREFS = {
   notchIdle: 'flatline_notch_idle_v1', notchTrigger: 'flatline_notch_trigger_v1',
   notchMod: 'flatline_notch_mod_v1', notchIdleW: 'flatline_notch_idle_w_v1',
   notchExpW: 'flatline_notch_exp_w_v1', notchReplaceVolOsd: 'flatline_notch_replace_vol_osd_v1',
+  ecoMode: 'flatline_eco_mode_v1',
   specFloor: 'flatline_strip_spec_floor_v1',
   gonioAgc: 'flatline_strip_gonio_agc_v1', gonioGain: 'flatline_strip_gonio_gain_v1',
   gonioMode: 'flatline_strip_gonio_mode_v1', panHold: 'flatline_strip_pan_hold_v1',
@@ -347,6 +349,7 @@ const state = {
   notchIdleWidth: lsNum(PREFS.notchIdleW, 348),
   notchExpWidth: lsNum(PREFS.notchExpW, 484),
   notchReplaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false),
+  ecoMode: lsBool(PREFS.ecoMode, false),
   stripSpecFloorDb: lsNum(PREFS.specFloor, -75),
   stripGonioAutoGain: lsBool(PREFS.gonioAgc, true),
   stripGonioGainDb: lsNum(PREFS.gonioGain, 0),
@@ -370,6 +373,7 @@ let proqCanvas = null, stripCanvas = null, stripRtaCanvas = null, stripGonioCanv
 let stripWaveCanvas = null, stripVuCanvas = null, stripVertMeterCanvas = null;
 let stripSpecCanvas = null, stripPanCanvas = null, stripImpulseCanvas = null, stripHudCanvas = null;
 let notchCanvases = null, notchExpanded = false, notchLeaveTimer = null, notchVolTimer = null;
+let _lastFrameTs = 0, _lastNotchEarTs = 0;
 let webAudioRafId = null, dspSyncTimer = null, toastTimer = null, topBarHideTimer = null;
 let ws = null, _suppressSyncBroadcast = false, remoteStandaloneTelemetry = null;
 let sessionReady = false, sessionSaveTimer = null, settingsNotchPrevExpanded = true;
@@ -826,9 +830,40 @@ function renderNotchVolume(pct, muted, showPct = false) {
   }
 }
 
+function applyEcoMode(enabled, announce = false) {
+  state.ecoMode = !!enabled;
+  localStorage.setItem(PREFS.ecoMode, String(state.ecoMode));
+  document.body.classList.toggle('eco-mode', state.ecoMode);
+  $('settings-eco-mode-switch')?.classList.toggle('on', state.ecoMode);
+  if (announce) showToast(state.ecoMode ? 'Low-Power / Eco Mode ON (30 fps · Blur OFF)' : 'Low-Power / Eco Mode OFF (60 fps)');
+}
+
+function ensureNotchCanvas(mod) {
+  if (!notchCanvases) notchCanvases = {};
+  if (notchCanvases[mod]) return notchCanvases[mod];
+  const map = {
+    waveform: () => $('notch-wave-canvas') && new WaveformCanvas($('notch-wave-canvas')),
+    rta: () => $('notch-rta-canvas') && new RtaMeterCanvas($('notch-rta-canvas')),
+    spectrogram: () => $('notch-spec-canvas') && new SpectrogramCanvas($('notch-spec-canvas')),
+    vu: () => $('notch-vu-canvas') && new StereoVuCanvas($('notch-vu-canvas')),
+    eq: () => $('notch-eq-canvas') && new ProQCanvas($('notch-eq-canvas'), { compact: true }),
+    goniometer: () => $('notch-gonio-canvas') && new GoniometerCanvas($('notch-gonio-canvas')),
+  };
+  const c = map[mod]?.() || null;
+  if (c) notchCanvases[mod] = c;
+  return c;
+}
+
 window.__onSystemVolumeChange = (pct, muted, showPct) => renderNotchVolume(pct, muted, !!showPct);
 window.__onStripWindowVisibility = (visible) => {
-  $('notch-strip-win-btn')?.classList.toggle('active-blue', !!visible);
+  const on = !!visible;
+  $('notch-strip-win-btn')?.classList.toggle('active-blue', on);
+  $('strip-mode-btn')?.classList.toggle('strip-active-ring', on);
+};
+window.__onNotchCollapsedFromNative = () => {
+  clearTimeout(notchLeaveTimer);
+  notchExpanded = false;
+  $('notch-island')?.classList.remove('expanded');
 };
 
 function applyNotchSettings(patch = {}, announce = false, syncNative = true) {
@@ -1092,6 +1127,7 @@ function applyStripWindow(enabled) {
   closeStripWebPopover();
   document.body.classList.toggle('strip-mode', state.stripMode);
   $('strip-window')?.classList.toggle('hidden', !state.stripMode);
+  $('strip-mode-btn')?.classList.toggle('strip-active-ring', state.stripMode);
   postNativeWindow({ action: 'setStripMode', enabled: state.stripMode, alwaysOnTop: state.stripAlwaysOnTop });
   applyStripModulesLayout(state.stripMode);
   syncStripUI();
@@ -1704,7 +1740,10 @@ function bindAllEvents() {
   [['island-source-btn', 'source'], ['island-target-btn', 'simulate'], ['island-presets-btn', 'presets']].forEach(([id, tab]) => on(id, 'click', () => openSpotlight(tab)));
   on('close-spotlight-btn', 'click', closeSpotlight);
   on('spotlight-backdrop', 'click', (e) => { if (e.target === $('spotlight-backdrop')) closeSpotlight(); });
-  on('strip-mode-btn', 'click', () => applyStripWindow(true));
+  on('strip-mode-btn', 'click', () => {
+    if (window.__FLATLINE_NATIVE_MACOS__ && window.webkit?.messageHandlers?.flatlineWindow) postNativeWindow({ action: 'toggleStripMode' });
+    else applyStripWindow(!state.stripMode);
+  });
   on('strip-expand-btn', 'click', () => applyStripWindow(false));
   on('strip-pin-btn', 'click', () => applyStripAlwaysOnTop(!state.stripAlwaysOnTop, true));
   on('toggle-min-strip-btn', 'click', () => applyMinimizeToStrip(!state.minimizeToStrip, true));
@@ -1840,6 +1879,7 @@ function bindAllEvents() {
 
   // Notch settings & island controls
   on('settings-notch-enable-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyNotchSettings({ enabled: !state.notchEnabled }, true); });
+  on('settings-eco-mode-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyEcoMode(!state.ecoMode, true); });
   on('settings-notch-vol-osd-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyNotchSettings({ replaceVolOsd: !state.notchReplaceVolOsd }, true); });
   on('settings-notch-idle', 'change', (e) => applyNotchSettings({ idleMode: e.target.value }, true));
   on('settings-notch-trigger', 'change', (e) => applyNotchSettings({ trigger: e.target.value }, true));
@@ -2146,11 +2186,20 @@ function renderSharedMeter(mod, target, m, telem, bandEnergies, wfChannels) {
   else if (mod === 'goniometer') target.render(m.vec, m.corr, m.active, getModulePalette('goniometer'), bandEnergies, { autoGain: state.stripGonioAutoGain, gainDb: state.stripGonioGainDb, lufsBaseline: state.lufsBaseline, mode: state.stripGonioMode, seq: m.seq });
 }
 
-function tickFrame() {
+function tickFrame(now = performance.now()) {
   if (VIEW_MODE === 'settings' || document.hidden || (VIEW_MODE === 'main' && !mainWindowVisible)) {
     _renderLoopActive = false;
     return;
   }
+  if (VIEW_MODE === 'notch' && !notchExpanded && state.notchIdleMode === 'stealth') {
+    setTimeout(() => { if (_renderLoopActive) requestAnimationFrame(tickFrame); }, 250);
+    return;
+  }
+  if (state.ecoMode && now - _lastFrameTs < 32) {
+    requestAnimationFrame(tickFrame);
+    return;
+  }
+  _lastFrameTs = now;
   let telemetry = null, m;
   if (state.engineMode === 'standalone' && VIEW_MODE !== 'strip' && VIEW_MODE !== 'notch') {
     const t = webAudio.getLiveTelemetry();
@@ -2180,8 +2229,10 @@ function tickFrame() {
 
   const be = computeBandEnergiesFromRta(m.rta);
   if (VIEW_MODE === 'notch') {
+    const earInterval = state.ecoMode ? 66 : 33;
     const eb = $('notch-ear-bars');
-    if (eb) {
+    if (eb && now - _lastNotchEarTs >= earInterval) {
+      _lastNotchEarTs = now;
       const ctx = eb.getContext('2d'), cols = ['#ff4d5a', '#fbbf24', '#4ade80', '#38bdf8', '#e879f9'];
       ctx.clearRect(0, 0, eb.width, eb.height);
       for (let i = 0; i < 5; i++) {
@@ -2192,7 +2243,10 @@ function tickFrame() {
     }
     if ($('notch-stage-tp')) $('notch-stage-tp').textContent = m.active && m.maxTp > -60 ? `${m.maxTp.toFixed(1)} dBTP` : '-∞ dBTP';
     if ($('notch-cal-btn')) { $('notch-cal-btn').textContent = state.masterBypass ? 'OFF' : 'ON'; $('notch-cal-btn').classList.toggle('active-green', !state.masterBypass); }
-    if (notchExpanded && notchCanvases) renderSharedMeter(state.notchModule || 'waveform', notchCanvases[state.notchModule || 'waveform'], m, telemetry, be, 'mono');
+    if (notchExpanded) {
+      const nMod = state.notchModule || 'waveform';
+      renderSharedMeter(nMod, ensureNotchCanvas(nMod), m, telemetry, be, 'mono');
+    }
   } else if (state.stripMode) {
     [['eq', stripCanvas], ['rta', stripRtaCanvas], ['spectrogram', stripSpecCanvas], ['goniometer', stripGonioCanvas], ['waveform', stripWaveCanvas]]
       .forEach(([mod, cv]) => state.stripModules[mod] && renderSharedMeter(mod, cv, m, telemetry, be, state.wfChannels));
@@ -2238,13 +2292,9 @@ async function init() {
   else if (VIEW_MODE === 'notch') {
     document.documentElement.classList.add('view-notch'); document.documentElement.style.background = 'transparent';
     document.body.classList.add('view-notch'); $('notch-outer-wrap')?.classList.remove('hidden'); $('notch-island')?.classList.remove('hidden');
-    notchCanvases = {
-      waveform: new WaveformCanvas($('notch-wave-canvas')), rta: new RtaMeterCanvas($('notch-rta-canvas')),
-      spectrogram: new SpectrogramCanvas($('notch-spec-canvas')), vu: new StereoVuCanvas($('notch-vu-canvas')),
-      eq: new ProQCanvas($('notch-eq-canvas'), { compact: true }), goniometer: new GoniometerCanvas($('notch-gonio-canvas')),
-    };
+    notchCanvases = {};
   }
-  applyTheme(state.theme); applyGlassMode(state.glassEnabled, false); applyAutoHideTopChrome(state.autoHideTopChrome, false);
+  applyTheme(state.theme); applyGlassMode(state.glassEnabled, false); applyEcoMode(state.ecoMode, false); applyAutoHideTopChrome(state.autoHideTopChrome, false);
   applyMeterMode(state.meterMode, false); applyPhaseOverlay(state.phaseOverlayEnabled, false);
   applyTonalSlope(state.tonalSlopeEnabled, state.tonalSlopeDbOct, false);
   applyStripAlwaysOnTop(state.stripAlwaysOnTop, false); applyMinimizeToStrip(state.minimizeToStrip, false);
@@ -2274,6 +2324,7 @@ async function init() {
     _suppressSyncBroadcast = true;
     try {
       if (ev.key === PREFS.theme) applyTheme(lsGet(PREFS.theme, 'obsidian'));
+      else if (ev.key === PREFS.ecoMode) applyEcoMode(lsBool(PREFS.ecoMode, false), false);
       else if (ev.key === PREFS.glass) applyGlassMode(lsBool(PREFS.glass, true), false);
       else if (ev.key === PREFS.meterMode) applyMeterMode(lsGet(PREFS.meterMode, 'vu_tp'), false);
       else if (ev.key === PREFS.lufsBaseline) applyLufsBaseline(lsNum(PREFS.lufsBaseline, -14), false);
@@ -2291,17 +2342,21 @@ async function init() {
     _suppressSyncBroadcast = false;
   });
 
-  proqCanvas = new ProQCanvas($('eq-canvas'), { onAddBand: addBand, onUpdateBand: updateBand, onSelectBand: selectBand });
-  if ($('strip-eq-canvas')) stripCanvas = new ProQCanvas($('strip-eq-canvas'), { compact: true });
-  stripRtaCanvas = $('strip-rta-canvas') ? new RtaMeterCanvas($('strip-rta-canvas')) : null;
-  stripGonioCanvas = $('strip-goniometer-canvas') ? new GoniometerCanvas($('strip-goniometer-canvas')) : null;
-  stripWaveCanvas = $('strip-waveform-canvas') ? new WaveformCanvas($('strip-waveform-canvas')) : null;
-  stripVuCanvas = $('strip-vu-canvas') ? new StereoVuCanvas($('strip-vu-canvas')) : null;
-  stripVertMeterCanvas = $('strip-vert-meter-canvas') ? new VerticalMeterCanvas($('strip-vert-meter-canvas')) : null;
-  stripSpecCanvas = $('strip-spectrogram-canvas') ? new SpectrogramCanvas($('strip-spectrogram-canvas')) : null;
-  stripPanCanvas = $('strip-pan-canvas') ? new StereoPanFieldCanvas($('strip-pan-canvas')) : null;
-  stripImpulseCanvas = $('strip-impulse-canvas') ? new ImpulseResponseCanvas($('strip-impulse-canvas')) : null;
-  stripHudCanvas = $('strip-hud-canvas') ? new DspHudCanvas($('strip-hud-canvas')) : null;
+  if (VIEW_MODE === 'main' && $('eq-canvas')) {
+    proqCanvas = new ProQCanvas($('eq-canvas'), { onAddBand: addBand, onUpdateBand: updateBand, onSelectBand: selectBand });
+  }
+  if (VIEW_MODE === 'strip') {
+    if ($('strip-eq-canvas')) stripCanvas = new ProQCanvas($('strip-eq-canvas'), { compact: true });
+    stripRtaCanvas = $('strip-rta-canvas') ? new RtaMeterCanvas($('strip-rta-canvas')) : null;
+    stripGonioCanvas = $('strip-goniometer-canvas') ? new GoniometerCanvas($('strip-goniometer-canvas')) : null;
+    stripWaveCanvas = $('strip-waveform-canvas') ? new WaveformCanvas($('strip-waveform-canvas')) : null;
+    stripVuCanvas = $('strip-vu-canvas') ? new StereoVuCanvas($('strip-vu-canvas')) : null;
+    stripVertMeterCanvas = $('strip-vert-meter-canvas') ? new VerticalMeterCanvas($('strip-vert-meter-canvas')) : null;
+    stripSpecCanvas = $('strip-spectrogram-canvas') ? new SpectrogramCanvas($('strip-spectrogram-canvas')) : null;
+    stripPanCanvas = $('strip-pan-canvas') ? new StereoPanFieldCanvas($('strip-pan-canvas')) : null;
+    stripImpulseCanvas = $('strip-impulse-canvas') ? new ImpulseResponseCanvas($('strip-impulse-canvas')) : null;
+    stripHudCanvas = $('strip-hud-canvas') ? new DspHudCanvas($('strip-hud-canvas')) : null;
+  }
 
   ['low', 'mid', 'high', 'peak'].forEach((k) => { if ($(`strip-cust-${k}`)) $(`strip-cust-${k}`).value = state.stripCustomColors[k]; });
   applyStripColorMode(state.stripColorMode, false, false);

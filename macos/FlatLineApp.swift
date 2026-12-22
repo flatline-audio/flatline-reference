@@ -8,12 +8,17 @@ import WebKit
 // Transparent top-edge mouse tracker so hovering the top edge reveals traffic lights + Liquid Glass bar
 final class TopEdgeTrackingView: NSView {
     var onTopHoverChanged: ((Bool) -> Void)?
+    var trackingEnabled = false
     private var trackingArea: NSTrackingArea?
     private var isHoveringTop = false
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let existing = trackingArea { removeTrackingArea(existing) }
+        if let existing = trackingArea { removeTrackingArea(existing); trackingArea = nil }
+        guard trackingEnabled else {
+            if isHoveringTop { isHoveringTop = false; onTopHoverChanged?(false) }
+            return
+        }
         let area = NSTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -43,7 +48,9 @@ final class TopEdgeTrackingView: NSView {
 }
 
 final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate, WKScriptMessageHandler {
+    private let sharedProcessPool = WKProcessPool()
     private var window: NSWindow!
+    private var topTrackingView: TopEdgeTrackingView?
     private var effectView: NSVisualEffectView!
     private var webView: WKWebView!
     private var stripWindow: NSWindow?
@@ -63,6 +70,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var notchVolPeeking = false
     private var notchVolPeekWork: DispatchWorkItem?
     private var notchReplaceVolOsd = false
+    private var notchOutsideLocalMonitor: Any?
+    private var notchOutsideGlobalMonitor: Any?
     private var currentVolDeviceID: AudioObjectID = kAudioObjectUnknown
     private var defaultDeviceListenerBlock: AudioObjectPropertyListenerBlock?
     private var deviceVolListenerBlock: AudioObjectPropertyListenerBlock?
@@ -73,7 +82,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var volKeyRunLoopSource: CFRunLoopSource?
     private var serverProcess: Process?
     private var port = 8765
-    private var appVersion = "1.3.10"
+    private var appVersion = "1.3.11"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
     private var autoHideTopChrome = false
@@ -123,6 +132,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func makeConfiguredWebView(frame: NSRect) -> WKWebView {
         let cfg = WKWebViewConfiguration()
+        cfg.processPool = sharedProcessPool
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
         cfg.userContentController.add(self, name: "flatlineWindow")
@@ -207,7 +217,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func handleScreenChange() {
-        if notchEnabled { updateNotchFrame(expanded: notchExpandedState, idleMode: notchIdleMode) }
+        if notchEnabled { updateNotchFrame(expanded: notchExpandedState, idleMode: notchIdleMode, animated: false) }
     }
 
     @objc private func handleAppResignActive() { closeCustomStripMenuPanel() }
@@ -247,11 +257,11 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             persistStripFrame(sender.frame)
             sender.orderOut(nil)
             isStripMode = false
-            trayStripMenuItem?.state = .off
+            syncStripWindowState(false)
             return false
         }
         if sender === settingsWindow {
-            sender.orderOut(nil)
+            destroySettingsWindow()
             return false
         }
         // Hide Main Window independently (Strip Window & DSP keep running!)
@@ -266,6 +276,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        removeNotchOutsideClickMonitors()
         stopVolumeKeyTap()
         stopSystemVolumeMonitor()
         // Cleanly stop any active CoreAudio Process Tap so macOS coreaudiod never stays muted
@@ -428,12 +439,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func setupWindow() {
         let frame = NSRect(x: 0, y: 0, width: 1380, height: 860)
         let rootView = TopEdgeTrackingView(frame: frame)
+        rootView.trackingEnabled = autoHideTopChrome
         rootView.onTopHoverChanged = { [weak self] hovering in
             guard let self = self, self.autoHideTopChrome else { return }
             self.setTrafficLightsVisible(hovering, animated: true)
             let js = "window.__setTopChromeHover && window.__setTopChromeHover(\(hovering ? "true" : "false"));"
             self.webView.evaluateJavaScript(js, completionHandler: nil)
         }
+        topTrackingView = rootView
         let (win, ev, wv) = makeGlassWindow(
             frame: frame,
             title: "FlatLine Reference",
@@ -489,8 +502,23 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
     @objc private func quitAppFromTray() { isAllowingQuit = true; NSApp.terminate(nil) }
     @objc private func reloadWebView() { webView.reload() }
+    private func syncStripWindowState(_ visible: Bool) {
+        trayStripMenuItem?.state = visible ? .on : .off
+        let js = "window.__onStripWindowVisibility && window.__onStripWindowVisibility(\(visible ? "true" : "false"));"
+        webView?.evaluateJavaScript(js, completionHandler: nil)
+        notchWebView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    private func destroySettingsWindow() {
+        settingsWindow?.orderOut(nil)
+        settingsWebView?.configuration.userContentController.removeScriptMessageHandler(forName: "flatlineWindow")
+        settingsWebView = nil
+        settingsEffectView = nil
+        settingsWindow = nil
+    }
+
     @objc private func toggleSettings() {
-        if let sw = settingsWindow, sw.isVisible { sw.orderOut(nil) } else { openSettingsWindow(tab: "audio") }
+        if let sw = settingsWindow, sw.isVisible { destroySettingsWindow() } else { openSettingsWindow(tab: "audio") }
     }
     @objc private func performSmartUndo() {
         webView.evaluateJavaScript("window.__eqUndo && window.__eqUndo();", completionHandler: nil)
@@ -522,6 +550,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             case "setAutoHideTop":
                 let enabled = (body["enabled"] as? Bool) ?? false
                 self.autoHideTopChrome = enabled
+                self.topTrackingView?.trackingEnabled = enabled
+                self.topTrackingView?.updateTrackingAreas()
                 self.setTrafficLightsVisible(!enabled, animated: true)
 
             case "setGlass":
@@ -558,7 +588,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self.openSettingsWindow(tab: (body["tab"] as? String) ?? "audio")
 
             case "closeSettings":
-                self.settingsWindow?.orderOut(nil)
+                self.destroySettingsWindow()
 
             case "openManual":
                 self.openManualPDF()
@@ -577,8 +607,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self.applyNotchWidths(body)
                 self.notchIdleMode = idle
                 self.notchExpandedState = expanded
-                if expanded { self.notchVolPeeking = false; self.notchVolPeekWork?.cancel() }
-                self.updateNotchFrame(expanded: expanded, idleMode: idle)
+                if expanded {
+                    self.notchVolPeeking = false
+                    self.notchVolPeekWork?.cancel()
+                    self.installNotchOutsideClickMonitors()
+                } else {
+                    self.removeNotchOutsideClickMonitors()
+                }
+                self.updateNotchFrame(expanded: expanded, idleMode: idle, animated: true)
 
             case "toggleStripMode":
                 self.toggleStripFromNative()
@@ -783,6 +819,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if let r = replaceVolOsd { notchReplaceVolOsd = r }
         updateVolumeKeyTap(promptIfNeeded: (replaceVolOsd == true) && !prevReplace)
         guard enabled, let screen = findNotchedScreen() else {
+            removeNotchOutsideClickMonitors()
             notchWindow?.orderOut(nil)
             return
         }
@@ -802,16 +839,54 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             notchWebView = wv
             if let url = URL(string: "http://127.0.0.1:\(port)/?view=notch") { wv.load(URLRequest(url: url)) }
         } else {
-            updateNotchFrame(expanded: notchExpandedState, idleMode: idleMode)
+            updateNotchFrame(expanded: notchExpandedState, idleMode: idleMode, animated: true)
         }
         notchWindow?.orderFrontRegardless()
     }
 
-    private func updateNotchFrame(expanded: Bool, idleMode: String) {
+    private func updateNotchFrame(expanded: Bool, idleMode: String, animated: Bool = true) {
         guard notchEnabled, let panel = notchWindow else { return }
         guard let screen = findNotchedScreen() else { panel.orderOut(nil); return }
-        panel.setFrame(notchRect(on: screen, expanded: expanded, idleMode: idleMode, volPeeking: notchVolPeeking), display: true, animate: false)
+        let targetRect = notchRect(on: screen, expanded: expanded, idleMode: idleMode, volPeeking: notchVolPeeking)
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.24
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                ctx.allowsImplicitAnimation = true
+                panel.animator().setFrame(targetRect, display: true)
+            }
+        } else {
+            panel.setFrame(targetRect, display: true, animate: false)
+        }
         panel.orderFrontRegardless()
+    }
+
+    private func installNotchOutsideClickMonitors() {
+        removeNotchOutsideClickMonitors()
+        notchOutsideLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] evt in
+            guard let self = self, self.notchExpandedState, let panel = self.notchWindow else { return evt }
+            if evt.window !== panel { self.collapseNotchFromOutsideClick() }
+            return evt
+        }
+        notchOutsideGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self = self, self.notchExpandedState, let panel = self.notchWindow else { return }
+            if !panel.frame.contains(NSEvent.mouseLocation) {
+                DispatchQueue.main.async { self.collapseNotchFromOutsideClick() }
+            }
+        }
+    }
+
+    private func removeNotchOutsideClickMonitors() {
+        if let m = notchOutsideLocalMonitor { NSEvent.removeMonitor(m); notchOutsideLocalMonitor = nil }
+        if let m = notchOutsideGlobalMonitor { NSEvent.removeMonitor(m); notchOutsideGlobalMonitor = nil }
+    }
+
+    private func collapseNotchFromOutsideClick() {
+        guard notchExpandedState else { return }
+        notchExpandedState = false
+        removeNotchOutsideClickMonitors()
+        updateNotchFrame(expanded: false, idleMode: notchIdleMode, animated: true)
+        notchWebView?.evaluateJavaScript("window.__onNotchCollapsedFromNative && window.__onNotchCollapsedFromNative();", completionHandler: nil)
     }
 
     // MARK: - CoreAudio System Volume Monitor & Optional OSD Replacement
@@ -938,12 +1013,12 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         notchWebView?.evaluateJavaScript(js, completionHandler: nil)
         if isUserChange && notchEnabled && !notchExpandedState {
             notchVolPeeking = true
-            updateNotchFrame(expanded: false, idleMode: notchIdleMode)
+            updateNotchFrame(expanded: false, idleMode: notchIdleMode, animated: true)
             notchVolPeekWork?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self = self else { return }
                 self.notchVolPeeking = false
-                self.updateNotchFrame(expanded: self.notchExpandedState, idleMode: self.notchIdleMode)
+                self.updateNotchFrame(expanded: self.notchExpandedState, idleMode: self.notchIdleMode, animated: true)
             }
             notchVolPeekWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
@@ -1131,8 +1206,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func setStripWindowVisible(_ visible: Bool) {
         closeCustomStripMenuPanel()
         isStripMode = visible
-        trayStripMenuItem?.state = visible ? .on : .off
-        notchWebView?.evaluateJavaScript("window.__onStripWindowVisibility && window.__onStripWindowVisibility(\(visible ? "true" : "false"));", completionHandler: nil)
+        syncStripWindowState(visible)
         if visible {
             ensureStripWindow()
             stripWindow?.level = stripAlwaysOnTop ? .floating : .normal
@@ -1210,6 +1284,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if let mon = stripMenuEventMonitor { NSEvent.removeMonitor(mon); stripMenuEventMonitor = nil }
         if let gmon = stripMenuGlobalMonitor { NSEvent.removeMonitor(gmon); stripMenuGlobalMonitor = nil }
         stripMenuPanel?.orderOut(nil)
+        stripMenuWebView?.configuration.userContentController.removeScriptMessageHandler(forName: "flatlineWindow")
+        stripMenuWebView = nil
+        stripMenuPanel = nil
     }
 
     private func floatingMenuCSS(alignItems: String, maxH: Int, isDual: Bool) -> String {
@@ -1263,6 +1340,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             panel.level = .popUpMenu
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             let cfg = WKWebViewConfiguration()
+            cfg.processPool = sharedProcessPool
             cfg.userContentController.add(self, name: "flatlineWindow")
             let wv = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: cfg)
             wv.autoresizingMask = [.width, .height]
@@ -1445,7 +1523,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     // MARK: - WKUIDelegate / WKNavigationDelegate / WKDownloadDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if webView === notchWebView {
+        if webView === self.webView {
+            webView.evaluateJavaScript("window.__onStripWindowVisibility && window.__onStripWindowVisibility(\(isStripMode ? "true" : "false"));", completionHandler: nil)
+        } else if webView === notchWebView {
             let cur = readCurrentSystemVolume()
             let pct = Int(round(cur.scalar * 100))
             lastReportedVolPct = pct
