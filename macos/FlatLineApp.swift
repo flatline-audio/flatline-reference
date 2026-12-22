@@ -10,9 +10,7 @@ final class TopEdgeTrackingView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let existing = trackingArea {
-            removeTrackingArea(existing)
-        }
+        if let existing = trackingArea { removeTrackingArea(existing) }
         let area = NSTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -24,9 +22,7 @@ final class TopEdgeTrackingView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        let distFromTop = bounds.height - pt.y
-        let nowHover = distFromTop <= 52
+        let nowHover = (bounds.height - convert(event.locationInWindow, from: nil).y) <= 52
         if nowHover != isHoveringTop {
             isHoveringTop = nowHover
             onTopHoverChanged?(nowHover)
@@ -55,25 +51,26 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var settingsWebView: WKWebView?
     private var notchWindow: NSPanel?
     private var notchWebView: WKWebView?
-    private var notchEnabled: Bool = false
-    private var notchIdleMode: String = "ears"
+
+    private var notchEnabled = false
+    private var notchIdleMode = "ears"
     private var notchIdleWidth: CGFloat = 348
     private var notchExpWidth: CGFloat = 484
     private var serverProcess: Process?
-    private var port: Int = 8765
-    private var appVersion: String = "1.2.0"
+    private var port = 8765
+    private var appVersion = "1.3.9"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
-    private var autoHideTopChrome: Bool = false
-    private var isStripMode: Bool = false
-    private var stripAlwaysOnTop: Bool = true
-    private var minimizeToStrip: Bool = true
-    private var savedFullFrame: NSRect = NSRect(x: 0, y: 0, width: 1380, height: 860)
-    private var savedStripFrame: NSRect? = nil
+    private var autoHideTopChrome = false
+    private var isStripMode = false
+    private var stripAlwaysOnTop = true
+    private var minimizeToStrip = true
+    private var savedStripFrame: NSRect?
     private var stripMenuPanel: NSPanel?
     private var stripMenuWebView: WKWebView?
     private var stripMenuEventMonitor: Any?
     private var stripMenuGlobalMonitor: Any?
+
     private var statusItem: NSStatusItem?
     private var trayStatusMenuItem: NSMenuItem?
     private var trayBypassMenuItem: NSMenuItem?
@@ -81,48 +78,126 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var trayStripMenuItem: NSMenuItem?
     private var trayProfileMenuItem: NSMenuItem?
     private var trayPhaseMenuItem: NSMenuItem?
-    private var isAllowingQuit: Bool = false
+    private var isAllowingQuit = false
+
+    private let defaultScreenRect = NSRect(x: 0, y: 0, width: 1440, height: 900)
+    private let trafficButtons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+
+    private func visibleScreenFrame(for win: NSWindow?) -> NSRect {
+        win?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? defaultScreenRect
+    }
+
+    private func makeMenuItem(
+        _ title: String,
+        action: Selector? = nil,
+        key: String = "",
+        mods: NSEvent.ModifierFlags? = nil,
+        state: NSControl.StateValue? = nil,
+        enabled: Bool = true,
+        target: AnyObject? = nil,
+        repObj: Any? = nil
+    ) -> NSMenuItem {
+        let mi = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        if let mods = mods { mi.keyEquivalentModifierMask = mods }
+        if let state = state { mi.state = state }
+        mi.isEnabled = enabled
+        mi.target = target
+        mi.representedObject = repObj
+        return mi
+    }
+
+    private func makeConfiguredWebView(frame: NSRect) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        cfg.userContentController.add(self, name: "flatlineWindow")
+        cfg.userContentController.addUserScript(WKUserScript(
+            source: "window.__FLATLINE_NATIVE_MACOS__ = true;",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
+        let wv = WKWebView(frame: frame, configuration: cfg)
+        wv.autoresizingMask = [.width, .height]
+        wv.uiDelegate = self
+        wv.navigationDelegate = self
+        wv.setValue(false, forKey: "drawsBackground")
+        return wv
+    }
+
+    private func makeGlassWindow(
+        frame: NSRect,
+        title: String,
+        styleMask: NSWindow.StyleMask,
+        minSize: NSSize,
+        maxSize: NSSize? = nil,
+        appearance: NSAppearance? = nil,
+        effectMaterial: NSVisualEffectView.Material = .hudWindow,
+        effectHidden: Bool = false,
+        rootView: NSView? = nil
+    ) -> (NSWindow, NSVisualEffectView, WKWebView) {
+        let win = NSWindow(contentRect: frame, styleMask: styleMask, backing: .buffered, defer: false)
+        win.title = title
+        win.titleVisibility = .hidden
+        win.titlebarAppearsTransparent = true
+        win.isOpaque = false
+        win.backgroundColor = .clear
+        win.minSize = minSize
+        if let maxSize = maxSize { win.maxSize = maxSize }
+        win.appearance = appearance
+        win.delegate = self
+
+        let root = rootView ?? NSView(frame: win.contentView!.bounds)
+        root.autoresizingMask = [.width, .height]
+        let ev = NSVisualEffectView(frame: root.bounds)
+        ev.autoresizingMask = [.width, .height]
+        ev.material = effectMaterial
+        ev.blendingMode = .behindWindow
+        ev.state = .active
+        ev.isHidden = effectHidden
+        root.addSubview(ev)
+
+        let wv = makeConfiguredWebView(frame: root.bounds)
+        root.addSubview(wv)
+        win.contentView = root
+        return (win, ev, wv)
+    }
+
+    private func dispatchPopupSelect(kind: String, id: String, preferStrip: Bool) {
+        let esc: (String) -> String = {
+            $0.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "'", with: "\\'")
+        }
+        let js = "window.__onNativePopupSelect && window.__onNativePopupSelect('\(esc(kind))', '\(esc(id))');"
+        if preferStrip, let swv = stripWebView, stripWindow?.isVisible == true {
+            swv.evaluateJavaScript(js, completionHandler: nil)
+        } else {
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    // MARK: - App Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
-            appVersion = v
-        }
+        if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String { appVersion = v }
         setupDynamicDockIcon()
         setupMenuBar()
         setupStatusTrayItem()
         setupWindow()
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleAppResignActive),
-            name: NSApplication.didResignActiveNotification,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleScreenChange),
-            name: NSApplication.didChangeScreenParametersNotification,
-            object: nil
-        )
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(handleAppResignActive), name: NSApplication.didResignActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleScreenChange), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         startBackendAndLoad()
     }
 
     @objc private func handleScreenChange() {
-        if notchEnabled {
-            updateNotchFrame(expanded: false, idleMode: notchIdleMode)
-        }
+        if notchEnabled { updateNotchFrame(expanded: false, idleMode: notchIdleMode) }
     }
 
-    @objc private func handleAppResignActive() {
-        closeCustomStripMenuPanel()
-    }
+    @objc private func handleAppResignActive() { closeCustomStripMenuPanel() }
 
     private func setupDynamicDockIcon() {
-        if let darkPath = Bundle.main.path(forResource: "AppIcon", ofType: "icns") {
-            darkIcon = NSImage(contentsOfFile: darkPath)
-        }
-        if let lightPath = Bundle.main.path(forResource: "AppIconLight", ofType: "icns") {
-            lightIcon = NSImage(contentsOfFile: lightPath)
-        }
+        if let p = Bundle.main.path(forResource: "AppIcon", ofType: "icns") { darkIcon = NSImage(contentsOfFile: p) }
+        if let p = Bundle.main.path(forResource: "AppIconLight", ofType: "icns") { lightIcon = NSImage(contentsOfFile: p) }
         applySystemAppearanceIcon()
         DistributedNotificationCenter.default().addObserver(
             self,
@@ -133,23 +208,15 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func handleSystemThemeChange() {
-        DispatchQueue.main.async {
-            self.applySystemAppearanceIcon()
-        }
+        DispatchQueue.main.async { self.applySystemAppearanceIcon() }
     }
 
     private func applySystemAppearanceIcon() {
         let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
-        if isDark, let icon = darkIcon {
-            NSApp.applicationIconImage = icon
-        } else if !isDark, let icon = lightIcon {
-            NSApp.applicationIconImage = icon
-        }
+        if let icon = isDark ? darkIcon : lightIcon { NSApp.applicationIconImage = icon }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        return false
-    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showMainWindow()
@@ -181,11 +248,28 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         return .terminateNow
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        // Cleanly stop any active CoreAudio Process Tap so macOS coreaudiod never stays muted
+        if let url = URL(string: "http://127.0.0.1:\(port)/api/audio/stop") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 0.8
+            let sem = DispatchSemaphore(value: 0)
+            URLSession.shared.dataTask(with: req) { _, _, _ in sem.signal() }.resume()
+            _ = sem.wait(timeout: .now() + 0.8)
+        }
+        if let proc = serverProcess, proc.isRunning {
+            proc.terminate()
+            let deadline = Date().addingTimeInterval(1.5)
+            while proc.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+            if proc.isRunning { kill(proc.processIdentifier, SIGKILL) }
+        }
+    }
+
+    // MARK: - Tray Icon & Menus
+
     private func makeTrayIcon() -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let img = NSImage(size: size, flipped: false) { _ in
-            NSColor.black.setStroke()
-            // Subtle uncalibrated wave
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             let wave = NSBezierPath()
             wave.lineWidth = 1.25
             wave.move(to: NSPoint(x: 1.5, y: 7.5))
@@ -193,7 +277,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             wave.curve(to: NSPoint(x: 16.5, y: 10.2), controlPoint1: NSPoint(x: 12.2, y: 13.0), controlPoint2: NSPoint(x: 13.4, y: 5.5))
             NSColor.black.withAlphaComponent(0.45).setStroke()
             wave.stroke()
-            // Crisp flat reference line
+
             let line = NSBezierPath()
             line.lineWidth = 1.75
             line.lineCapStyle = .round
@@ -201,10 +285,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             line.line(to: NSPoint(x: 16.5, y: 9.0))
             NSColor.black.setStroke()
             line.stroke()
-            // Center node
-            let dot = NSBezierPath(ovalIn: NSRect(x: 7.1, y: 7.1, width: 3.8, height: 3.8))
+
             NSColor.black.setFill()
-            dot.fill()
+            NSBezierPath(ovalIn: NSRect(x: 7.1, y: 7.1, width: 3.8, height: 3.8)).fill()
             return true
         }
         img.isTemplate = true
@@ -213,53 +296,34 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func setupStatusTrayItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let btn = item.button {
-            btn.image = makeTrayIcon()
-            btn.toolTip = "FlatLine Reference"
-        }
+        item.button?.image = makeTrayIcon()
+        item.button?.toolTip = "FlatLine Reference"
+
         let menu = NSMenu()
-        let statusEntry = NSMenuItem(title: "FlatLine Reference · Ready", action: nil, keyEquivalent: "")
-        statusEntry.isEnabled = false
-        menu.addItem(statusEntry)
-        trayStatusMenuItem = statusEntry
-
-        menu.addItem(NSMenuItem.separator())
-
-        let bypassEntry = NSMenuItem(title: "Calibration Active", action: #selector(toggleBypassFromTray), keyEquivalent: "")
-        bypassEntry.state = .on
-        menu.addItem(bypassEntry)
-        trayBypassMenuItem = bypassEntry
-
-        menu.addItem(NSMenuItem.separator())
-
-        let mainWinEntry = NSMenuItem(title: "Main Studio Window", action: #selector(toggleMainWindowFromNative), keyEquivalent: "1")
-        mainWinEntry.keyEquivalentModifierMask = .command
-        mainWinEntry.state = .on
-        menu.addItem(mainWinEntry)
-        trayMainMenuItem = mainWinEntry
-
-        let stripEntry = NSMenuItem(title: "Toggle Strip Metering Module", action: #selector(toggleStripFromNative), keyEquivalent: "M")
-        stripEntry.keyEquivalentModifierMask = [.command, .shift]
-        stripEntry.state = .off
-        menu.addItem(stripEntry)
-        trayStripMenuItem = stripEntry
-
-        menu.addItem(NSMenuItem.separator())
-
-        let profItem = NSMenuItem(title: "Profile / Preset", action: nil, keyEquivalent: "")
+        let statusEntry = makeMenuItem("FlatLine Reference · Ready", enabled: false)
+        let bypassEntry = makeMenuItem("Calibration Active", action: #selector(toggleBypassFromTray), state: .on)
+        let mainWinEntry = makeMenuItem("Main Studio Window", action: #selector(toggleMainWindowFromNative), key: "1", mods: .command, state: .on)
+        let stripEntry = makeMenuItem("Toggle Strip Metering Module", action: #selector(toggleStripFromNative), key: "M", mods: [.command, .shift], state: .off)
+        let profItem = makeMenuItem("Profile / Preset")
         profItem.submenu = NSMenu(title: "Profile / Preset")
-        menu.addItem(profItem)
-        trayProfileMenuItem = profItem
-
-        let phaseItem = NSMenuItem(title: "Phase Engine", action: nil, keyEquivalent: "")
+        let phaseItem = makeMenuItem("Phase Engine")
         phaseItem.submenu = buildPhaseSubmenu(activePhase: "natural")
-        menu.addItem(phaseItem)
+
+        trayStatusMenuItem = statusEntry
+        trayBypassMenuItem = bypassEntry
+        trayMainMenuItem = mainWinEntry
+        trayStripMenuItem = stripEntry
+        trayProfileMenuItem = profItem
         trayPhaseMenuItem = phaseItem
 
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(withTitle: "Settings…", action: #selector(openSettingsFromTray), keyEquivalent: ",")
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(withTitle: "Quit FlatLine Reference", action: #selector(quitAppFromTray), keyEquivalent: "q")
+        for entry in [
+            statusEntry, .separator(), bypassEntry, .separator(),
+            mainWinEntry, stripEntry, .separator(),
+            profItem, phaseItem, .separator(),
+            makeMenuItem("Settings…", action: #selector(openSettingsFromTray), key: ","),
+            .separator(),
+            makeMenuItem("Quit FlatLine Reference", action: #selector(quitAppFromTray), key: "q"),
+        ] { menu.addItem(entry) }
 
         item.menu = menu
         statusItem = item
@@ -267,19 +331,112 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func buildPhaseSubmenu(activePhase: String) -> NSMenu {
         let sub = NSMenu(title: "Phase Engine")
-        let modes: [(String, String)] = [
+        let modes = [
             ("natural", "Natural Analog (2× · 96 kHz)"),
             ("zero", "Zero Latency (Vicanek IIR)"),
             ("linear", "Linear Phase (2049-tap FIR)"),
         ]
         for (id, title) in modes {
-            let mi = NSMenuItem(title: title, action: #selector(handleNativePopupClick(_:)), keyEquivalent: "")
-            mi.target = self
-            mi.state = (id == activePhase) ? .on : .off
-            mi.representedObject = ["kind": "tray_phase", "id": id]
-            sub.addItem(mi)
+            sub.addItem(makeMenuItem(
+                title, action: #selector(handleNativePopupClick(_:)),
+                state: id == activePhase ? .on : .off,
+                target: self, repObj: ["kind": "tray_phase", "id": id]
+            ))
         }
         return sub
+    }
+
+    private func setupMenuBar() {
+        let mainMenu = NSMenu()
+        let sections: [(String, [NSMenuItem])] = [
+            ("", [
+                makeMenuItem("About FlatLine Reference", action: #selector(showAbout)),
+                .separator(),
+                makeMenuItem("Settings…", action: #selector(toggleSettings), key: ",", mods: .command),
+                .separator(),
+                makeMenuItem("Hide FlatLine Reference", action: #selector(NSApplication.hide(_:)), key: "h"),
+                .separator(),
+                makeMenuItem("Quit FlatLine Reference", action: #selector(NSApplication.terminate(_:)), key: "q"),
+            ]),
+            ("Edit", [
+                makeMenuItem("Undo", action: #selector(performSmartUndo), key: "z"),
+                makeMenuItem("Redo", action: #selector(performSmartRedo), key: "Z"),
+                .separator(),
+                makeMenuItem("Cut", action: #selector(NSText.cut(_:)), key: "x"),
+                makeMenuItem("Copy", action: #selector(NSText.copy(_:)), key: "c"),
+                makeMenuItem("Paste", action: #selector(NSText.paste(_:)), key: "v"),
+                makeMenuItem("Select All", action: #selector(NSText.selectAll(_:)), key: "a"),
+            ]),
+            ("View", [
+                makeMenuItem("Toggle Main Studio Window", action: #selector(toggleMainWindowFromNative), key: "1", mods: .command),
+                makeMenuItem("Toggle Strip Metering Module", action: #selector(toggleStripFromNative), key: "M", mods: [.command, .shift]),
+                .separator(),
+                makeMenuItem("Reload Interface", action: #selector(reloadWebView), key: "r"),
+                makeMenuItem("Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), key: "f"),
+            ]),
+            ("Window", [
+                makeMenuItem("Minimize", action: #selector(NSWindow.performMiniaturize(_:)), key: "m"),
+                makeMenuItem("Zoom", action: #selector(NSWindow.performZoom(_:))),
+            ]),
+        ]
+        for (title, items) in sections {
+            let root = NSMenuItem()
+            let sub = NSMenu(title: title)
+            items.forEach { sub.addItem($0) }
+            root.submenu = sub
+            mainMenu.addItem(root)
+        }
+        NSApp.mainMenu = mainMenu
+    }
+
+    // MARK: - Window Setup & Controls
+
+    private func setTrafficLightsVisible(_ visible: Bool, animated: Bool = true) {
+        let alpha: CGFloat = visible ? 1.0 : 0.0
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                for bt in trafficButtons { window.standardWindowButton(bt)?.animator().alphaValue = alpha }
+            }
+        } else {
+            for bt in trafficButtons { window.standardWindowButton(bt)?.alphaValue = alpha }
+        }
+    }
+
+    private func setupWindow() {
+        let frame = NSRect(x: 0, y: 0, width: 1380, height: 860)
+        let rootView = TopEdgeTrackingView(frame: frame)
+        rootView.onTopHoverChanged = { [weak self] hovering in
+            guard let self = self, self.autoHideTopChrome else { return }
+            self.setTrafficLightsVisible(hovering, animated: true)
+            let js = "window.__setTopChromeHover && window.__setTopChromeHover(\(hovering ? "true" : "false"));"
+            self.webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+        let (win, ev, wv) = makeGlassWindow(
+            frame: frame,
+            title: "FlatLine Reference",
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            minSize: NSSize(width: 780, height: 560),
+            appearance: NSAppearance(named: .darkAqua),
+            rootView: rootView
+        )
+        win.isMovableByWindowBackground = false
+        win.acceptsMouseMovedEvents = true
+        win.center()
+        win.setFrameAutosaveName("FlatLineReferenceMainWindow")
+
+        // Hook yellow minimize button so it can optionally morph into Strip Window
+        if let minBtn = win.standardWindowButton(.miniaturizeButton) {
+            minBtn.target = self
+            minBtn.action = #selector(handleYellowMinimize)
+        }
+        wv.loadHTMLString("<!doctype html><html><body style=\"margin:0;height:100vh;background:transparent;\"></body></html>", baseURL: nil)
+
+        window = win
+        effectView = ev
+        webView = wv
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func showMainWindow() {
@@ -304,190 +461,38 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         notchWebView?.evaluateJavaScript(js, completionHandler: nil)
     }
 
-    @objc private func openSettingsFromTray() {
-        openSettingsWindow(tab: "audio")
-    }
-
+    @objc private func openSettingsFromTray() { openSettingsWindow(tab: "audio") }
     @objc private func toggleBypassFromTray() {
         webView.evaluateJavaScript("window.__toggleBypassFromNative && window.__toggleBypassFromNative();", completionHandler: nil)
     }
-
-    @objc private func quitAppFromTray() {
-        isAllowingQuit = true
-        NSApp.terminate(nil)
+    @objc private func quitAppFromTray() { isAllowingQuit = true; NSApp.terminate(nil) }
+    @objc private func reloadWebView() { webView.reload() }
+    @objc private func toggleSettings() {
+        if let sw = settingsWindow, sw.isVisible { sw.orderOut(nil) } else { openSettingsWindow(tab: "audio") }
     }
-
-    func applicationWillTerminate(_ notification: Notification) {
-        // Cleanly stop any active CoreAudio Process Tap so macOS coreaudiod never stays muted
-        if let url = URL(string: "http://127.0.0.1:\(port)/api/audio/stop") {
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.timeoutInterval = 0.8
-            let sem = DispatchSemaphore(value: 0)
-            URLSession.shared.dataTask(with: req) { _, _, _ in sem.signal() }.resume()
-            _ = sem.wait(timeout: .now() + 0.8)
-        }
-        if let proc = serverProcess, proc.isRunning {
-            proc.terminate()
-            let deadline = Date().addingTimeInterval(1.5)
-            while proc.isRunning && Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.05)
-            }
-            if proc.isRunning {
-                kill(proc.processIdentifier, SIGKILL)
-            }
-        }
+    @objc private func performSmartUndo() {
+        webView.evaluateJavaScript("window.__eqUndo && window.__eqUndo();", completionHandler: nil)
     }
-
-    private func setupMenuBar() {
-        let mainMenu = NSMenu()
-
-        let appMenuItem = NSMenuItem()
-        mainMenu.addItem(appMenuItem)
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About FlatLine Reference", action: #selector(showAbout), keyEquivalent: "")
-        appMenu.addItem(NSMenuItem.separator())
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(toggleSettings), keyEquivalent: ",")
-        settingsItem.keyEquivalentModifierMask = .command
-        appMenu.addItem(settingsItem)
-        appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(withTitle: "Hide FlatLine Reference", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(withTitle: "Quit FlatLine Reference", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appMenuItem.submenu = appMenu
-
-        let editMenuItem = NSMenuItem()
-        mainMenu.addItem(editMenuItem)
-        let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(withTitle: "Undo", action: #selector(performSmartUndo), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "Redo", action: #selector(performSmartRedo), keyEquivalent: "Z")
-        editMenu.addItem(NSMenuItem.separator())
-        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editMenuItem.submenu = editMenu
-
-        let viewMenuItem = NSMenuItem()
-        mainMenu.addItem(viewMenuItem)
-        let viewMenu = NSMenu(title: "View")
-        let mainWinViewItem = NSMenuItem(title: "Toggle Main Studio Window", action: #selector(toggleMainWindowFromNative), keyEquivalent: "1")
-        mainWinViewItem.keyEquivalentModifierMask = .command
-        viewMenu.addItem(mainWinViewItem)
-        let stripItem = NSMenuItem(title: "Toggle Strip Metering Module", action: #selector(toggleStripFromNative), keyEquivalent: "M")
-        stripItem.keyEquivalentModifierMask = [.command, .shift]
-        viewMenu.addItem(stripItem)
-        viewMenu.addItem(NSMenuItem.separator())
-        viewMenu.addItem(withTitle: "Reload Interface", action: #selector(reloadWebView), keyEquivalent: "r")
-        viewMenu.addItem(withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
-        viewMenuItem.submenu = viewMenu
-
-        let winMenuItem = NSMenuItem()
-        mainMenu.addItem(winMenuItem)
-        let winMenu = NSMenu(title: "Window")
-        winMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        winMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        winMenuItem.submenu = winMenu
-
-        NSApp.mainMenu = mainMenu
+    @objc private func performSmartRedo() {
+        webView.evaluateJavaScript("window.__eqRedo && window.__eqRedo();", completionHandler: nil)
     }
+    @objc private func toggleStripFromNative() { setStripWindowVisible(!isStripMode) }
 
-    private func setTrafficLightsVisible(_ visible: Bool, animated: Bool = true) {
-        let alpha: CGFloat = visible ? 1.0 : 0.0
-        let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-        if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                for bType in buttons {
-                    window.standardWindowButton(bType)?.animator().alphaValue = alpha
-                }
-            }
+    @objc private func handleYellowMinimize() {
+        if minimizeToStrip {
+            window.orderOut(nil)
+            syncMainWindowState(false)
+            setStripWindowVisible(true)
         } else {
-            for bType in buttons {
-                window.standardWindowButton(bType)?.alphaValue = alpha
-            }
+            window.performMiniaturize(nil)
         }
     }
 
-    private func setupWindow() {
-        let frame = NSRect(x: 0, y: 0, width: 1380, height: 860)
-        window = NSWindow(
-            contentRect: frame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "FlatLine Reference"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.isMovableByWindowBackground = false
-        window.acceptsMouseMovedEvents = true
-        window.minSize = NSSize(width: 780, height: 560)
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.center()
-        window.delegate = self
-        window.setFrameAutosaveName("FlatLineReferenceMainWindow")
-        savedFullFrame = window.frame
+    // MARK: - JS Bridge (all 19 flatlineWindow actions)
 
-        // Hook yellow minimize button so it can optionally morph into Strip Window
-        if let minBtn = window.standardWindowButton(.miniaturizeButton) {
-            minBtn.target = self
-            minBtn.action = #selector(handleYellowMinimize)
-        }
-
-        // Root tracking container + native macOS Liquid Glass vibrancy layer
-        let rootView = TopEdgeTrackingView(frame: window.contentView!.bounds)
-        rootView.autoresizingMask = [.width, .height]
-        rootView.onTopHoverChanged = { [weak self] hovering in
-            guard let self = self, self.autoHideTopChrome else { return }
-            self.setTrafficLightsVisible(hovering, animated: true)
-            let js = "window.__setTopChromeHover && window.__setTopChromeHover(\(hovering ? "true" : "false"));"
-            self.webView.evaluateJavaScript(js, completionHandler: nil)
-        }
-
-        effectView = NSVisualEffectView(frame: rootView.bounds)
-        effectView.autoresizingMask = [.width, .height]
-        effectView.material = .hudWindow
-        effectView.blendingMode = .behindWindow
-        effectView.state = .active
-        rootView.addSubview(effectView)
-
-        let cfg = WKWebViewConfiguration()
-        cfg.mediaTypesRequiringUserActionForPlayback = []
-        cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
-        cfg.userContentController.add(self, name: "flatlineWindow")
-
-        // Inject native macOS flag before page scripts run so topbar aligns cleanly with traffic lights
-        let nativeScript = WKUserScript(
-            source: "window.__FLATLINE_NATIVE_MACOS__ = true;",
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true
-        )
-        cfg.userContentController.addUserScript(nativeScript)
-
-        webView = WKWebView(frame: rootView.bounds, configuration: cfg)
-        webView.autoresizingMask = [.width, .height]
-        webView.uiDelegate = self
-        webView.navigationDelegate = self
-        webView.setValue(false, forKey: "drawsBackground")
-
-        // Clean minimal pre-load backdrop (no duplicate intro before web app's single intro)
-        let splash = """
-        <!doctype html><html><body style="margin:0;height:100vh;background:transparent;"></body></html>
-        """
-        webView.loadHTMLString(splash, baseURL: nil)
-
-        rootView.addSubview(webView)
-        window.contentView = rootView
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
-    // Bridge messages from Web UI (Liquid Glass, Auto-Hide Top Chrome, Appearance sync, Window Drag)
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "flatlineWindow", let body = message.body as? [String: Any],
+        guard message.name == "flatlineWindow",
+              let body = message.body as? [String: Any],
               let action = body["action"] as? String else { return }
 
         DispatchQueue.main.async {
@@ -499,35 +504,27 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
             case "setGlass":
                 let enabled = (body["enabled"] as? Bool) ?? true
-                let solidBg = NSColor(red: 0.055, green: 0.063, blue: 0.082, alpha: 1.0)
-                self.effectView.isHidden = !enabled
-                self.window.backgroundColor = enabled ? .clear : solidBg
-                self.stripEffectView?.isHidden = !enabled
-                self.stripWindow?.backgroundColor = enabled ? .clear : solidBg
-                self.settingsEffectView?.isHidden = !enabled
-                self.settingsWindow?.backgroundColor = enabled ? .clear : solidBg
+                let bg: NSColor = enabled ? .clear : NSColor(red: 0.055, green: 0.063, blue: 0.082, alpha: 1.0)
+                for (win, ev) in [(self.window, self.effectView), (self.stripWindow, self.stripEffectView), (self.settingsWindow, self.settingsEffectView)] {
+                    ev?.isHidden = !enabled
+                    win?.backgroundColor = bg
+                }
 
             case "setAppearance":
                 let isLight = (body["isLight"] as? Bool) ?? false
-                let appStyle = NSAppearance(named: isLight ? .aqua : .darkAqua)
+                let style = NSAppearance(named: isLight ? .aqua : .darkAqua)
                 let mat: NSVisualEffectView.Material = isLight ? .underWindowBackground : .hudWindow
-                self.window.appearance = appStyle
-                self.effectView.material = mat
-                self.stripWindow?.appearance = appStyle
-                self.stripEffectView?.material = mat
-                self.settingsWindow?.appearance = appStyle
-                self.settingsEffectView?.material = mat
+                for (win, ev) in [(self.window, self.effectView), (self.stripWindow, self.stripEffectView), (self.settingsWindow, self.settingsEffectView)] {
+                    win?.appearance = style
+                    ev?.material = mat
+                }
 
             case "startDrag":
-                if let evt = NSApp.currentEvent {
-                    if message.webView === self.stripWebView, let sw = self.stripWindow {
-                        sw.performDrag(with: evt)
-                    } else if message.webView === self.settingsWebView, let setW = self.settingsWindow {
-                        setW.performDrag(with: evt)
-                    } else {
-                        self.window.performDrag(with: evt)
-                    }
-                }
+                guard let evt = NSApp.currentEvent else { return }
+                let target = (message.webView === self.stripWebView ? self.stripWindow : nil)
+                    ?? (message.webView === self.settingsWebView ? self.settingsWindow : nil)
+                    ?? self.window!
+                target.performDrag(with: evt)
 
             case "showMainWindow":
                 self.showMainWindow()
@@ -536,46 +533,35 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self.toggleMainWindowFromNative()
 
             case "openSettings":
-                let tab = (body["tab"] as? String) ?? "audio"
-                self.openSettingsWindow(tab: tab)
+                self.openSettingsWindow(tab: (body["tab"] as? String) ?? "audio")
 
             case "closeSettings":
                 self.settingsWindow?.orderOut(nil)
 
             case "setNotchIsland":
-                let enabled = (body["enabled"] as? Bool) ?? false
-                let idle = (body["idleMode"] as? String) ?? self.notchIdleMode
-                if let iw = body["idleWidth"] as? Double { self.notchIdleWidth = CGFloat(max(270, min(440, iw))) }
-                if let ew = body["expWidth"] as? Double { self.notchExpWidth = CGFloat(max(380, min(620, ew))) }
-                self.setNotchIsland(enabled: enabled, idleMode: idle)
+                self.applyNotchWidths(body)
+                self.setNotchIsland(enabled: (body["enabled"] as? Bool) ?? false, idleMode: (body["idleMode"] as? String) ?? self.notchIdleMode)
 
             case "setNotchExpanded":
-                let expanded = (body["expanded"] as? Bool) ?? false
                 let idle = (body["idleMode"] as? String) ?? self.notchIdleMode
-                if let iw = body["idleWidth"] as? Double { self.notchIdleWidth = CGFloat(max(270, min(440, iw))) }
-                if let ew = body["expWidth"] as? Double { self.notchExpWidth = CGFloat(max(380, min(620, ew))) }
+                self.applyNotchWidths(body)
                 self.notchIdleMode = idle
-                self.updateNotchFrame(expanded: expanded, idleMode: idle)
+                self.updateNotchFrame(expanded: (body["expanded"] as? Bool) ?? false, idleMode: idle)
 
             case "syncTray":
-                let label = (body["label"] as? String) ?? "FlatLine Reference"
                 let bypassed = (body["bypassed"] as? Bool) ?? false
-                let stripOn = (body["stripMode"] as? Bool) ?? self.isStripMode
-                let phase = (body["phaseMode"] as? String) ?? "natural"
-                self.trayStatusMenuItem?.title = label
+                self.trayStatusMenuItem?.title = (body["label"] as? String) ?? "FlatLine Reference"
                 self.trayBypassMenuItem?.title = bypassed ? "Calibration Bypassed" : "Calibration Active"
                 self.trayBypassMenuItem?.state = bypassed ? .off : .on
-                self.trayStripMenuItem?.state = stripOn ? .on : .off
-                self.trayPhaseMenuItem?.submenu = self.buildPhaseSubmenu(activePhase: phase)
+                self.trayStripMenuItem?.state = ((body["stripMode"] as? Bool) ?? self.isStripMode) ? .on : .off
+                self.trayPhaseMenuItem?.submenu = self.buildPhaseSubmenu(activePhase: (body["phaseMode"] as? String) ?? "natural")
                 if let profItems = body["profileItems"] as? [[String: Any]] {
                     self.trayProfileMenuItem?.submenu = self.buildNativeMenu(title: "Profile / Preset", kind: "profile", items: profItems)
                 }
 
             case "setStripMode":
-                let enabled = (body["enabled"] as? Bool) ?? false
-                let onTop = (body["alwaysOnTop"] as? Bool) ?? self.stripAlwaysOnTop
-                self.stripAlwaysOnTop = onTop
-                self.setStripWindowVisible(enabled)
+                self.stripAlwaysOnTop = (body["alwaysOnTop"] as? Bool) ?? self.stripAlwaysOnTop
+                self.setStripWindowVisible((body["enabled"] as? Bool) ?? false)
 
             case "setAlwaysOnTop":
                 let onTop = (body["enabled"] as? Bool) ?? true
@@ -586,37 +572,23 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self.minimizeToStrip = (body["enabled"] as? Bool) ?? true
 
             case "updateStripLayout":
-                guard self.isStripMode, let sw = self.stripWindow else { return }
+                guard self.isStripMode, let sw = self.stripWindow, (body["resizeWindow"] as? Bool) == true else { return }
                 let idealH = CGFloat((body["idealHeight"] as? Double) ?? Double(sw.frame.height))
-                let resizeWindow = (body["resizeWindow"] as? Bool) ?? false
-                let animate = (body["animate"] as? Bool) ?? false
-                if resizeWindow {
-                    self.updateStripHeightOnly(idealH: idealH, animate: animate)
-                }
+                self.updateStripHeightOnly(idealH: idealH, animate: (body["animate"] as? Bool) ?? false)
 
             case "showCustomStripMenu":
-                if let payload = body["payload"] as? [String: Any] {
-                    self.showCustomStripMenuPanel(payload: payload)
-                }
+                if let payload = body["payload"] as? [String: Any] { self.showCustomStripMenuPanel(payload: payload) }
 
             case "closeCustomStripMenu":
                 self.closeCustomStripMenuPanel()
 
             case "stripMenuSelect":
-                let kind = (body["kind"] as? String) ?? ""
-                let id = (body["id"] as? String) ?? ""
-                let keepOpen = (body["keepOpen"] as? Bool) ?? true
-                if !keepOpen {
-                    self.closeCustomStripMenuPanel()
-                }
-                let safeKind = kind.replacingOccurrences(of: "'", with: "\\'")
-                let safeId = id.replacingOccurrences(of: "'", with: "\\'")
-                let js = "window.__onNativePopupSelect && window.__onNativePopupSelect('\(safeKind)', '\(safeId)');"
-                if let swv = self.stripWebView, self.stripWindow?.isVisible == true {
-                    swv.evaluateJavaScript(js, completionHandler: nil)
-                } else {
-                    self.webView.evaluateJavaScript(js, completionHandler: nil)
-                }
+                if (body["keepOpen"] as? Bool) == false { self.closeCustomStripMenuPanel() }
+                self.dispatchPopupSelect(
+                    kind: (body["kind"] as? String) ?? "",
+                    id: (body["id"] as? String) ?? "",
+                    preferStrip: true
+                )
 
             case "showNativePopupMenu":
                 let kind = (body["kind"] as? String) ?? "modules"
@@ -624,7 +596,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 if kind == "profile" || kind == "strip_profile" {
                     self.showCustomProfileMenuPanel(kind: kind, items: items)
                 } else {
-                    self.showNativePopupMenu(kind: kind, items: items)
+                    self.buildNativeMenu(title: kind, kind: kind, items: items)
+                        .popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
                 }
 
             default:
@@ -632,6 +605,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             }
         }
     }
+
+    // MARK: - Backend Launch
 
     private func findAvailablePort(preferred: Int = 8765) -> Int {
         for p in [preferred] + Array(18765...18790) {
@@ -658,23 +633,17 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func startBackendAndLoad() {
         let resourceDir = Bundle.main.resourcePath ?? FileManager.default.currentDirectoryPath
         let backendDir = (resourceDir as NSString).appendingPathComponent("backend")
-        let useDir = FileManager.default.fileExists(atPath: (backendDir as NSString).appendingPathComponent("server.py"))
-            ? backendDir
-            : resourceDir
-
+        let useDir = FileManager.default.fileExists(atPath: (backendDir as NSString).appendingPathComponent("server.py")) ? backendDir : resourceDir
         let venvPy = (useDir as NSString).appendingPathComponent(".venv/bin/python")
         let pythonPath = FileManager.default.fileExists(atPath: venvPy) ? venvPy : "/opt/homebrew/bin/python3"
-
         let macOSDir = (Bundle.main.executablePath as NSString?)?.deletingLastPathComponent ?? useDir
         let tapBin = (macOSDir as NSString).appendingPathComponent("FlatLineTap")
 
         port = findAvailablePort(preferred: 8765)
-
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: pythonPath)
         proc.arguments = ["-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", "\(port)"]
         proc.currentDirectoryURL = URL(fileURLWithPath: useDir)
-
         var env = ProcessInfo.processInfo.environment
         env["FLATLINE_TAP_BIN"] = tapBin
         env["FLATLINE_APP_VERSION"] = appVersion
@@ -684,9 +653,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let pipe = Pipe()
         proc.standardOutput = pipe
         proc.standardError = pipe
-        pipe.fileHandleForReading.readabilityHandler = { handle in
-            _ = handle.availableData
-        }
+        pipe.fileHandleForReading.readabilityHandler = { _ = $0.availableData }
 
         do {
             try proc.run()
@@ -698,13 +665,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
         let healthURL = URL(string: "http://127.0.0.1:\(port)/api/health")!
         let appURL = URL(string: "http://127.0.0.1:\(port)/")!
-
         DispatchQueue.global(qos: .userInitiated).async {
             for _ in 0..<120 {
                 if let data = try? Data(contentsOf: healthURL), !data.isEmpty {
-                    DispatchQueue.main.async {
-                        self.webView.load(URLRequest(url: appURL))
-                    }
+                    DispatchQueue.main.async { self.webView.load(URLRequest(url: appURL)) }
                     return
                 }
                 Thread.sleep(forTimeInterval: 0.08)
@@ -720,53 +684,33 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         <!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;
         background:#0e1015;color:#fb7185;font-family:-apple-system,'SF Pro Text',sans-serif;padding:24px;">
         <div style="max-width:460px;text-align:center;">
-          <h3 style="color:#f1f5f9;">FlatLine Reference Startup Error</h3>
-          <p>\(msg)</p>
+          <h3 style="color:#f1f5f9;">FlatLine Reference Startup Error</h3><p>\(msg)</p>
         </div></body></html>
         """
         webView.loadHTMLString(html, baseURL: nil)
     }
 
-    @objc private func reloadWebView() {
-        webView.reload()
-    }
+    // MARK: - Notch Island
 
-    @objc private func toggleSettings() {
-        if let sw = settingsWindow, sw.isVisible {
-            sw.orderOut(nil)
-        } else {
-            openSettingsWindow(tab: "audio")
-        }
-    }
-
-    @objc private func performSmartUndo() {
-        webView.evaluateJavaScript("window.__eqUndo && window.__eqUndo();", completionHandler: nil)
-    }
-
-    @objc private func performSmartRedo() {
-        webView.evaluateJavaScript("window.__eqRedo && window.__eqRedo();", completionHandler: nil)
-    }
-
-    @objc private func toggleStripFromNative() {
-        setStripWindowVisible(!isStripMode)
-    }
-
-    @objc private func handleYellowMinimize() {
-        if minimizeToStrip {
-            window.orderOut(nil)
-            syncMainWindowState(false)
-            setStripWindowVisible(true)
-        } else {
-            window.performMiniaturize(nil)
-        }
+    private func applyNotchWidths(_ body: [String: Any]) {
+        if let iw = body["idleWidth"] as? Double { notchIdleWidth = CGFloat(max(270, min(440, iw))) }
+        if let ew = body["expWidth"] as? Double { notchExpWidth = CGFloat(max(380, min(620, ew))) }
     }
 
     private func findNotchedScreen() -> NSScreen? {
         if #available(macOS 12.0, *) {
             if let main = NSScreen.main, main.safeAreaInsets.top > 0 { return main }
-            return NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 })
+            return NSScreen.screens.first { $0.safeAreaInsets.top > 0 }
         }
         return nil
+    }
+
+    private func notchRect(on screen: NSScreen, expanded: Bool, idleMode: String) -> NSRect {
+        let notchH = max(32, screen.safeAreaInsets.top)
+        // +24px accounts for left & right 12px concave Apple top-shoulder curves
+        let w = (expanded ? notchExpWidth : (idleMode == "stealth" ? 184 : notchIdleWidth)) + 24
+        let h: CGFloat = expanded ? 176 : notchH
+        return NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - h, width: w, height: h)
     }
 
     private func setNotchIsland(enabled: Bool, idleMode: String) {
@@ -777,31 +721,20 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return
         }
         if notchWindow == nil {
-            let notchH: CGFloat = max(32, screen.safeAreaInsets.top)
-            // +24px accounts for left & right 12px concave Apple top-shoulder curves!
-            let w: CGFloat = (idleMode == "stealth" ? 184 : notchIdleWidth) + 24
-            let rect = NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - notchH, width: w, height: notchH)
-            let panel = NSPanel(
-                contentRect: rect,
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
+            let rect = notchRect(on: screen, expanded: false, idleMode: idleMode)
+            let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
             panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-
             let wv = makeConfiguredWebView(frame: NSRect(origin: .zero, size: rect.size))
             wv.wantsLayer = true
             wv.layer?.backgroundColor = NSColor.clear.cgColor
             panel.contentView = wv
             notchWindow = panel
             notchWebView = wv
-            if let url = URL(string: "http://127.0.0.1:\(port)/?view=notch") {
-                wv.load(URLRequest(url: url))
-            }
+            if let url = URL(string: "http://127.0.0.1:\(port)/?view=notch") { wv.load(URLRequest(url: url)) }
         } else {
             updateNotchFrame(expanded: false, idleMode: idleMode)
         }
@@ -810,97 +743,45 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func updateNotchFrame(expanded: Bool, idleMode: String) {
         guard notchEnabled, let panel = notchWindow else { return }
-        guard let screen = findNotchedScreen() else {
-            panel.orderOut(nil)
-            return
-        }
-        let notchH: CGFloat = max(32, screen.safeAreaInsets.top)
-        let w: CGFloat = (expanded ? notchExpWidth : (idleMode == "stealth" ? 184 : notchIdleWidth)) + 24
-        let h: CGFloat = expanded ? 176 : notchH
-        let rect = NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - h, width: w, height: h)
-        panel.setFrame(rect, display: true, animate: false)
+        guard let screen = findNotchedScreen() else { panel.orderOut(nil); return }
+        panel.setFrame(notchRect(on: screen, expanded: expanded, idleMode: idleMode), display: true, animate: false)
         panel.orderFrontRegardless()
     }
 
-    private func makeConfiguredWebView(frame: NSRect) -> WKWebView {
-        let cfg = WKWebViewConfiguration()
-        cfg.userContentController.add(self, name: "flatlineWindow")
-        let bridgeScript = WKUserScript(
-            source: "window.__FLATLINE_NATIVE_MACOS__ = true;",
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true
-        )
-        cfg.userContentController.addUserScript(bridgeScript)
-        cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
-        let wv = WKWebView(frame: frame, configuration: cfg)
-        wv.autoresizingMask = [.width, .height]
-        wv.uiDelegate = self
-        wv.navigationDelegate = self
-        wv.setValue(false, forKey: "drawsBackground")
-        return wv
-    }
+    // MARK: - Strip & Settings Windows
 
     private func ensureStripWindow() {
         if stripWindow != nil { return }
-        let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        var targetRect: NSRect
-        if var saved = loadPersistedStripFrame() {
-            saved.size.width = min(screenFrame.width - 8, max(460, saved.size.width))
-            saved.size.height = min(280, max(68, saved.size.height))
-            saved.origin.x = max(screenFrame.origin.x + 4, min(screenFrame.maxX - saved.size.width - 4, saved.origin.x))
-            saved.origin.y = max(screenFrame.origin.y + 4, min(screenFrame.maxY - saved.size.height - 4, saved.origin.y))
-            targetRect = saved
+        let sf = visibleScreenFrame(for: window)
+        let targetRect: NSRect
+        if var s = loadPersistedStripFrame() {
+            s.size = NSSize(width: min(sf.width - 8, max(460, s.width)), height: min(280, max(68, s.height)))
+            s.origin = NSPoint(
+                x: max(sf.minX + 4, min(sf.maxX - s.width - 4, s.minX)),
+                y: max(sf.minY + 4, min(sf.maxY - s.height - 4, s.minY))
+            )
+            targetRect = s
         } else {
-            let stripW: CGFloat = min(1040, screenFrame.width - 40)
-            let stripH: CGFloat = 110
-            let x = screenFrame.origin.x + (screenFrame.width - stripW) * 0.5
-            let y = screenFrame.origin.y + 22
-            targetRect = NSRect(x: x, y: y, width: stripW, height: stripH)
+            let w = min(1040, sf.width - 40)
+            targetRect = NSRect(x: sf.minX + (sf.width - w) * 0.5, y: sf.minY + 22, width: w, height: 110)
         }
-
-        let sw = NSWindow(
-            contentRect: targetRect,
+        let (sw, ev, wv) = makeGlassWindow(
+            frame: targetRect,
+            title: "FlatLine Strip Metering",
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
+            minSize: NSSize(width: 460, height: 68),
+            maxSize: NSSize(width: sf.width - 8, height: 280),
+            appearance: window.appearance,
+            effectMaterial: effectView.material,
+            effectHidden: effectView.isHidden
         )
-        sw.title = "FlatLine Strip Metering"
-        sw.titleVisibility = .hidden
-        sw.titlebarAppearsTransparent = true
-        sw.isOpaque = false
-        sw.backgroundColor = .clear
-        sw.minSize = NSSize(width: 460, height: 68)
-        sw.maxSize = NSSize(width: screenFrame.width - 8, height: 280)
         sw.level = stripAlwaysOnTop ? .floating : .normal
-        // Keep Strip Window strictly on ONE macOS Desktop Space (no .canJoinAllSpaces!)
-        sw.collectionBehavior = []
-        sw.appearance = window.appearance
-        sw.delegate = self
-        for bType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
-            sw.standardWindowButton(bType)?.alphaValue = 0
-        }
-
-        let root = NSView(frame: sw.contentView!.bounds)
-        root.autoresizingMask = [.width, .height]
-        let ev = NSVisualEffectView(frame: root.bounds)
-        ev.autoresizingMask = [.width, .height]
-        ev.material = effectView.material
-        ev.blendingMode = .behindWindow
-        ev.state = .active
-        ev.isHidden = effectView.isHidden
-        root.addSubview(ev)
-
-        let wv = makeConfiguredWebView(frame: root.bounds)
-        root.addSubview(wv)
-        sw.contentView = root
-
+        sw.collectionBehavior = [] // Keep Strip Window strictly on ONE macOS Desktop Space
+        trafficButtons.forEach { sw.standardWindowButton($0)?.alphaValue = 0 }
         stripWindow = sw
         stripEffectView = ev
         stripWebView = wv
-
-        if let url = URL(string: "http://127.0.0.1:\(port)/?view=strip") {
-            wv.load(URLRequest(url: url))
-        }
+        if let url = URL(string: "http://127.0.0.1:\(port)/?view=strip") { wv.load(URLRequest(url: url)) }
     }
 
     private func setStripWindowVisible(_ visible: Bool) {
@@ -920,45 +801,21 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func openSettingsWindow(tab: String = "audio") {
         if settingsWindow == nil {
-            let rect = NSRect(x: 0, y: 0, width: 780, height: 580)
-            let sw = NSWindow(
-                contentRect: rect,
+            let (sw, ev, wv) = makeGlassWindow(
+                frame: NSRect(x: 0, y: 0, width: 780, height: 580),
+                title: "FlatLine Reference Settings",
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                backing: .buffered,
-                defer: false
+                minSize: NSSize(width: 640, height: 460),
+                maxSize: NSSize(width: 1040, height: 820),
+                appearance: window.appearance,
+                effectMaterial: effectView.material,
+                effectHidden: effectView.isHidden
             )
-            sw.title = "FlatLine Reference Settings"
-            sw.titleVisibility = .hidden
-            sw.titlebarAppearsTransparent = true
-            sw.isOpaque = false
-            sw.backgroundColor = .clear
-            sw.minSize = NSSize(width: 640, height: 460)
-            sw.maxSize = NSSize(width: 1040, height: 820)
-            sw.appearance = window.appearance
             sw.center()
-            sw.delegate = self
-
-            let root = NSView(frame: sw.contentView!.bounds)
-            root.autoresizingMask = [.width, .height]
-            let ev = NSVisualEffectView(frame: root.bounds)
-            ev.autoresizingMask = [.width, .height]
-            ev.material = effectView.material
-            ev.blendingMode = .behindWindow
-            ev.state = .active
-            ev.isHidden = effectView.isHidden
-            root.addSubview(ev)
-
-            let wv = makeConfiguredWebView(frame: root.bounds)
-            root.addSubview(wv)
-            sw.contentView = root
-
             settingsWindow = sw
             settingsEffectView = ev
             settingsWebView = wv
-
-            if let url = URL(string: "http://127.0.0.1:\(port)/?view=settings&tab=\(tab)") {
-                wv.load(URLRequest(url: url))
-            }
+            if let url = URL(string: "http://127.0.0.1:\(port)/?view=settings&tab=\(tab)") { wv.load(URLRequest(url: url)) }
         } else {
             let safeTab = tab.replacingOccurrences(of: "'", with: "")
             settingsWebView?.evaluateJavaScript("window.__switchSettingsTab && window.__switchSettingsTab('\(safeTab)');", completionHandler: nil)
@@ -974,416 +831,243 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func loadPersistedStripFrame() -> NSRect? {
         if let f = savedStripFrame { return f }
-        if let str = UserDefaults.standard.string(forKey: "FlatLineSavedStripFrame") {
-            let r = NSRectFromString(str)
-            if r.width >= 400 && r.height >= 64 {
-                savedStripFrame = r
-                return r
-            }
-        }
-        return nil
+        guard let str = UserDefaults.standard.string(forKey: "FlatLineSavedStripFrame") else { return nil }
+        let r = NSRectFromString(str)
+        guard r.width >= 400 && r.height >= 64 else { return nil }
+        savedStripFrame = r
+        return r
     }
 
-    func windowDidMove(_ notification: Notification) {
+    func windowDidMove(_ notification: Notification) { handleStripFrameChange(notification) }
+    func windowDidResize(_ notification: Notification) { handleStripFrameChange(notification) }
+
+    private func handleStripFrameChange(_ notification: Notification) {
         if let w = notification.object as? NSWindow, w === stripWindow {
             closeCustomStripMenuPanel()
             persistStripFrame(w.frame)
-        }
-    }
-
-    func windowDidResize(_ notification: Notification) {
-        if let w = notification.object as? NSWindow, w === stripWindow {
-            closeCustomStripMenuPanel()
-            persistStripFrame(w.frame)
-        }
-    }
-
-    private func applyStripWindowFrame(_ enabled: Bool) {
-        guard enabled != isStripMode else { return }
-        closeCustomStripMenuPanel()
-        if !enabled && isStripMode {
-            persistStripFrame(window.frame)
-        }
-        isStripMode = enabled
-        trayStripMenuItem?.state = enabled ? .on : .off
-        if enabled {
-            savedFullFrame = window.frame
-            setTrafficLightsVisible(false, animated: true)
-            window.level = stripAlwaysOnTop ? .floating : .normal
-            let screenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-            window.styleMask.insert(.resizable)
-            window.minSize = NSSize(width: 460, height: 68)
-            window.maxSize = NSSize(width: screenFrame.width - 8, height: 280)
-
-            var targetRect: NSRect
-            if var saved = loadPersistedStripFrame() {
-                saved.size.width = min(screenFrame.width - 8, max(460, saved.size.width))
-                saved.size.height = min(280, max(68, saved.size.height))
-                saved.origin.x = max(screenFrame.origin.x + 8, min(screenFrame.maxX - saved.size.width - 8, saved.origin.x))
-                saved.origin.y = max(screenFrame.origin.y + 8, min(screenFrame.maxY - saved.size.height - 8, saved.origin.y))
-                targetRect = saved
-            } else {
-                let stripW: CGFloat = min(940, screenFrame.width - 40)
-                let stripH: CGFloat = 68
-                let x = screenFrame.origin.x + (screenFrame.width - stripW) * 0.5
-                let y = screenFrame.origin.y + 18
-                targetRect = NSRect(x: x, y: y, width: stripW, height: stripH)
-            }
-            window.setFrame(targetRect, display: true, animate: true)
-        } else {
-            window.level = .normal
-            window.styleMask.insert(.resizable)
-            window.maxSize = NSSize(width: 10000, height: 10000)
-            window.minSize = NSSize(width: 780, height: 560)
-            let restore = savedFullFrame.width >= 780 && savedFullFrame.height >= 560
-                ? savedFullFrame
-                : NSRect(x: 0, y: 0, width: 1380, height: 860)
-            window.setFrame(restore, display: true, animate: true)
-            setTrafficLightsVisible(!autoHideTopChrome, animated: true)
         }
     }
 
     private func updateStripHeightOnly(idealH: CGFloat, animate: Bool) {
         guard let sw = stripWindow else { return }
-        let screenFrame = sw.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let stripH = min(280, max(68, idealH))
+        let sf = visibleScreenFrame(for: sw)
+        let h = min(280, max(68, idealH))
         let cur = sw.frame
-        let topY = cur.origin.y + cur.height
-        let newY = max(screenFrame.origin.y + 4, min(screenFrame.maxY - stripH - 4, topY - stripH))
-        let next = NSRect(x: cur.origin.x, y: newY, width: cur.width, height: stripH)
+        let y = max(sf.minY + 4, min(sf.maxY - h - 4, cur.maxY - h))
+        let next = NSRect(x: cur.minX, y: y, width: cur.width, height: h)
         sw.setFrame(next, display: true, animate: animate)
         persistStripFrame(next)
     }
 
+    // MARK: - Floating Menu Panels (Strip + Profile)
+
     private func closeCustomStripMenuPanel() {
-        if let mon = stripMenuEventMonitor {
-            NSEvent.removeMonitor(mon)
-            stripMenuEventMonitor = nil
-        }
-        if let gmon = stripMenuGlobalMonitor {
-            NSEvent.removeMonitor(gmon)
-            stripMenuGlobalMonitor = nil
-        }
+        if let mon = stripMenuEventMonitor { NSEvent.removeMonitor(mon); stripMenuEventMonitor = nil }
+        if let gmon = stripMenuGlobalMonitor { NSEvent.removeMonitor(gmon); stripMenuGlobalMonitor = nil }
         stripMenuPanel?.orderOut(nil)
     }
 
-    private func showCustomStripMenuPanel(payload: [String: Any]) {
-        if let p = stripMenuPanel, p.isVisible {
-            closeCustomStripMenuPanel()
-            return
-        }
+    private func floatingMenuCSS(alignItems: String, maxH: Int, isDual: Bool) -> String {
+        let paneLayout = isDual ? "" : "width:100%;max-height:\(maxH)px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;"
+        let activeCls = isDual ? "active" : "selected"
+        return """
+        *{box-sizing:border-box;user-select:none;-webkit-user-select:none;margin:0;padding:0}
+        html,body{width:100%;height:100%;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;color:#f1f5f9;overflow:hidden}
+        .wrap{display:flex;align-items:\(alignItems);gap:8px;padding:4px;width:100%;height:100%}
+        .pane{background:rgba(15,17,23,0.96);border:1px solid rgba(255,255,255,0.11);border-radius:14px;padding:6px;box-shadow:0 16px 38px rgba(0,0,0,0.55);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);\(paneLayout)}
+        .left{width:196px;flex:0 0 196px;display:flex;flex-direction:column;gap:2px}
+        .right{flex:1;max-height:\(maxH)px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+        .pane::-webkit-scrollbar,.right::-webkit-scrollbar{width:4px}
+        .pane::-webkit-scrollbar-thumb,.right::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.16);border-radius:4px}
+        .row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;border:none;background:transparent;color:#e2e8f0;font-size:12.5px;font-weight:500;cursor:pointer;text-align:left;transition:background 0.1s ease}
+        .row:hover{background:rgba(255,255,255,0.08)}
+        .row.\(activeCls){background:#2f7cf6;color:#fff;font-weight:600}
+        .sub{display:block;font-size:10.5px;color:#94a3b8;margin-top:1px;font-weight:400}
+        .row.\(activeCls) .sub{color:#dbeafe}
+        .chk{color:#3b82f6;font-weight:800;font-size:13px;min-width:14px;text-align:right}
+        .row.\(activeCls) .chk{color:#fff}
+        .sep{height:1px;background:rgba(255,255,255,0.08);margin:4px 6px}
+        .hdr,.sublbl{font-size:10.5px;color:#94a3b8;font-weight:700;padding:5px 10px 2px;text-transform:uppercase;letter-spacing:0.05em}
+        .trim-row{display:flex;align-items:center;gap:8px;padding:6px 10px}
+        .trim-row input{flex:1;accent-color:#3b82f6}
+        .trim-val{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;min-width:44px;text-align:right;color:#f8fafc}
+        """
+    }
 
-        let panelW: CGFloat = 468
-        let panelH: CGFloat = 296
-        let anchorWin = (stripWindow?.isVisible == true ? stripWindow! : window!)
-        let screenFrame = anchorWin.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    private func jsonLiteral(_ obj: Any, fallback: String) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: obj),
+              let str = String(data: data, encoding: .utf8) else { return fallback }
+        return str
+    }
+
+    private func presentFloatingMenuPanel(size: NSSize, xOffset: CGFloat, maxH: Int, isDual: Bool, buildHTML: (String) -> String) {
+        if let p = stripMenuPanel, p.isVisible { closeCustomStripMenuPanel(); return }
+        let anchor = (stripWindow?.isVisible == true ? stripWindow! : window!)
+        let sf = visibleScreenFrame(for: anchor)
         let mouse = NSEvent.mouseLocation
-        let px = min(screenFrame.maxX - panelW - 8, max(screenFrame.origin.x + 8, mouse.x - panelW + 34))
-        let openAbove = (anchorWin.frame.maxY + 2 + panelH) <= (screenFrame.maxY - 4)
-        let py: CGFloat = openAbove
-            ? (anchorWin.frame.maxY + 2)
-            : max(screenFrame.origin.y + 4, anchorWin.frame.minY - panelH - 2)
-        let rect = NSRect(x: px, y: py, width: panelW, height: panelH)
-        let alignItems = openAbove ? "flex-end" : "flex-start"
+        let px = min(sf.maxX - size.width - 8, max(sf.minX + 8, mouse.x - xOffset))
+        let openAbove = (anchor.frame.maxY + 2 + size.height) <= (sf.maxY - 4)
+        let py = openAbove ? (anchor.frame.maxY + 2) : max(sf.minY + 4, anchor.frame.minY - size.height - 2)
+        let rect = NSRect(origin: NSPoint(x: px, y: py), size: size)
 
         if stripMenuPanel == nil {
-            let panel = NSPanel(
-                contentRect: rect,
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
+            let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
             panel.level = .popUpMenu
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-
             let cfg = WKWebViewConfiguration()
             cfg.userContentController.add(self, name: "flatlineWindow")
-            let wv = WKWebView(frame: NSRect(origin: .zero, size: rect.size), configuration: cfg)
+            let wv = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: cfg)
             wv.autoresizingMask = [.width, .height]
             wv.setValue(false, forKey: "drawsBackground")
             panel.contentView = wv
-
             stripMenuPanel = panel
             stripMenuWebView = wv
         } else {
             stripMenuPanel?.setFrame(rect, display: true)
         }
 
-        let jsonData = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data("{}".utf8)
-        let jsonStr = String(data: jsonData, encoding: .utf8) ?? "{}"
-
-        let html = """
-        <!doctype html><html><head><meta charset="utf-8"><style>
-        *{box-sizing:border-box;user-select:none;-webkit-user-select:none;margin:0;padding:0}
-        html,body{width:100%;height:100%;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;color:#f1f5f9;overflow:hidden}
-        .wrap{display:flex;align-items:\(alignItems);gap:8px;padding:4px;width:100%;height:100%}
-        .pane{background:rgba(15,17,23,0.96);border:1px solid rgba(255,255,255,0.11);border-radius:14px;padding:6px;box-shadow:0 14px 34px rgba(0,0,0,0.52);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
-        .left{width:196px;flex:0 0 196px;display:flex;flex-direction:column;gap:2px}
-        .right{flex:1;max-height:286px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
-        .right::-webkit-scrollbar{width:4px}.right::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.16);border-radius:4px}
-        .row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border-radius:9px;border:none;background:transparent;color:#e2e8f0;font-size:12.5px;font-weight:500;cursor:pointer;text-align:left;transition:background 0.1s ease}
-        .row:hover{background:rgba(255,255,255,0.07)}
-        .row.active{background:#2f7cf6;color:#ffffff;font-weight:600}
-        .chk{color:#3b82f6;font-weight:800;font-size:13px;min-width:14px;text-align:right}
-        .row.active .chk{color:#ffffff}
-        .sep{height:1px;background:rgba(255,255,255,0.08);margin:4px 6px}
-        .sublbl{font-size:10.5px;color:#94a3b8;font-weight:600;padding:4px 10px 2px;text-transform:uppercase;letter-spacing:0.05em}
-        .trim-row{display:flex;align-items:center;gap:8px;padding:6px 10px}
-        .trim-row input{flex:1;accent-color:#3b82f6}
-        .trim-val{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;min-width:44px;text-align:right;color:#f8fafc}
-        </style></head><body>
-        <div class="wrap">
-          <div class="pane left" id="left"></div>
-          <div class="pane right" id="right"></div>
-        </div>
-        <script>
-        const DATA = \(jsonStr);
-        let activeCat = (DATA.categories && DATA.categories[0]) ? DATA.categories[0].id : '';
-        function post(obj){ window.webkit.messageHandlers.flatlineWindow.postMessage(obj); }
-        function render(){
-          const lEl = document.getElementById('left');
-          const rEl = document.getElementById('right');
-          lEl.innerHTML = '';
-          (DATA.categories || []).forEach(c => {
-            if (c.sep) { const d=document.createElement('div'); d.className='sep'; lEl.appendChild(d); return; }
-            const b = document.createElement('button');
-            b.className = 'row' + (c.id === activeCat ? ' active' : '');
-            b.innerHTML = '<span>'+c.label+'</span><span style="opacity:0.75;font-size:10px">▸</span>';
-            b.onmouseenter = () => { if (activeCat !== c.id) { activeCat = c.id; render(); } };
-            b.onclick = () => { activeCat = c.id; render(); };
-            lEl.appendChild(b);
-          });
-          rEl.innerHTML = '';
-          const cat = (DATA.categories || []).find(c => c.id === activeCat);
-          if (!cat) return;
-          (cat.items || []).forEach(it => {
-            if (it.sep) { const d=document.createElement('div'); d.className='sep'; rEl.appendChild(d); return; }
-            if (it.header) { const d=document.createElement('div'); d.className='sublbl'; d.textContent=it.header; rEl.appendChild(d); return; }
-            if (it.slider) {
-              const w = document.createElement('div'); w.className = 'trim-row';
-              if (it.label) {
-                const lb = document.createElement('span'); lb.style.cssText='font-size:11px;color:#cbd5e1;min-width:68px;font-weight:500'; lb.textContent=it.label; w.appendChild(lb);
-              }
-              const inp = document.createElement('input'); inp.type='range'; inp.min=it.min; inp.max=it.max; inp.step=it.step; inp.value=it.value;
-              const fmt = (v) => {
-                const n = Number(v);
-                if (it.unit === 'dB') return (n > 0 ? '+' : '') + n + ' dB';
-                if (it.unit === 'x') return n.toFixed(2) + '×';
-                return it.decimals ? n.toFixed(it.decimals) : String(n);
-              };
-              const val = document.createElement('span'); val.className='trim-val'; val.textContent=fmt(it.value);
-              inp.oninput = () => {
-                it.value = Number(inp.value);
-                val.textContent = fmt(it.value);
-                post({ action:'stripMenuSelect', kind: it.kind, id: String(it.value), keepOpen: true });
-              };
-              w.append(inp, val); rEl.appendChild(w); return;
-            }
-            const b = document.createElement('button');
-            b.className = 'row';
-            b.innerHTML = '<span>'+it.title+'</span><span class="chk">'+(it.checked ? '✓' : '')+'</span>';
-            b.onclick = () => {
-              if (it.radioGroup) {
-                (cat.items || []).forEach(x => { if (x.radioGroup === it.radioGroup) x.checked = (x.id === it.id); });
-              } else if (it.toggle) {
-                it.checked = !it.checked;
-              }
-              post({ action:'stripMenuSelect', kind: it.kind || cat.kind, id: it.id, keepOpen: it.keepOpen !== false });
-              render();
-            };
-            rEl.appendChild(b);
-          });
-        }
-        document.addEventListener('keydown', e => { if (e.key === 'Escape') post({ action:'closeCustomStripMenu' }); });
-        render();
-        </script></body></html>
-        """
-
-        stripMenuWebView?.loadHTMLString(html, baseURL: nil)
+        let css = floatingMenuCSS(alignItems: openAbove ? "flex-end" : "flex-start", maxH: maxH, isDual: isDual)
+        stripMenuWebView?.loadHTMLString(buildHTML(css), baseURL: nil)
         stripMenuPanel?.orderFront(nil)
 
-        // Auto-close when clicking outside the menu panel (both in-app and desktop/other apps)
         stripMenuEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] evt in
             guard let self = self, let panel = self.stripMenuPanel, panel.isVisible else { return evt }
-            if evt.window !== panel {
-                self.closeCustomStripMenuPanel()
-            }
+            if evt.window !== panel { self.closeCustomStripMenuPanel() }
             return evt
         }
         stripMenuGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             guard let self = self, let panel = self.stripMenuPanel, panel.isVisible else { return }
-            DispatchQueue.main.async {
-                self.closeCustomStripMenuPanel()
+            DispatchQueue.main.async { self.closeCustomStripMenuPanel() }
+        }
+    }
+
+    private func showCustomStripMenuPanel(payload: [String: Any]) {
+        let jsonStr = jsonLiteral(payload, fallback: "{}")
+        presentFloatingMenuPanel(size: NSSize(width: 468, height: 296), xOffset: 434, maxH: 286, isDual: true) { css in
+            """
+            <!doctype html><html><head><meta charset="utf-8"><style>\(css)</style></head><body>
+            <div class="wrap"><div class="pane left" id="left"></div><div class="pane right" id="right"></div></div>
+            <script>
+            const DATA = \(jsonStr);
+            let activeCat = (DATA.categories && DATA.categories[0]) ? DATA.categories[0].id : '';
+            const post = o => window.webkit.messageHandlers.flatlineWindow.postMessage(o);
+            function el(tag, cls, txt) { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; }
+            function render() {
+              const lEl = document.getElementById('left'), rEl = document.getElementById('right');
+              lEl.innerHTML = ''; rEl.innerHTML = '';
+              (DATA.categories || []).forEach(c => {
+                if (c.sep) { lEl.appendChild(el('div', 'sep')); return; }
+                const b = el('button', 'row' + (c.id === activeCat ? ' active' : ''));
+                b.innerHTML = '<span>' + c.label + '</span><span style="opacity:0.75;font-size:10px">▸</span>';
+                b.onmouseenter = () => { if (activeCat !== c.id) { activeCat = c.id; render(); } };
+                b.onclick = () => { activeCat = c.id; render(); };
+                lEl.appendChild(b);
+              });
+              const cat = (DATA.categories || []).find(c => c.id === activeCat);
+              if (!cat) return;
+              (cat.items || []).forEach(it => {
+                if (it.sep) { rEl.appendChild(el('div', 'sep')); return; }
+                if (it.header) { rEl.appendChild(el('div', 'sublbl', it.header)); return; }
+                if (it.slider) {
+                  const w = el('div', 'trim-row');
+                  if (it.label) { const lb = el('span', '', it.label); lb.style.cssText = 'font-size:11px;color:#cbd5e1;min-width:68px;font-weight:500'; w.appendChild(lb); }
+                  const inp = el('input'); inp.type = 'range'; inp.min = it.min; inp.max = it.max; inp.step = it.step; inp.value = it.value;
+                  const fmt = v => { const n = Number(v); return it.unit === 'dB' ? (n > 0 ? '+' : '') + n + ' dB' : it.unit === 'x' ? n.toFixed(2) + '×' : it.decimals ? n.toFixed(it.decimals) : String(n); };
+                  const val = el('span', 'trim-val', fmt(it.value));
+                  inp.oninput = () => { it.value = Number(inp.value); val.textContent = fmt(it.value); post({ action: 'stripMenuSelect', kind: it.kind, id: String(it.value), keepOpen: true }); };
+                  w.append(inp, val); rEl.appendChild(w); return;
+                }
+                const b = el('button', 'row');
+                b.innerHTML = '<span>' + it.title + '</span><span class="chk">' + (it.checked ? '✓' : '') + '</span>';
+                b.onclick = () => {
+                  if (it.radioGroup) (cat.items || []).forEach(x => { if (x.radioGroup === it.radioGroup) x.checked = (x.id === it.id); });
+                  else if (it.toggle) it.checked = !it.checked;
+                  post({ action: 'stripMenuSelect', kind: it.kind || cat.kind, id: it.id, keepOpen: it.keepOpen !== false });
+                  render();
+                };
+                rEl.appendChild(b);
+              });
             }
+            document.addEventListener('keydown', e => { if (e.key === 'Escape') post({ action: 'closeCustomStripMenu' }); });
+            render();
+            </script></body></html>
+            """
         }
     }
 
     private func showCustomProfileMenuPanel(kind: String, items: [[String: Any]]) {
-        if let p = stripMenuPanel, p.isVisible {
-            closeCustomStripMenuPanel()
-            return
-        }
-
-        let panelW: CGFloat = 304
-        let panelH: CGFloat = 344
-        let anchorWin = (stripWindow?.isVisible == true ? stripWindow! : window!)
-        let screenFrame = anchorWin.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let mouse = NSEvent.mouseLocation
-        let px = min(screenFrame.maxX - panelW - 8, max(screenFrame.origin.x + 8, mouse.x - panelW * 0.5))
-        let openAbove = (anchorWin.frame.maxY + 2 + panelH) <= (screenFrame.maxY - 4)
-        let py: CGFloat = openAbove
-            ? (anchorWin.frame.maxY + 2)
-            : max(screenFrame.origin.y + 4, anchorWin.frame.minY - panelH - 2)
-        let rect = NSRect(x: px, y: py, width: panelW, height: panelH)
-        let alignItems = openAbove ? "flex-end" : "flex-start"
-
-        if stripMenuPanel == nil {
-            let panel = NSPanel(
-                contentRect: rect,
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
-            panel.isOpaque = false
-            panel.backgroundColor = .clear
-            panel.hasShadow = false
-            panel.level = .popUpMenu
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-
-            let cfg = WKWebViewConfiguration()
-            cfg.userContentController.add(self, name: "flatlineWindow")
-            let wv = WKWebView(frame: NSRect(origin: .zero, size: rect.size), configuration: cfg)
-            wv.autoresizingMask = [.width, .height]
-            wv.setValue(false, forKey: "drawsBackground")
-            panel.contentView = wv
-
-            stripMenuPanel = panel
-            stripMenuWebView = wv
-        } else {
-            stripMenuPanel?.setFrame(rect, display: true)
-        }
-
-        let jsonData = (try? JSONSerialization.data(withJSONObject: items)) ?? Data("[]".utf8)
-        let jsonStr = String(data: jsonData, encoding: .utf8) ?? "[]"
-
-        let html = """
-        <!doctype html><html><head><meta charset="utf-8"><style>
-        *{box-sizing:border-box;user-select:none;-webkit-user-select:none;margin:0;padding:0}
-        html,body{width:100%;height:100%;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;color:#f1f5f9;overflow:hidden}
-        .wrap{display:flex;align-items:\(alignItems);padding:4px;width:100%;height:100%}
-        .pane{width:100%;max-height:334px;overflow-y:auto;background:rgba(15,17,23,0.96);border:1px solid rgba(255,255,255,0.11);border-radius:14px;padding:6px;box-shadow:0 16px 38px rgba(0,0,0,0.55);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);display:flex;flex-direction:column;gap:2px}
-        .pane::-webkit-scrollbar{width:4px}.pane::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.16);border-radius:4px}
-        .row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;border:none;background:transparent;color:#e2e8f0;font-size:12.5px;font-weight:500;cursor:pointer;text-align:left;transition:background 0.1s ease}
-        .row:hover{background:rgba(255,255,255,0.08)}
-        .row.selected{background:#2f7cf6;color:#ffffff;font-weight:600}
-        .sub{display:block;font-size:10.5px;color:#94a3b8;margin-top:1px;font-weight:400}
-        .row.selected .sub{color:#dbeafe}
-        .chk{color:#3b82f6;font-weight:800;font-size:13px;min-width:14px;text-align:right}
-        .row.selected .chk{color:#ffffff}
-        .sep{height:1px;background:rgba(255,255,255,0.08);margin:4px 6px}
-        .hdr{font-size:10.5px;color:#94a3b8;font-weight:700;padding:5px 10px 2px;text-transform:uppercase;letter-spacing:0.05em}
-        </style></head><body>
-        <div class="wrap"><div class="pane" id="list"></div></div>
-        <script>
-        const ITEMS = \(jsonStr);
-        const KIND = \(String(data: (try? JSONSerialization.data(withJSONObject: kind)) ?? Data("\"profile\"".utf8), encoding: .utf8) ?? "\"profile\"");
-        function post(obj){ window.webkit.messageHandlers.flatlineWindow.postMessage(obj); }
-        const list = document.getElementById('list');
-        ITEMS.forEach(it => {
-          if (it.separator) { const d=document.createElement('div'); d.className='sep'; list.appendChild(d); return; }
-          if (it.disabled) { const d=document.createElement('div'); d.className='hdr'; d.textContent=it.title||''; list.appendChild(d); return; }
-          const b = document.createElement('button');
-          b.className = 'row' + (it.checked ? ' selected' : '');
-          const sub = it.subtitle ? '<span class="sub">'+it.subtitle+'</span>' : '';
-          b.innerHTML = '<span>'+it.title+sub+'</span><span class="chk">'+(it.checked ? '✓' : '')+'</span>';
-          b.onclick = () => post({ action:'stripMenuSelect', kind: KIND, id: it.id || '', keepOpen: false });
-          list.appendChild(b);
-        });
-        document.addEventListener('keydown', e => { if (e.key === 'Escape') post({ action:'closeCustomStripMenu' }); });
-        </script></body></html>
-        """
-
-        stripMenuWebView?.loadHTMLString(html, baseURL: nil)
-        stripMenuPanel?.orderFront(nil)
-
-        stripMenuEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] evt in
-            guard let self = self, let panel = self.stripMenuPanel, panel.isVisible else { return evt }
-            if evt.window !== panel {
-                self.closeCustomStripMenuPanel()
-            }
-            return evt
-        }
-        stripMenuGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            guard let self = self, let panel = self.stripMenuPanel, panel.isVisible else { return }
-            DispatchQueue.main.async {
-                self.closeCustomStripMenuPanel()
-            }
+        let itemsJSON = jsonLiteral(items, fallback: "[]")
+        let kindJSON = jsonLiteral([kind], fallback: "[\"profile\"]")
+        presentFloatingMenuPanel(size: NSSize(width: 304, height: 344), xOffset: 152, maxH: 334, isDual: false) { css in
+            """
+            <!doctype html><html><head><meta charset="utf-8"><style>\(css)</style></head><body>
+            <div class="wrap"><div class="pane" id="list"></div></div>
+            <script>
+            const ITEMS = \(itemsJSON), KIND = \(kindJSON)[0];
+            const post = o => window.webkit.messageHandlers.flatlineWindow.postMessage(o);
+            const list = document.getElementById('list');
+            ITEMS.forEach(it => {
+              const d = document.createElement(it.separator || it.disabled ? 'div' : 'button');
+              if (it.separator) { d.className = 'sep'; list.appendChild(d); return; }
+              if (it.disabled) { d.className = 'hdr'; d.textContent = it.title || ''; list.appendChild(d); return; }
+              d.className = 'row' + (it.checked ? ' selected' : '');
+              const sub = it.subtitle ? '<span class="sub">' + it.subtitle + '</span>' : '';
+              d.innerHTML = '<span>' + it.title + sub + '</span><span class="chk">' + (it.checked ? '✓' : '') + '</span>';
+              d.onclick = () => post({ action: 'stripMenuSelect', kind: KIND, id: it.id || '', keepOpen: false });
+              list.appendChild(d);
+            });
+            document.addEventListener('keydown', e => { if (e.key === 'Escape') post({ action: 'closeCustomStripMenu' }); });
+            </script></body></html>
+            """
         }
     }
+
+    // MARK: - Native NSMenu Popups
 
     private func buildNativeMenu(title: String, kind: String, items: [[String: Any]]) -> NSMenu {
         let menu = NSMenu(title: title)
         menu.autoenablesItems = false
         for raw in items {
-            if (raw["separator"] as? Bool) == true {
-                menu.addItem(NSMenuItem.separator())
-                continue
-            }
+            if (raw["separator"] as? Bool) == true { menu.addItem(.separator()); continue }
             let itemTitle = (raw["title"] as? String) ?? ""
             let subtitle = (raw["subtitle"] as? String) ?? ""
-            let itemId = (raw["id"] as? String) ?? ""
-            let checked = (raw["checked"] as? Bool) ?? false
             let disabled = (raw["disabled"] as? Bool) ?? false
             let subItems = raw["submenu"] as? [[String: Any]]
-            let subKind = (raw["subKind"] as? String) ?? kind
-
-            let hasSub = (subItems != nil && !(subItems!.isEmpty))
-            let mi = NSMenuItem(title: itemTitle, action: (disabled || hasSub) ? nil : #selector(handleNativePopupClick(_:)), keyEquivalent: "")
-            mi.target = (disabled || hasSub) ? nil : self
-            mi.isEnabled = !disabled || hasSub
-            mi.state = checked ? .on : .off
-            mi.representedObject = ["kind": kind, "id": itemId]
-
+            let hasSub = !(subItems ?? []).isEmpty
+            let mi = makeMenuItem(
+                itemTitle,
+                action: (disabled || hasSub) ? nil : #selector(handleNativePopupClick(_:)),
+                state: (raw["checked"] as? Bool) == true ? .on : .off,
+                enabled: !disabled || hasSub,
+                target: (disabled || hasSub) ? nil : self,
+                repObj: ["kind": kind, "id": (raw["id"] as? String) ?? ""]
+            )
             if !subtitle.isEmpty {
-                let attr = NSMutableAttributedString(
-                    string: itemTitle,
-                    attributes: [
-                        .font: NSFont.systemFont(ofSize: 12.5, weight: disabled ? .semibold : .medium),
-                        .foregroundColor: disabled ? NSColor.secondaryLabelColor : NSColor.labelColor,
-                    ]
-                )
-                attr.append(NSAttributedString(
-                    string: "\n" + subtitle,
-                    attributes: [
-                        .font: NSFont.systemFont(ofSize: 10.5, weight: .regular),
-                        .foregroundColor: NSColor.secondaryLabelColor,
-                    ]
-                ))
+                let attr = NSMutableAttributedString(string: itemTitle, attributes: [
+                    .font: NSFont.systemFont(ofSize: 12.5, weight: disabled ? .semibold : .medium),
+                    .foregroundColor: disabled ? NSColor.secondaryLabelColor : NSColor.labelColor,
+                ])
+                attr.append(NSAttributedString(string: "\n" + subtitle, attributes: [
+                    .font: NSFont.systemFont(ofSize: 10.5, weight: .regular),
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                ]))
                 mi.attributedTitle = attr
             }
             if let children = subItems, !children.isEmpty {
-                mi.submenu = buildNativeMenu(title: itemTitle, kind: subKind, items: children)
+                mi.submenu = buildNativeMenu(title: itemTitle, kind: (raw["subKind"] as? String) ?? kind, items: children)
             }
             menu.addItem(mi)
         }
         return menu
     }
 
-    private func showNativePopupMenu(kind: String, items: [[String: Any]]) {
-        let menu = buildNativeMenu(title: kind, kind: kind, items: items)
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-
     @objc private func handleNativePopupClick(_ sender: NSMenuItem) {
         guard let info = sender.representedObject as? [String: String],
               let kind = info["kind"], let id = info["id"] else { return }
-        let safeKind = kind.replacingOccurrences(of: "'", with: "\\'")
-        let safeId = id.replacingOccurrences(of: "'", with: "\\'")
-        let js = "window.__onNativePopupSelect && window.__onNativePopupSelect('\(safeKind)', '\(safeId)');"
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        dispatchPopupSelect(kind: kind, id: id, preferStrip: false)
     }
 
     @objc private func showAbout() {
@@ -1394,27 +1078,18 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         alert.runModal()
     }
 
-    func webView(
-        _ webView: WKWebView,
-        runOpenPanelWith parameters: WKOpenPanelParameters,
-        initiatedByFrame frame: WKFrameInfo,
-        completionHandler: @escaping ([URL]?) -> Void
-    ) {
+    // MARK: - WKUIDelegate / WKNavigationDelegate / WKDownloadDelegate
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.beginSheetModal(for: window) { response in
-            completionHandler(response == .OK ? panel.urls : nil)
-        }
+        panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences, decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
-        if navigationAction.shouldPerformDownload {
-            decisionHandler(.download, preferences)
-        } else {
-            decisionHandler(.allow, preferences)
-        }
+        decisionHandler(navigationAction.shouldPerformDownload ? .download : .allow, preferences)
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -1425,8 +1100,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!
         var dest = downloads.appendingPathComponent(suggestedFilename)
         if FileManager.default.fileExists(atPath: dest.path) {
-            let stamp = Int(Date().timeIntervalSince1970)
-            dest = downloads.appendingPathComponent("\(stamp)_\(suggestedFilename)")
+            dest = downloads.appendingPathComponent("\(Int(Date().timeIntervalSince1970))_\(suggestedFilename)")
         }
         completionHandler(dest)
     }

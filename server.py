@@ -1,6 +1,4 @@
-import asyncio
-import atexit
-import os
+import asyncio, atexit, json, os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -13,9 +11,9 @@ from autoeq import AutoEqCatalog
 from dsp import NativeTapEngine, SystemAudioEngine, build_chain_state
 from presets import PresetStore
 
-BASE_DIR = Path(__file__).resolve().parent
-STATIC_DIR = BASE_DIR / "static"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 APP_VERSION = os.environ.get("FLATLINE_APP_VERSION", "1.0.0")
+APO_TYPE_MAP = {"bell": "PK", "low_shelf": "LSC", "high_shelf": "HSC", "low_cut": "HPQ", "high_cut": "LPQ", "notch": "NO", "band_pass": "BP"}
 
 app = FastAPI(title="FlatLine Reference — Sonarworks-Inspired Calibration Studio")
 
@@ -35,14 +33,11 @@ preset_store = PresetStore()
 
 
 def _shutdown_audio() -> None:
-    try:
-        native_tap.stop()
-    except Exception:
-        pass
-    try:
-        audio_engine.stop()
-    except Exception:
-        pass
+    for eng in (native_tap, audio_engine):
+        try:
+            eng.stop()
+        except Exception:
+            pass
 
 
 atexit.register(_shutdown_audio)
@@ -101,26 +96,16 @@ class ProfileImportRequest(BaseModel):
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
     return {
-        "ok": True,
-        "version": APP_VERSION,
-        "catalog_count": len(catalog.entries),
+        "ok": True, "version": APP_VERSION, "catalog_count": len(catalog.entries),
         "tap_available": native_tap.is_available(),
         "system_audio": native_tap.get_status() if native_tap.running else audio_engine.get_status(),
     }
 
 
 @app.get("/api/autoeq/search")
-def search_autoeq(
-    q: str = Query("", max_length=120),
-    form: str = Query("all"),
-    limit: int = Query(60, ge=1, le=200),
-) -> Dict[str, Any]:
+def search_autoeq(q: str = Query("", max_length=120), form: str = Query("all"), limit: int = Query(60, ge=1, le=200)) -> Dict[str, Any]:
     items = catalog.search(query=q, form=form, limit=limit)
-    return {
-        "total_catalog": len(catalog.entries),
-        "count": len(items),
-        "items": items,
-    }
+    return {"total_catalog": len(catalog.entries), "count": len(items), "items": items}
 
 
 @app.get("/api/autoeq/profile/{entry_id}")
@@ -164,54 +149,36 @@ def clear_clip() -> Dict[str, Any]:
 def export_apo(req: DspUpdateRequest) -> str:
     cfg = req.model_dump()
     built = build_chain_state(cfg, fs=48000.0)
-    lines = [
-        "# Exported from FlatLine Reference Studio",
-        f"Preamp: {built['preamp_db']:.2f} dB",
-    ]
+    lines = ["# Exported from FlatLine Reference Studio", f"Preamp: {built['preamp_db']:.2f} dB"]
     idx = 1
-    type_code = {
-        "bell": "PK",
-        "low_shelf": "LSC",
-        "high_shelf": "HSC",
-        "low_cut": "HPQ",
-        "high_cut": "LPQ",
-        "notch": "NO",
-        "band_pass": "BP",
-    }
-
-    def emit_list(flist: List[Dict[str, Any]], gain_scale: float, label: str) -> None:
-        nonlocal idx
-        if not flist:
-            return
-        lines.append(f"# --- {label} ---")
-        for f in flist:
-            if not f.get("enabled", True):
+    if not cfg.get("master_bypass", False):
+        groups = []
+        if cfg.get("calibration_enabled", True):
+            wet = float(cfg.get("dry_wet", 1.0))
+            groups.append((cfg.get("source_filters") or [], wet, "Source Headphone Flattening"))
+            if cfg.get("target_mode") == "simulate":
+                groups.append((cfg.get("sim_filters") or [], -wet, "Simulated Headphone Imprint"))
+        if cfg.get("custom_eq_enabled", True):
+            groups.append((cfg.get("custom_bands") or [], 1.0, "Custom Pro-Q Parametric EQ"))
+        for flist, gain_scale, label in groups:
+            if not flist:
                 continue
-            ftype = f.get("type", "bell")
-            freq = float(f.get("freq", 1000.0))
-            gain = float(f.get("gain", 0.0)) * gain_scale
-            q = float(f.get("q", 1.0))
-            if ftype == "tilt":
-                lines.append(f"Filter {idx}: ON LSC Fc {freq:.1f} Hz Gain {-gain*0.5:.2f} dB Q {max(0.35, min(q, 1.2)):.2f}")
+            lines.append(f"# --- {label} ---")
+            for f in flist:
+                if not f.get("enabled", True):
+                    continue
+                ftype, freq, q = f.get("type", "bell"), float(f.get("freq", 1000.0)), float(f.get("q", 1.0))
+                gain = float(f.get("gain", 0.0)) * gain_scale
+                if ftype == "tilt":
+                    tq = max(0.35, min(q, 1.2))
+                    for code, g in (("LSC", -gain * 0.5), ("HSC", gain * 0.5)):
+                        lines.append(f"Filter {idx}: ON {code} Fc {freq:.1f} Hz Gain {g:.2f} dB Q {tq:.2f}")
+                        idx += 1
+                    continue
+                code = APO_TYPE_MAP.get(ftype, "PK")
+                gain_part = "" if code in ("HPQ", "LPQ", "NO", "BP") else f" Gain {gain:.2f} dB"
+                lines.append(f"Filter {idx}: ON {code} Fc {freq:.1f} Hz{gain_part} Q {q:.2f}")
                 idx += 1
-                lines.append(f"Filter {idx}: ON HSC Fc {freq:.1f} Hz Gain {gain*0.5:.2f} dB Q {max(0.35, min(q, 1.2)):.2f}")
-                idx += 1
-                continue
-            code = type_code.get(ftype, "PK")
-            if code in ("HPQ", "LPQ", "NO", "BP"):
-                lines.append(f"Filter {idx}: ON {code} Fc {freq:.1f} Hz Q {q:.2f}")
-            else:
-                lines.append(f"Filter {idx}: ON {code} Fc {freq:.1f} Hz Gain {gain:.2f} dB Q {q:.2f}")
-            idx += 1
-
-    if cfg.get("calibration_enabled", True) and not cfg.get("master_bypass", False):
-        wet = float(cfg.get("dry_wet", 1.0))
-        emit_list(cfg.get("source_filters") or [], wet, "Source Headphone Flattening")
-        if cfg.get("target_mode") == "simulate":
-            emit_list(cfg.get("sim_filters") or [], -wet, "Simulated Headphone Imprint")
-    if cfg.get("custom_eq_enabled", True) and not cfg.get("master_bypass", False):
-        emit_list(cfg.get("custom_bands") or [], 1.0, "Custom Pro-Q Parametric EQ")
-
     return "\n".join(lines) + "\n"
 
 
@@ -219,10 +186,8 @@ def export_apo(req: DspUpdateRequest) -> str:
 def get_audio_devices() -> Dict[str, Any]:
     tap_avail = native_tap.is_available()
     return {
-        **audio_engine.list_devices(),
-        "status": audio_engine.get_status(),
-        "tap_available": tap_avail,
-        "tap_outputs": native_tap.list_outputs() if tap_avail else [],
+        **audio_engine.list_devices(), "status": audio_engine.get_status(),
+        "tap_available": tap_avail, "tap_outputs": native_tap.list_outputs() if tap_avail else [],
         "tap_status": native_tap.get_status(),
     }
 
@@ -258,21 +223,14 @@ def stop_native_tap() -> Dict[str, Any]:
 
 @app.get("/api/presets")
 def list_presets() -> Dict[str, Any]:
-    raw = preset_store.list_presets()
     resolved = []
-    for p in raw:
+    for p in preset_store.list_presets():
         item = dict(p)
-        # Resolve default query-based presets to exact AutoEq IDs
-        if not item.get("source_id") and item.get("source_query"):
-            matches = catalog.search(item["source_query"], limit=1)
-            if matches:
-                item["source_id"] = matches[0]["id"]
-                item["source_name"] = matches[0]["name"]
-        if not item.get("sim_id") and item.get("sim_query"):
-            matches = catalog.search(item["sim_query"], limit=1)
-            if matches:
-                item["sim_id"] = matches[0]["id"]
-                item["sim_name"] = matches[0]["name"]
+        for prefix in ("source", "sim"):
+            if not item.get(f"{prefix}_id") and item.get(f"{prefix}_query"):
+                matches = catalog.search(item[f"{prefix}_query"], limit=1)
+                if matches:
+                    item[f"{prefix}_id"], item[f"{prefix}_name"] = matches[0]["id"], matches[0]["name"]
         resolved.append(item)
     return {"presets": resolved}
 
@@ -284,8 +242,7 @@ def save_preset(req: PresetSaveRequest) -> Dict[str, Any]:
 
 @app.delete("/api/presets/{preset_id}")
 def delete_preset(preset_id: str) -> Dict[str, Any]:
-    ok = preset_store.delete_preset(preset_id)
-    if not ok:
+    if not preset_store.delete_preset(preset_id):
         raise HTTPException(status_code=404, detail="Preset not found")
     return {"deleted": True, "id": preset_id}
 
@@ -293,14 +250,19 @@ def delete_preset(preset_id: str) -> Dict[str, Any]:
 @app.websocket("/ws/telemetry")
 async def telemetry_ws(ws: WebSocket) -> None:
     await ws.accept()
+    last_key = None
+    cached_json = ""
     try:
         while True:
-            telem = native_tap.get_telemetry() if native_tap.running else audio_engine.get_telemetry()
-            await ws.send_json(telem)
-            await asyncio.sleep(0.025)
-    except WebSocketDisconnect:
-        return
-    except Exception:
+            is_tap = native_tap.running
+            payload = native_tap.get_telemetry() if is_tap else audio_engine.get_telemetry()
+            key = (is_tap, payload.get("running", False), payload.get("seq"))
+            if key != last_key or not cached_json:
+                cached_json = json.dumps(payload)
+                last_key = key
+            await ws.send_text(cached_json)
+            await asyncio.sleep(1.0 / 60.0)
+    except (WebSocketDisconnect, Exception):
         return
 
 

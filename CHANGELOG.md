@@ -5,6 +5,26 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.9] — 2026-12-22
+
+### Performance, Refactor & Added — 50% Codebase Refactor, 60fps / Vsync Smoothness Engine, 5 Latent Bug Fixes & Resizable Stereo Goniometer
+- **~50% Codebase Refactor (18,530 → ~9,300 lines):** Consolidated Python backend, HTML/CSS/JS studio modules, native Swift apps (`FlatLineApp`, `FlatLineTap`, `GenerateIcon`), and shell scripts with full DSP, API, `localStorage`, and Swift↔JS contract parity.
+- **60fps / Vsync Performance Engine:**
+  - **60 Hz Telemetry Pipeline:** Upgraded `FlatLineTap` timer to `1/60`s on a dedicated serial queue with `2ms` leeway and preallocated reusable ring/FFT scratch buffers; added monotonic `seq` tracking in `dsp.py` and shared single-encode JSON broadcasting in `server.py` `/ws/telemetry`.
+  - **`ProQCanvas` Caching & Coalesced Drag:** Cached CSS variables, static grid/labels onto an offscreen canvas, EQ curves, and phase overlay behind `state._dspRev`; replaced `shadowBlur` in `phaseFocusMode` with a fast translucent stroke; cached `getBoundingClientRect()` and coalesced `pointermove` band dragging to `requestAnimationFrame`.
+  - **Strip Meters & Deduplication:** Added cached strip theme/module palettes (`invalidateStripPaletteCache()`), `seq`-deduplicated ingestion for `WaveformCanvas`, `GoniometerCanvas`, and `SpectrogramCanvas`, an offscreen 1-px scrolling `SpectrogramCanvas` blit with 32-entry color LUT, O(1) `_head` ring indexing + gradient-free `silk_hd` rendering in `WaveformCanvas`, and reused typed arrays/gradients in `RtaMeterCanvas` & `VerticalMeterCanvas`.
+  - **Render Loop & Hot-Plug Hygiene:** Skipped WebSocket, `rAF`, and hot-plug polling in `?view=settings`; paused rendering when `document.hidden` or the Main Window is hidden; added a 2.5s TTL cache to `list_outputs()` and restricted hot-plug polling to the Main Window at `6s`; dirty-checked meter DOM writes and called `normTelem()` once per frame.
+  - **GPU Compositing & Glass Tuning:** Switched `.meter-fill` to `transform: scaleX(...)` with `will-change: transform`, removed conflicting `left` transitions on `.meter-tp-tick` and `.corr-dot`, added `contain: layout style paint` and `translateZ(0)` on canvases, and tuned `backdrop-filter` blur radii (`24–36px` → `14–18px`).
+- **Resizable Stereo Goniometer (`M/S`):** Added a drag resize handle (`72–360 px`, default `110 px`, double-click to reset) to the Strip Goniometer module, removed the fixed square lock, and persisted width in `stripWidths`.
+- **5 Latent Bug Fixes:**
+  - Fixed undefined `applySingleModuleColor('spectrogram', ...)` → `setModuleColorMode('spectrogram', ...)` in `static/app.js`.
+  - Hoisted `applyPhaseMode`, `applyFftSpeed`, `applyDbScale`, and `syncFftBtnLabel` to module scope for `handleStripPopupSelection`.
+  - Fixed `applyPreset(preset)` passing an object instead of string `pid`.
+  - Fixed dead `.app-shell` selectors in `static/styles.css` (`body.view-settings/strip/notch` → `.studio-app`).
+  - Fixed `autoeq.py` `_load_custom_profiles()` duplicate entries by rebuilding `self.entries` from `self.by_id.values()`.
+
+---
+
 ## [v1.3.8] — 2026-12-22
 
 ### Fixed & Added — Zero Gain-Spike Multi-Window DSP Lock, Single-Space Strip Window, 5 Frequency-Aware Goniometer Modes, Modular Dock Icon, Waveform Quick Dropdown & Upgraded MacBook Camera Notch

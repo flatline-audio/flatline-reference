@@ -7,7 +7,6 @@
   <link rel="stylesheet" href="/static/styles.css?v=20" />
 </head>
 <body class="glass-on">
-  <!-- Minimal Launch Introduction Screen (Single Unified Intro, No Icon) -->
   <div id="launch-intro" class="launch-intro" role="dialog" aria-label="Welcome to FlatLine Reference">
     <div class="launch-intro-card">
       <div class="launch-intro-title">FlatLine Reference</div>
@@ -18,44 +17,35 @@
     </div>
   </div>
 
-  <!-- Top-edge hover trigger when Auto-Hide Top Bar & Traffic Lights is ON -->
   <div id="topbar-hover-zone" class="topbar-hover-zone"></div>
 
   <div class="studio-app horizon-app">
-    <!-- FLOATING TOP HORIZON CHROME -->
     <header id="topbar" class="topbar horizon-top">
       <div class="brand-group">
         <button id="sidebar-toggle-btn" class="btn btn-icon"
           data-help-title="Open Library & Presets"
           data-help="Opens the floating Spotlight Library for 8,850+ AutoEq headphones, Target Simulation, and Saved Presets."
           data-help-tip="Shortcut: ⌘K or S">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
-          </svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         </button>
         <div class="brand-mark" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
-            <path d="M2 14 C6 14, 7.5 6.5, 11.5 6.5 C15.5 6.5, 16.5 16.5, 22 10.5" stroke-opacity="0.45" stroke-width="1.8" />
-            <line x1="2" y1="12" x2="22" y2="12" stroke-width="2.1" />
-            <circle cx="12" cy="12" r="2.4" fill="var(--bg-panel)" stroke-width="1.9" />
-          </svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M2 14 C6 14, 7.5 6.5, 11.5 6.5 C15.5 6.5, 16.5 16.5, 22 10.5" stroke-opacity="0.45" stroke-width="1.8"/><line x1="2" y1="12" x2="22" y2="12" stroke-width="2.1"/><circle cx="12" cy="12" r="2.4" fill="var(--bg-panel)" stroke-width="1.9"/></svg>
         </div>
         <span class="brand-title">FlatLine</span>
       </div>
 
-      <!-- FLOATING DYNAMIC-ISLAND SIGNAL PILL (Click to open ⌘K Library!) -->
       <div class="signal-chain horizon-island"
         data-help-title="Active Signal Chain (Click to Switch)"
         data-help="Click your headphone, target/simulation, or Presets to open the ⌘K Library overlay. Toggle ACTIVE/BYPASS anytime."
         data-help-tip="Shortcut: ⌘K (Library) · B (Bypass)">
         <button id="island-source-btn" class="island-seg" type="button">
-          <span class="chain-dot" style="background: var(--color-raw)"></span>
+          <span class="chain-dot" style="background:var(--color-raw)"></span>
           <span id="chain-source">Loading…</span>
           <span class="island-caret">▾</span>
         </button>
         <span class="chain-arrow">→</span>
         <button id="island-target-btn" class="island-seg" type="button">
-          <span id="chain-target-dot" class="chain-dot" style="background: var(--accent)"></span>
+          <span id="chain-target-dot" class="chain-dot" style="background:var(--accent)"></span>
           <span id="chain-target">Flat Reference (0 dB)</span>
           <span class="island-caret">▾</span>
         </button>
@@ -67,714 +57,367 @@
         <button id="master-bypass-btn" class="btn btn-master active"
           data-help-title="Master Calibration & Parametric EQ Bypass"
           data-help="Instantly A/B compare your full calibrated & Parametric EQ signal against raw uncalibrated audio."
-          data-help-tip="Shortcut: B">
-          ACTIVE
-        </button>
+          data-help-tip="Shortcut: B">ACTIVE</button>
       </div>
 
-      <!-- FLOATING TOP-RIGHT MICRO-TOOLS -->
       <div class="topbar-actions horizon-tools">
         <button id="strip-mode-btn" class="btn btn-icon" aria-label="Strip Metering Module"
           data-help-title="Strip Metering Module"
           data-help="Opens the independent floating Strip Metering Window with 14 live studio analyzers, 8 HD Waveform modes, and 5 Goniometer scopes."
           data-help-tip="Shortcut: ⌘⇧M or Yellow Minimize">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2.5" y="7" width="19" height="10" rx="3"></rect>
-            <rect x="5.5" y="10" width="5" height="4" rx="1" fill="currentColor" stroke="none"></rect>
-            <rect x="12" y="10" width="2.5" height="4" rx="0.8" fill="currentColor" stroke="none"></rect>
-            <rect x="16" y="10" width="2.5" height="4" rx="0.8" fill="currentColor" stroke="none"></rect>
-          </svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="3"/><rect x="5.5" y="10" width="5" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="12" y="10" width="2.5" height="4" rx="0.8" fill="currentColor" stroke="none"/><rect x="16" y="10" width="2.5" height="4" rx="0.8" fill="currentColor" stroke="none"/></svg>
         </button>
-
         <button id="help-toggle-btn" class="btn btn-icon active-tool" aria-label="Toggle Interactive Help Hints"
           data-help-title="Interactive Help Hints (?)"
           data-help="Shows clean contextual descriptions whenever you hover over any control in the interface. Click to turn hover hints off or on."
-          data-help-tip="Click to toggle ON / OFF">
-          <span style="font-weight:700; font-size:13px;">?</span>
-        </button>
-
+          data-help-tip="Click to toggle ON / OFF"><span style="font-weight:700;font-size:13px;">?</span></button>
         <button id="studio-menu-btn" class="btn btn-icon" aria-label="Settings"
           data-help-title="Studio Settings (⌘,)"
           data-help="Open Settings: Audio & DSP, Appearance & Liquid Glass, Metering & Graph, General & Data, and Shortcuts.">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
       </div>
     </header>
 
-    <!-- MAIN FULL-BLEED HORIZON WORKSPACE -->
     <div id="workspace" class="workspace horizon-workspace">
       <div id="sidebar-hover-zone" class="sidebar-hover-zone hidden"></div>
 
-      <!-- FLOATING ⌘K SPOTLIGHT LIBRARY OVERLAY -->
       <div id="spotlight-backdrop" class="spotlight-backdrop hidden">
         <aside id="sidebar" class="sidebar spotlight-card">
           <div class="sidebar-tabs" role="tablist">
-            <button class="tab-btn active" data-tab="source"
-              data-help-title="Your Worn Headphones"
-              data-help="Search 8,850+ measured AutoEq profiles and pick the exact headphone or IEM you're wearing to flatten its native coloration.">Headphones</button>
-            <button class="tab-btn" data-tab="simulate"
-              data-help-title="Target & Headphone Simulation"
-              data-help="Choose a pure Flat 0 dB reference, a studio tilt curve, or simulate another headphone's exact acoustic tuning.">Target / Sim</button>
-            <button class="tab-btn" data-tab="presets"
-              data-help-title="Saved Preset Memory"
-              data-help="Save and recall complete setups including your headphone, target/simulation, Headroom Mode, and unlimited Parametric EQ bands.">Presets</button>
+            <button class="tab-btn active" data-tab="source" data-help-title="Your Worn Headphones" data-help="Search 8,850+ measured AutoEq profiles and pick the exact headphone or IEM you're wearing to flatten its native coloration.">Headphones</button>
+            <button class="tab-btn" data-tab="simulate" data-help-title="Target & Headphone Simulation" data-help="Choose a pure Flat 0 dB reference, a studio tilt curve, or simulate another headphone's exact acoustic tuning.">Target / Sim</button>
+            <button class="tab-btn" data-tab="presets" data-help-title="Saved Preset Memory" data-help="Save and recall complete setups including your headphone, target/simulation, Headroom Mode, and unlimited Parametric EQ bands.">Presets</button>
             <button id="close-spotlight-btn" class="btn btn-ghost spotlight-esc" type="button" title="Close Library (Esc)">Esc</button>
           </div>
 
-        <!-- TAB 1: SOURCE HEADPHONES -->
-        <section id="pane-source" class="sidebar-pane active">
-          <div class="pane-header">
-            <div class="search-box">
-              <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
-              </svg>
-              <input id="source-search" class="search-input" type="search" placeholder="Search 8,850+ AutoEq models…" />
-            </div>
-            <div class="filter-pills" id="source-form-pills">
-              <button class="pill-btn active" data-form="all">All</button>
-              <button class="pill-btn" data-form="over-ear">Over-Ear</button>
-              <button class="pill-btn" data-form="in-ear">In-Ear</button>
-              <button class="pill-btn" data-form="earbud">Earbud</button>
-              <button id="import-profile-btn" class="pill-btn" style="margin-left:auto; color:var(--accent);"
-                data-help-title="Import Custom EQ (.txt)"
-                data-help="Import any EqualizerAPO, Squiglink, or AutoEq ParametricEQ .txt file into your permanent headphone library.">+ Import</button>
-              <input id="import-profile-input" type="file" accept=".txt,text/plain" class="hidden" />
-            </div>
-          </div>
-          <div id="source-list" class="list-scroll"></div>
-        </section>
-
-        <!-- TAB 2: TARGET & HEADPHONE SIMULATION -->
-        <section id="pane-simulate" class="sidebar-pane">
-          <div class="pane-header">
-            <div class="target-mode-grid" id="target-mode-grid">
-              <button class="target-mode-btn active" data-target="flat">
-                Flat (0 dB)<span>Pure neutral studio reference</span>
-              </button>
-              <button class="target-mode-btn" data-target="harman">
-                Harman<span>+3.5 dB bass · smooth treble</span>
-              </button>
-              <button class="target-mode-btn" data-target="warm">
-                Warm Tilt<span>-1 dB/oct relaxed listening</span>
-              </button>
-              <button class="target-mode-btn" data-target="bright">
-                Bright Check<span>+1 dB/oct detail check</span>
-              </button>
-              <button class="target-mode-btn sim-mode" data-target="simulate">
-                Simulate Another Headphone / IEM
-                <span id="sim-active-label">Pick a model below (e.g. Audeze LCD-2)</span>
-              </button>
-            </div>
-
-            <div id="sim-search-wrap" style="display:flex; flex-direction:column; gap:5px; margin-top:2px;">
+          <section id="pane-source" class="sidebar-pane active">
+            <div class="pane-header">
               <div class="search-box">
-                <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
-                </svg>
-                <input id="sim-search" class="search-input" type="search" placeholder="Simulate model (e.g. Audeze LCD-2)…" />
+                <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input id="source-search" class="search-input" type="search" placeholder="Search 8,850+ AutoEq models…" />
               </div>
-              <div class="filter-pills" id="sim-form-pills">
+              <div class="filter-pills" id="source-form-pills">
                 <button class="pill-btn active" data-form="all">All</button>
                 <button class="pill-btn" data-form="over-ear">Over-Ear</button>
                 <button class="pill-btn" data-form="in-ear">In-Ear</button>
+                <button class="pill-btn" data-form="earbud">Earbud</button>
+                <button id="import-profile-btn" class="pill-btn" style="margin-left:auto;color:var(--accent);" data-help-title="Import Custom EQ (.txt)" data-help="Import any EqualizerAPO, Squiglink, or AutoEq ParametricEQ .txt file into your permanent headphone library.">+ Import</button>
+                <input id="import-profile-input" type="file" accept=".txt,text/plain" class="hidden" />
               </div>
             </div>
-          </div>
-          <div id="sim-list" class="list-scroll"></div>
-        </section>
+            <div id="source-list" class="list-scroll"></div>
+          </section>
 
-        <!-- TAB 3: SAVED PRESETS -->
-        <section id="pane-presets" class="sidebar-pane">
-          <div class="pane-header">
-            <button id="open-save-preset-btn" class="btn btn-primary" style="justify-content:center;">
-              + Save Current Setup
-            </button>
-          </div>
-          <div id="presets-list" class="list-scroll"></div>
-        </section>
-      </aside>
+          <section id="pane-simulate" class="sidebar-pane">
+            <div class="pane-header">
+              <div class="target-mode-grid" id="target-mode-grid">
+                <button class="target-mode-btn active" data-target="flat">Flat (0 dB)<span>Pure neutral studio reference</span></button>
+                <button class="target-mode-btn" data-target="harman">Harman<span>+3.5 dB bass · smooth treble</span></button>
+                <button class="target-mode-btn" data-target="warm">Warm Tilt<span>-1 dB/oct relaxed listening</span></button>
+                <button class="target-mode-btn" data-target="bright">Bright Check<span>+1 dB/oct detail check</span></button>
+                <button class="target-mode-btn sim-mode" data-target="simulate">Simulate Another Headphone / IEM<span id="sim-active-label">Pick a model below (e.g. Audeze LCD-2)</span></button>
+              </div>
+              <div id="sim-search-wrap" style="display:flex;flex-direction:column;gap:5px;margin-top:2px;">
+                <div class="search-box">
+                  <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input id="sim-search" class="search-input" type="search" placeholder="Simulate model (e.g. Audeze LCD-2)…" />
+                </div>
+                <div class="filter-pills" id="sim-form-pills">
+                  <button class="pill-btn active" data-form="all">All</button>
+                  <button class="pill-btn" data-form="over-ear">Over-Ear</button>
+                  <button class="pill-btn" data-form="in-ear">In-Ear</button>
+                </div>
+              </div>
+            </div>
+            <div id="sim-list" class="list-scroll"></div>
+          </section>
+
+          <section id="pane-presets" class="sidebar-pane">
+            <div class="pane-header">
+              <button id="open-save-preset-btn" class="btn btn-primary" style="justify-content:center;">+ Save Current Setup</button>
+            </div>
+            <div id="presets-list" class="list-scroll"></div>
+          </section>
+        </aside>
       </div>
 
-      <!-- FULL-BLEED HORIZON PARAMETRIC EQ STAGE -->
       <main class="main-stage horizon-stage">
         <div class="horizon-subbar-row">
-        <!-- OPTIONAL PHASE RESPONSE OVERLAY PILL (Visible only when Phase Overlay is ON in Settings; sits left of subbar!) -->
-        <div id="horizon-phase-pill" class="horizon-phase-pill hidden">
-          <button id="phase-focus-btn" class="btn btn-ghost" type="button"
-            data-help-title="Phase Response Focus Mode"
-            data-help="Click to focus the bottom bar on Phase Response, Tonal Tilt Slope, and Stereo Phase Correlation. Click again to return to the general dock.">
-            <span class="phase-pill-dot"></span>Phase °
-          </button>
-        </div>
-
-        <div class="stage-header horizon-subbar">
-          <div class="stage-title-wrap">
-            <span id="stage-title" class="stage-title">Calibration Studio</span>
-            <span id="stage-subtitle" class="stage-subtitle"></span>
+          <div id="horizon-phase-pill" class="horizon-phase-pill hidden">
+            <button id="phase-focus-btn" class="btn btn-ghost" type="button"
+              data-help-title="Phase Response Focus Mode"
+              data-help="Click to focus the bottom bar on Phase Response, Tonal Tilt Slope, and Stereo Phase Correlation. Click again to return to the general dock.">
+              <span class="phase-pill-dot"></span>Phase °
+            </button>
           </div>
 
-          <!-- Compact Phase, Analyzer & Layers Controls -->
-          <div class="stage-tools">
-            <!-- Studio Phase Engine Popover -->
-            <div class="popover-anchor">
-              <button id="phase-menu-btn" class="btn btn-ghost"
-                data-help-title="Studio Phase Engine"
-                data-help="Choose between Natural Analog (2× oversampled 96 kHz cramping-free IIR), Zero Latency (1× Vicanek analog-matched IIR), or Linear Phase (2049-tap zero-phase mastering FIR)."
-                data-help-tip="Double-click to reset to Natural 2×">
-                <span id="phase-btn-label">Natural 2× ▾</span>
-              </button>
-              <div id="phase-popover" class="popover-menu hidden" style="min-width:225px;">
-                <div class="popover-title">Mastering Phase Engine</div>
-                <button class="popover-item phase-opt" data-phase="natural">
-                  <span><strong>Natural Analog (2×)</strong><br><span style="font-size:10.5px; color:var(--text-muted)">96 kHz oversampled · ~2.7 ms</span></span>
-                  <span style="color:var(--accent)">●</span>
-                </button>
-                <button class="popover-item phase-opt" data-phase="zero">
-                  <span><strong>Zero Latency</strong><br><span style="font-size:10.5px; color:var(--text-muted)">1× Vicanek matched · ~2.2 ms</span></span>
-                </button>
-                <button class="popover-item phase-opt" data-phase="linear">
-                  <span><strong>Linear Phase</strong><br><span style="font-size:10.5px; color:var(--text-muted)">Zero phase shift FIR · ~21 ms</span></span>
-                </button>
-              </div>
+          <div class="stage-header horizon-subbar">
+            <div class="stage-title-wrap">
+              <span id="stage-title" class="stage-title">Calibration Studio</span>
+              <span id="stage-subtitle" class="stage-subtitle"></span>
             </div>
-
-            <!-- Curve Layers Popover -->
-            <div class="popover-anchor">
-              <button id="layers-btn" class="btn btn-ghost"
-                data-help-title="Curve Layers"
-                data-help="Choose which frequency-response curves are visible on the graph (Raw Headphone, Target/Sim, Calibration EQ, Custom EQ, and Final Result).">
-                Layers ▾
-              </button>
-              <div id="layers-popover" class="popover-menu hidden" style="min-width:190px;">
-                <div class="popover-title">Visible Curves</div>
-                <div class="layer-row on" data-layer="raw">
-                  <span class="layer-row-left"><span class="swatch" style="background:var(--color-raw)"></span>Raw Headphone</span>
-                  <span class="layer-check">✓</span>
-                </div>
-                <div class="layer-row on" data-layer="sim">
-                  <span class="layer-row-left"><span class="swatch" style="background:var(--color-sim)"></span>Target / Simulation</span>
-                  <span class="layer-check">✓</span>
-                </div>
-                <div class="layer-row on" data-layer="cal">
-                  <span class="layer-row-left"><span class="swatch" style="background:var(--color-cal)"></span>Calibration EQ</span>
-                  <span class="layer-check">✓</span>
-                </div>
-                <div class="layer-row on" data-layer="custom">
-                  <span class="layer-row-left"><span class="swatch" style="background:var(--color-custom)"></span>Parametric EQ</span>
-                  <span class="layer-check">✓</span>
-                </div>
-                <div class="layer-row on" data-layer="output">
-                  <span class="layer-row-left"><span class="swatch" style="background:var(--accent)"></span>Final Result</span>
-                  <span class="layer-check">✓</span>
+            <div class="stage-tools">
+              <div class="popover-anchor">
+                <button id="phase-menu-btn" class="btn btn-ghost"
+                  data-help-title="Studio Phase Engine"
+                  data-help="Choose between Natural Analog (2× oversampled 96 kHz cramping-free IIR), Zero Latency (1× Vicanek analog-matched IIR), or Linear Phase (2049-tap zero-phase mastering FIR)."
+                  data-help-tip="Double-click to reset to Natural 2×"><span id="phase-btn-label">Natural 2× ▾</span></button>
+                <div id="phase-popover" class="popover-menu hidden" style="min-width:225px;">
+                  <div class="popover-title">Mastering Phase Engine</div>
+                  <button class="popover-item phase-opt" data-phase="natural"><span><strong>Natural Analog (2×)</strong><br><span style="font-size:10.5px;color:var(--text-muted)">96 kHz oversampled · ~2.7 ms</span></span><span style="color:var(--accent)">●</span></button>
+                  <button class="popover-item phase-opt" data-phase="zero"><span><strong>Zero Latency</strong><br><span style="font-size:10.5px;color:var(--text-muted)">1× Vicanek matched · ~2.2 ms</span></span></button>
+                  <button class="popover-item phase-opt" data-phase="linear"><span><strong>Linear Phase</strong><br><span style="font-size:10.5px;color:var(--text-muted)">Zero phase shift FIR · ~21 ms</span></span></button>
                 </div>
               </div>
-            </div>
 
-            <!-- Live FFT Popover -->
-            <div class="popover-anchor">
-              <button id="fft-menu-btn" class="btn btn-ghost"
-                data-help-title="Live FFT Spectrum Analyzer"
-                data-help="Toggle the real-time spectrum behind the EQ curves and adjust its response speed (Slow, Normal, or Fast)."
-                data-help-tip="Double-click to reset to Normal">
-                <span id="fft-btn-label">FFT: Normal ▾</span>
-              </button>
-              <div id="fft-popover" class="popover-menu hidden" style="min-width:215px;">
-                <div class="popover-title">Spectrum Analyzer</div>
-                <div class="layer-row on" data-layer="spectrum">
-                  <span class="layer-row-left">Show Live FFT</span>
-                  <span class="layer-check">✓</span>
-                </div>
-                <div class="layer-row on" data-layer="peakHold">
-                  <span class="layer-row-left">Peak Hold (History)</span>
-                  <span class="layer-check">✓</span>
-                </div>
-                <div class="popover-divider"></div>
-                <div class="popover-title">Response Speed</div>
-                <div class="segmented" style="width:100%; display:grid; grid-template-columns:1fr 1fr 1fr;" id="fft-speed-seg">
-                  <button class="seg-btn" data-speed="slow" style="justify-content:center;">Slow</button>
-                  <button class="seg-btn active" data-speed="normal" style="justify-content:center;">Normal</button>
-                  <button class="seg-btn" data-speed="fast" style="justify-content:center;">Fast</button>
-                </div>
-                <div class="popover-divider"></div>
-                <div class="popover-title">Peak Behavior</div>
-                <div class="segmented" style="width:100%; display:grid; grid-template-columns:1fr 1fr;" id="fft-peak-mode-seg">
-                  <button class="seg-btn active" data-peak-mode="decay" style="justify-content:center;">Auto Decay</button>
-                  <button class="seg-btn" data-peak-mode="infinite" style="justify-content:center;">Max Hold ∞</button>
-                </div>
-                <button id="fft-reset-peaks-btn" class="popover-item" style="justify-content:center; color:var(--accent); font-weight:600;">
-                  Reset History Peaks
-                </button>
+              <div class="popover-anchor">
+                <button id="layers-btn" class="btn btn-ghost"
+                  data-help-title="Curve Layers"
+                  data-help="Choose which frequency-response curves are visible on the graph (Raw Headphone, Target/Sim, Calibration EQ, Custom EQ, and Final Result).">Layers ▾</button>
+                <div id="layers-popover" class="popover-menu hidden" style="min-width:190px;"></div>
               </div>
-            </div>
 
-            <!-- dB Range Selector -->
-            <div class="popover-anchor">
-              <button id="scale-menu-btn" class="btn btn-ghost mono"
-                data-help-title="Vertical dB Range"
-                data-help="Change the vertical zoom of the frequency-response display (±12 dB for precision mastering, ±18 dB balanced, ±24 dB wide)."
-                data-help-tip="Double-click to reset to ±18 dB">
-                ±18 dB ▾
-              </button>
-              <div id="scale-popover" class="popover-menu hidden" style="min-width:120px;">
-                <div class="popover-title">Display Range</div>
-                <button class="popover-item mono scale-opt" data-scale="12"><span>±12 dB</span></button>
-                <button class="popover-item mono scale-opt" data-scale="18"><span>±18 dB</span><span style="color:var(--accent)">●</span></button>
-                <button class="popover-item mono scale-opt" data-scale="24"><span>±24 dB</span></button>
+              <div class="popover-anchor">
+                <button id="fft-menu-btn" class="btn btn-ghost"
+                  data-help-title="Live FFT Spectrum Analyzer"
+                  data-help="Toggle the real-time spectrum behind the EQ curves and adjust its response speed (Slow, Normal, or Fast)."
+                  data-help-tip="Double-click to reset to Normal"><span id="fft-btn-label">FFT: Normal ▾</span></button>
+                <div id="fft-popover" class="popover-menu hidden" style="min-width:215px;">
+                  <div class="popover-title">Spectrum Analyzer</div>
+                  <div class="layer-row on" data-layer="spectrum"><span class="layer-row-left">Show Live FFT</span><span class="layer-check">✓</span></div>
+                  <div class="layer-row on" data-layer="peakHold"><span class="layer-row-left">Peak Hold (History)</span><span class="layer-check">✓</span></div>
+                  <div class="popover-divider"></div>
+                  <div class="popover-title">Response Speed</div>
+                  <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr 1fr;" id="fft-speed-seg">
+                    <button class="seg-btn" data-speed="slow" style="justify-content:center;">Slow</button>
+                    <button class="seg-btn active" data-speed="normal" style="justify-content:center;">Normal</button>
+                    <button class="seg-btn" data-speed="fast" style="justify-content:center;">Fast</button>
+                  </div>
+                  <div class="popover-divider"></div>
+                  <div class="popover-title">Peak Behavior</div>
+                  <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;" id="fft-peak-mode-seg">
+                    <button class="seg-btn active" data-peak-mode="decay" style="justify-content:center;">Auto Decay</button>
+                    <button class="seg-btn" data-peak-mode="infinite" style="justify-content:center;">Max Hold ∞</button>
+                  </div>
+                  <button id="fft-reset-peaks-btn" class="popover-item" style="justify-content:center;color:var(--accent);font-weight:600;">Reset History Peaks</button>
+                </div>
+              </div>
+
+              <div class="popover-anchor">
+                <button id="scale-menu-btn" class="btn btn-ghost mono"
+                  data-help-title="Vertical dB Range"
+                  data-help="Change the vertical zoom of the frequency-response display (±12 dB for precision mastering, ±18 dB balanced, ±24 dB wide)."
+                  data-help-tip="Double-click to reset to ±18 dB">±18 dB ▾</button>
+                <div id="scale-popover" class="popover-menu hidden" style="min-width:120px;">
+                  <div class="popover-title">Display Range</div>
+                  <button class="popover-item mono scale-opt" data-scale="12"><span>±12 dB</span></button>
+                  <button class="popover-item mono scale-opt" data-scale="18"><span>±18 dB</span><span style="color:var(--accent)">●</span></button>
+                  <button class="popover-item mono scale-opt" data-scale="24"><span>±24 dB</span></button>
+                </div>
               </div>
             </div>
           </div>
+
+          <div class="horizon-history-pill" role="group" aria-label="EQ History and A/B Compare">
+            <button id="eq-undo-btn" class="btn btn-ghost" disabled data-help-title="Undo EQ Change" data-help="Step backward through Parametric EQ edits." data-help-tip="Shortcut: ⌘Z">↶</button>
+            <button id="eq-redo-btn" class="btn btn-ghost" disabled data-help-title="Redo EQ Change" data-help="Step forward through Parametric EQ edits." data-help-tip="Shortcut: ⌘⇧Z">↷</button>
+            <span class="history-vdiv"></span>
+            <button id="eq-ab-btn" class="btn btn-ghost mono" style="font-weight:700;" data-help-title="A / B Compare Parametric EQ" data-help="Toggle between Slot A and Slot B. Double-click to copy the active slot into the other." data-help-tip="Click: Switch A↔B · Dbl-Click: Copy">A</button>
+          </div>
         </div>
 
-        <!-- SEPARATE FLOATING UNDO / REDO / A-B CAPSULE -->
-        <div class="horizon-history-pill" role="group" aria-label="EQ History and A/B Compare">
-          <button id="eq-undo-btn" class="btn btn-ghost" disabled
-            data-help-title="Undo EQ Change"
-            data-help="Step backward through Parametric EQ edits."
-            data-help-tip="Shortcut: ⌘Z">↶</button>
-          <button id="eq-redo-btn" class="btn btn-ghost" disabled
-            data-help-title="Redo EQ Change"
-            data-help="Step forward through Parametric EQ edits."
-            data-help-tip="Shortcut: ⌘⇧Z">↷</button>
-          <span class="history-vdiv"></span>
-          <button id="eq-ab-btn" class="btn btn-ghost mono" style="font-weight:700;"
-            data-help-title="A / B Compare Parametric EQ"
-            data-help="Toggle between Slot A and Slot B. Double-click to copy the active slot into the other."
-            data-help-tip="Click: Switch A↔B · Dbl-Click: Copy">A</button>
-        </div>
-        </div>
-
-        <!-- INTERACTIVE PARAMETRIC EQ GRAPH -->
         <div class="graph-container">
           <canvas id="eq-canvas"></canvas>
           <div id="graph-empty-hint" class="graph-empty-hint">Double-click anywhere on the graph to add an EQ band</div>
 
-          <!-- Compact Floating Parametric EQ Band Inspector -->
           <div id="band-inspector" class="band-inspector hidden">
             <div class="inspector-top">
               <div class="inspector-band-id">
                 <span id="insp-dot" class="chain-dot" style="width:9px;height:9px;"></span>
                 <span id="insp-title">Band 1</span>
               </div>
-
-              <!-- 8 SVG Curve-Shape Icons -->
-              <div class="type-row" id="insp-types">
-                <button class="type-icon-btn" data-type="bell"
-                  data-help-title="Bell (Peaking EQ)" data-help="Boosts or cuts a focused frequency region around the selected center frequency.">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 10 C4.5 10, 6 3, 9 3 C12 3, 13.5 10, 17 10"/></svg>
-                </button>
-                <button class="type-icon-btn" data-type="low_shelf"
-                  data-help-title="Low Shelf" data-help="Boosts or cuts all bass frequencies below the corner frequency smoothly.">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 4 H6 C9 4, 9 10, 12 10 H17"/></svg>
-                </button>
-                <button class="type-icon-btn" data-type="high_shelf"
-                  data-help-title="High Shelf" data-help="Boosts or cuts all treble frequencies above the corner frequency smoothly.">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 10 H6 C9 10, 9 4, 12 4 H17"/></svg>
-                </button>
-                <button class="type-icon-btn" data-type="low_cut"
-                  data-help-title="Low Cut (High-Pass)" data-help="Removes sub-bass rumble below the cutoff frequency. Supports 12–48 dB/oct slopes.">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 12 L7 5 C8 4, 9 4, 11 4 H17"/></svg>
-                </button>
-                <button class="type-icon-btn" data-type="high_cut"
-                  data-help-title="High Cut (Low-Pass)" data-help="Rolls off high frequencies above the cutoff frequency. Supports 12–48 dB/oct slopes.">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 4 H7 C9 4, 10 4, 11 5 L16 12"/></svg>
-                </button>
-                <button class="type-icon-btn" data-type="notch"
-                  data-help-title="Notch Filter" data-help="Surgically removes a narrow ringing resonance or harsh frequency spike.">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 4 H6 L9 12 L12 4 H17"/></svg>
-                </button>
-                <button class="type-icon-btn" data-type="band_pass"
-                  data-help-title="Band Pass" data-help="Isolates only the frequency band around the center frequency and rolls off lows & highs.">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 12 L6 4 C8 2.5, 10 2.5, 12 4 L17 12"/></svg>
-                </button>
-                <button class="type-icon-btn" data-type="tilt"
-                  data-help-title="Tilt Shelf" data-help="Gently tilts the entire spectrum warmer or brighter around the pivot frequency.">
-                  <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 11 L17 3"/></svg>
-                </button>
-              </div>
+              <div class="type-row" id="insp-types"></div>
             </div>
-
             <div class="inspector-controls">
-              <div class="param-group"
-                data-help-title="Band Frequency"
-                data-help="Center or corner frequency of this EQ band (20 Hz – 20 kHz)."
-                data-help-tip="Double-click label to reset">
+              <div class="param-group" data-help-title="Band Frequency" data-help="Center or corner frequency of this EQ band (20 Hz – 20 kHz)." data-help-tip="Double-click label to reset">
                 <span class="param-label">Freq</span>
                 <input id="insp-freq-num" class="param-input" type="number" min="20" max="20000" step="1" />
               </div>
-
-              <div class="param-group" id="insp-gain-group"
-                data-help-title="Band Gain"
-                data-help="Boost or cut amount in dB (-24 dB to +24 dB)."
-                data-help-tip="Double-click to reset to 0.0 dB">
+              <div class="param-group" id="insp-gain-group" data-help-title="Band Gain" data-help="Boost or cut amount in dB (-24 dB to +24 dB)." data-help-tip="Double-click to reset to 0.0 dB">
                 <span class="param-label">Gain</span>
                 <input id="insp-gain-slider" class="param-slider" type="range" min="-24" max="24" step="0.1" />
                 <input id="insp-gain-num" class="param-input" type="number" min="-24" max="24" step="0.1" style="width:54px;" />
               </div>
-
-              <div class="param-group"
-                data-help-title="Q Bandwidth"
-                data-help="Controls how wide (low Q) or surgical/narrow (high Q) the filter curve is."
-                data-help-tip="Scroll wheel on node · Double-click to reset">
+              <div class="param-group" data-help-title="Q Bandwidth" data-help="Controls how wide (low Q) or surgical/narrow (high Q) the filter curve is." data-help-tip="Scroll wheel on node · Double-click to reset">
                 <span class="param-label">Q</span>
                 <input id="insp-q-slider" class="param-slider" type="range" min="0.1" max="18" step="0.05" style="width:62px;" />
                 <input id="insp-q-num" class="param-input" type="number" min="0.1" max="18" step="0.05" style="width:52px;" />
               </div>
-
-              <div class="param-group hidden" id="insp-slope-group"
-                data-help-title="Filter Slope"
-                data-help="Steepness of the Low Cut or High Cut roll-off (12 to 48 dB/octave)."
-                data-help-tip="Double-click to reset to 12 dB/oct">
+              <div class="param-group hidden" id="insp-slope-group" data-help-title="Filter Slope" data-help="Steepness of the Low Cut or High Cut roll-off (12 to 48 dB/octave)." data-help-tip="Double-click to reset to 12 dB/oct">
                 <span class="param-label">Slope</span>
                 <select id="insp-slope-select" class="select-clean mono" style="padding:2px 5px;">
-                  <option value="12">12 dB</option>
-                  <option value="24">24 dB</option>
-                  <option value="36">36 dB</option>
-                  <option value="48">48 dB</option>
+                  <option value="12">12 dB</option><option value="24">24 dB</option><option value="36">36 dB</option><option value="48">48 dB</option>
                 </select>
               </div>
-
               <div class="inspector-actions">
-                <button id="insp-solo-btn" class="btn btn-ghost solo-btn" style="padding:3px 7px;"
-                  data-help-title="Band Solo (Audition)"
-                  data-help="Isolates only this band's frequency range using a bandpass filter so you can hear exactly what you're shaping.">Solo</button>
-                <button id="insp-power-btn" class="btn btn-ghost power-btn" style="padding:3px 7px;"
-                  data-help-title="Enable / Bypass Band"
-                  data-help="Temporarily mute this individual band without deleting it."
-                  data-help-tip="Right-click node on graph">On</button>
-                <button id="insp-delete-btn" class="btn btn-ghost btn-danger" style="padding:3px 7px;"
-                  data-help-title="Delete Band"
-                  data-help="Remove this EQ band from your custom chain."
-                  data-help-tip="Shortcut: Backspace / Delete">✕</button>
+                <button id="insp-solo-btn" class="btn btn-ghost solo-btn" style="padding:3px 7px;" data-help-title="Band Solo (Audition)" data-help="Isolates only this band's frequency range using a bandpass filter so you can hear exactly what you're shaping.">Solo</button>
+                <button id="insp-power-btn" class="btn btn-ghost power-btn" style="padding:3px 7px;" data-help-title="Enable / Bypass Band" data-help="Temporarily mute this individual band without deleting it." data-help-tip="Right-click node on graph">On</button>
+                <button id="insp-delete-btn" class="btn btn-ghost btn-danger" style="padding:3px 7px;" data-help-title="Delete Band" data-help="Remove this EQ band from your custom chain." data-help-tip="Shortcut: Backspace / Delete">✕</button>
               </div>
             </div>
           </div>
         </div>
-
-        <!-- Band strip merged into floating Option 01 bottom dock -->
       </main>
     </div>
 
-    <!-- FLOATING BOTTOM LIQUID GLASS INSTRUMENT DOCK (Option 01 Single-Row, Horizontally Scrollable) -->
     <footer class="dock horizon-dock">
-      <!-- ENGINE MODE SWITCH -->
       <div class="segmented dock-engine-seg" role="group" aria-label="Audio Engine Mode">
-        <button id="mode-standalone" class="seg-btn active"
-          data-help-title="Standalone Player Mode"
-          data-help="Play local FLAC, WAV, MP3, or built-in studio test signals directly inside the app.">Standalone</button>
-        <button id="mode-system" class="seg-btn"
-          data-help-title="System-Wide macOS CoreAudio Mode"
-          data-help="Calibrate Spotify, Apple Music, YouTube, and all Mac audio in real time using Direct CoreAudio Tap or BlackHole.">
-          <span id="sys-dot" class="chain-dot" style="background: var(--text-muted)"></span>System macOS
+        <button id="mode-standalone" class="seg-btn active" data-help-title="Standalone Player Mode" data-help="Play local FLAC, WAV, MP3, or built-in studio test signals directly inside the app.">Standalone</button>
+        <button id="mode-system" class="seg-btn" data-help-title="System-Wide macOS CoreAudio Mode" data-help="Calibrate Spotify, Apple Music, YouTube, and all Mac audio in real time using Direct CoreAudio Tap or BlackHole.">
+          <span id="sys-dot" class="chain-dot" style="background:var(--text-muted)"></span>System macOS
         </button>
       </div>
 
-      <!-- LEFT: Standalone Player OR System-Wide macOS Audio Router -->
       <div class="dock-section" id="standalone-dock">
         <div class="dock-row">
-          <button id="play-btn" class="btn btn-primary" style="min-width:68px; justify-content:center;"
-            data-help-title="Play / Stop Audio"
-            data-help="Starts or stops the standalone calibration player or built-in test signal."
-            data-help-tip="Shortcut: Space">▶ Play</button>
-          <select id="standalone-source-select" class="select-clean"
-            data-help-title="Standalone Audio Source"
-            data-help="Test calibration with a full-spectrum groove, pink/white noise, a 20Hz–20kHz log sweep, or your own audio track.">
-            <option value="groove">Reference Groove</option>
-            <option value="pink">Pink Noise</option>
-            <option value="white">White Noise</option>
-            <option value="sweep">Log Sweep (20–20k)</option>
-            <option value="file" id="file-opt" disabled>Local Track</option>
+          <button id="play-btn" class="btn btn-primary" style="min-width:68px;justify-content:center;" data-help-title="Play / Stop Audio" data-help="Starts or stops the standalone calibration player or built-in test signal." data-help-tip="Shortcut: Space">▶ Play</button>
+          <select id="standalone-source-select" class="select-clean" data-help-title="Standalone Audio Source" data-help="Test calibration with a full-spectrum groove, pink/white noise, a 20Hz–20kHz log sweep, or your own audio track.">
+            <option value="groove">Reference Groove</option><option value="pink">Pink Noise</option><option value="white">White Noise</option>
+            <option value="sweep">Log Sweep (20–20k)</option><option value="file" id="file-opt" disabled>Local Track</option>
           </select>
-          <button id="load-file-btn" class="btn btn-ghost"
-            data-help-title="Load Local Audio File"
-            data-help="Open any FLAC, WAV, MP3, or M4A file—or drag and drop a file anywhere onto the window.">Load…</button>
+          <button id="load-file-btn" class="btn btn-ghost" data-help-title="Load Local Audio File" data-help="Open any FLAC, WAV, MP3, or M4A file—or drag and drop a file anywhere onto the window.">Load…</button>
           <input id="file-input" type="file" accept="audio/*" class="hidden" />
         </div>
         <div class="dock-row">
-          <span id="track-time" class="mono" style="font-size:10.5px; color:var(--text-muted); min-width:78px;">0:00 / 0:00</span>
-          <input id="track-seek" class="track-progress" type="range" min="0" max="1000" value="0"
-            data-help-title="Playback Position" data-help="Scrub through the loaded track." data-help-tip="Double-click to restart at 0:00" />
-          <span id="track-label" style="font-size:10.5px; color:var(--text-muted); max-width:115px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Drop audio file</span>
+          <span id="track-time" class="mono" style="font-size:10.5px;color:var(--text-muted);min-width:78px;">0:00 / 0:00</span>
+          <input id="track-seek" class="track-progress" type="range" min="0" max="1000" value="0" data-help-title="Playback Position" data-help="Scrub through the loaded track." data-help-tip="Double-click to restart at 0:00" />
+          <span id="track-label" style="font-size:10.5px;color:var(--text-muted);max-width:115px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Drop audio file</span>
         </div>
       </div>
 
       <div class="dock-section hidden" id="system-dock">
         <div class="dock-row">
-          <button id="sys-toggle-btn" class="btn btn-primary"
-            data-help-title="System-Wide CoreAudio DSP"
-            data-help="Starts or stops the 64-bit real-time CoreAudio processor. Direct Tap requires no BlackHole driver — just pick your headphones or DAC.">Start DSP</button>
-          <select id="sys-capture-mode" class="select-clean" style="max-width:118px;"
-            data-help-title="System Capture Mode"
-            data-help="Direct Tap captures all Mac audio natively with zero virtual driver. Manual / BlackHole lets you route a specific input device.">
-            <option value="tap">Direct Tap</option>
-            <option value="manual">Manual / BlackHole</option>
+          <button id="sys-toggle-btn" class="btn btn-primary" data-help-title="System-Wide CoreAudio DSP" data-help="Starts or stops the 64-bit real-time CoreAudio processor. Direct Tap requires no BlackHole driver — just pick your headphones or DAC.">Start DSP</button>
+          <select id="sys-capture-mode" class="select-clean" style="max-width:118px;" data-help-title="System Capture Mode" data-help="Direct Tap captures all Mac audio natively with zero virtual driver. Manual / BlackHole lets you route a specific input device.">
+            <option value="tap">Direct Tap</option><option value="manual">Manual / BlackHole</option>
           </select>
-          <select id="sys-tap-out-select" class="select-clean"
-            data-help-title="Output Audio Interface"
-            data-help="Pick any connected headphones, Bluetooth IEMs, USB DAC, or studio interface. macOS Sound Settings stay untouched."></select>
-          <select id="sys-in-select" class="select-clean hidden"
-            data-help-title="Manual Input Device"
-            data-help="Select BlackHole 2ch or a virtual loopback input device."></select>
+          <select id="sys-tap-out-select" class="select-clean" data-help-title="Output Audio Interface" data-help="Pick any connected headphones, Bluetooth IEMs, USB DAC, or studio interface. macOS Sound Settings stay untouched."></select>
+          <select id="sys-in-select" class="select-clean hidden" data-help-title="Manual Input Device" data-help="Select BlackHole 2ch or a virtual loopback input device."></select>
           <span id="sys-manual-arrow" class="hidden" style="color:var(--text-muted)">→</span>
-          <select id="sys-out-select" class="select-clean hidden"
-            data-help-title="Hardware Output Device"
-            data-help="Select the physical headphones, earphones, or USB DAC you are listening on."></select>
-          <button id="sys-refresh-btn" class="btn btn-ghost" style="padding:3px 6px;"
-            data-help-title="Refresh macOS Devices"
-            data-help="Re-scan CoreAudio after plugging in new headphones, Bluetooth IEMs, or a DAC.">↻</button>
+          <select id="sys-out-select" class="select-clean hidden" data-help-title="Hardware Output Device" data-help="Select the physical headphones, earphones, or USB DAC you are listening on."></select>
+          <button id="sys-refresh-btn" class="btn btn-ghost" style="padding:3px 6px;" data-help-title="Refresh macOS Devices" data-help="Re-scan CoreAudio after plugging in new headphones, Bluetooth IEMs, or a DAC.">↻</button>
         </div>
         <div class="dock-row">
-          <span id="sys-status-text" class="mono" style="font-size:10.5px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Direct Tap ready · Zero driver needed</span>
+          <span id="sys-status-text" class="mono" style="font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Direct Tap ready · Zero driver needed</span>
         </div>
       </div>
 
       <div class="dock-vdiv"></div>
 
-      <!-- CENTER: Minimal LED Switches + Dry/Wet + Headroom + Trim -->
       <div class="dsp-controls-grid">
-        <button id="cal-toggle" class="led-switch on"
-          data-help-title="Headphone Calibration Stage"
-          data-help="Enables or bypasses your AutoEq flattening & headphone simulation while keeping custom Parametric EQ bands active.">
-          <span class="led-dot"></span>Cal
-        </button>
-
-        <div class="knob-group"
-          data-help-title="Calibration Dry / Wet Mix"
-          data-help="Blends smoothly from 0% (uncalibrated native headphone) to 100% (full flat or simulated target)."
-          data-help-tip="Double-click to reset to 100%">
-          <div class="knob-header">
-            <span>Mix</span>
-            <button id="drywet-val" class="mono knob-val editable-num" type="button" title="Click to type exact %">100%</button>
-          </div>
+        <button id="cal-toggle" class="led-switch on" data-help-title="Headphone Calibration Stage" data-help="Enables or bypasses your AutoEq flattening & headphone simulation while keeping custom Parametric EQ bands active."><span class="led-dot"></span>Cal</button>
+        <div class="knob-group" data-help-title="Calibration Dry / Wet Mix" data-help="Blends smoothly from 0% (uncalibrated native headphone) to 100% (full flat or simulated target)." data-help-tip="Double-click to reset to 100%">
+          <div class="knob-header"><span>Mix</span><button id="drywet-val" class="mono knob-val editable-num" type="button" title="Click to type exact %">100%</button></div>
           <input id="drywet-slider" class="slider-med" type="range" min="0" max="100" step="1" value="100" />
         </div>
-
-        <button id="eq-toggle" class="led-switch on"
-          data-help-title="Custom Parametric EQ Stage"
-          data-help="Enables or bypasses your custom Parametric EQ bands so you can A/B your tweaks against the pure flat base.">
-          <span class="led-dot"></span>EQ
+        <button id="eq-toggle" class="led-switch on" data-help-title="Custom Parametric EQ Stage" data-help="Enables or bypasses your custom Parametric EQ bands so you can A/B your tweaks against the pure flat base."><span class="led-dot"></span>EQ</button>
+        <button id="dock-headroom-btn" class="headroom-readout-btn" data-help-title="Uncompressed Calibration Headroom" data-help="Shows your active static calibration headroom (Custom Parametric EQ bands never duck the mix). Click to configure Headroom Mode in Audio Settings.">
+          <span style="font-size:9px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;">Headroom</span>
+          <span id="headroom-val" class="mono" style="font-size:11px;font-weight:600;color:var(--text);">0.0 dB</span>
         </button>
-
-        <button id="dock-headroom-btn" class="headroom-readout-btn"
-          data-help-title="Uncompressed Calibration Headroom"
-          data-help="Shows your active static calibration headroom (Custom Parametric EQ bands never duck the mix). Click to configure Headroom Mode in Audio Settings.">
-          <span style="font-size:9px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Headroom</span>
-          <span id="headroom-val" class="mono" style="font-size:11px; font-weight:600; color:var(--text);">0.0 dB</span>
-        </button>
-
-        <div class="knob-group"
-          data-help-title="Output Trim"
-          data-help="Fine-tune pure uncompressed output gain (-12 dB to +12 dB). No hidden limiter or compression."
-          data-help-tip="Double-click to reset to 0.0 dB">
-          <div class="knob-header">
-            <span>Trim</span>
-            <button id="trim-val" class="mono knob-val editable-num" type="button" title="Click to type exact dB">0.0 dB</button>
-          </div>
+        <div class="knob-group" data-help-title="Output Trim" data-help="Fine-tune pure uncompressed output gain (-12 dB to +12 dB). No hidden limiter or compression." data-help-tip="Double-click to reset to 0.0 dB">
+          <div class="knob-header"><span>Trim</span><button id="trim-val" class="mono knob-val editable-num" type="button" title="Click to type exact dB">0.0 dB</button></div>
           <input id="trim-slider" class="slider-med" style="width:66px;" type="range" min="-12" max="12" step="0.1" value="0" />
         </div>
       </div>
 
       <div class="dock-vdiv"></div>
 
-      <!-- PARAMETRIC EQ BANDS & ACTIONS (Merged into Bottom Dock — Option 01 Style) -->
       <div class="dock-bands-group">
         <div id="bands-pills" class="bands-pills dock-band-dots"></div>
-        <button id="add-band-btn" class="btn dock-add-band"
-          data-help-title="Add Parametric EQ Band"
-          data-help="Adds a new editable parametric band on top of your flat or simulated calibration base."
-          data-help-tip="Or double-click anywhere on the graph">+ Band</button>
-        <button id="clear-bands-btn" class="btn dock-subtle-pill"
-          data-help-title="Clear Parametric EQ"
-          data-help="Removes all custom Parametric EQ bands while keeping your headphone calibration active.">Clear</button>
-        <button id="quick-save-btn" class="btn dock-subtle-pill" style="color:var(--accent); font-weight:600;"
-          data-help-title="Save Preset to Memory"
-          data-help="Stores your current headphone, target/simulation, Headroom Mode, and Parametric EQ bands.">Save</button>
+        <button id="add-band-btn" class="btn dock-add-band" data-help-title="Add Parametric EQ Band" data-help="Adds a new editable parametric band on top of your flat or simulated calibration base." data-help-tip="Or double-click anywhere on the graph">+ Band</button>
+        <button id="clear-bands-btn" class="btn dock-subtle-pill" data-help-title="Clear Parametric EQ" data-help="Removes all custom Parametric EQ bands while keeping your headphone calibration active.">Clear</button>
+        <button id="quick-save-btn" class="btn dock-subtle-pill" style="color:var(--accent);font-weight:600;" data-help-title="Save Preset to Memory" data-help="Stores your current headphone, target/simulation, Headroom Mode, and Parametric EQ bands.">Save</button>
       </div>
 
       <div class="dock-vdiv"></div>
 
-      <!-- RIGHT: Dual Studio Meter (Analog VU Needle OR Horizontal dBTP/LUFS Bars) + Honest Clip Watch -->
-      <div class="meter-box" id="meter-box"
-        data-help-title="Studio Output Metering (Uncompressed)"
-        data-help="Click VU+TP / dBTP / LUFS to switch between Analog VU Needle, 4× True Peak bars, or Momentary LUFS bars. Click CLIP to trim cleanly.">
-        <!-- Stereo Twin Analog VU Needle Meters (Shown when VU+TP is active) -->
-        <div id="vu-analog-wrap" class="vu-analog-wrap">
-          <div class="vu-dial-box" aria-label="Left Analog VU Meter">
-            <svg class="vu-svg" viewBox="0 0 88 28">
-              <defs><clipPath id="vu-clip-l"><rect x="0" y="0" width="88" height="28" rx="5" /></clipPath></defs>
-              <g clip-path="url(#vu-clip-l)">
-                <text x="5" y="9" fill="currentColor" fill-opacity="0.48" font-size="6.5" font-weight="700">L</text>
-                <!-- Gentle Polar Arc (-38° to +14° neutral, +14° to +38° red overload) -->
-                <path d="M 18.1 24.9 A 42 42 0 0 1 54.2 17.3" fill="none" stroke="currentColor" stroke-opacity="0.32" stroke-width="1.2" stroke-linecap="round" />
-                <path d="M 54.8 17.4 A 42 42 0 0 1 69.9 24.9" fill="none" stroke="#fb7185" stroke-opacity="0.92" stroke-width="1.8" stroke-linecap="round" />
-                <!-- Radial Tick Marks -->
-                <line x1="20.5" y1="23.2" x2="18.6" y2="20.3" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9" />
-                <line x1="28.3" y1="19.1" x2="27.0" y2="15.8" stroke="currentColor" stroke-opacity="0.32" stroke-width="0.8" />
-                <line x1="36.7" y1="16.6" x2="36.1" y2="13.2" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.9" />
-                <line x1="45.5" y1="16.0" x2="45.6" y2="12.5" stroke="currentColor" stroke-opacity="0.32" stroke-width="0.8" />
-                <line x1="54.2" y1="17.3" x2="55.0" y2="13.9" stroke="#fb7185" stroke-opacity="0.85" stroke-width="1.0" />
-                <line x1="61.1" y1="19.6" x2="62.5" y2="16.4" stroke="#fb7185" stroke-opacity="0.65" stroke-width="0.8" />
-                <line x1="67.5" y1="23.2" x2="69.4" y2="20.3" stroke="#fb7185" stroke-opacity="0.9" stroke-width="0.9" />
-                <!-- Crisp Polar-Aligned Labels -->
-                <text x="15.5" y="18.2" text-anchor="middle" fill="currentColor" fill-opacity="0.52" font-size="5.6" font-weight="600">-20</text>
-                <text x="35.6" y="10.4" text-anchor="middle" fill="currentColor" fill-opacity="0.58" font-size="5.6" font-weight="600">-7</text>
-                <text x="55.6" y="11.2" text-anchor="middle" fill="#fb7185" font-size="5.8" font-weight="700">0</text>
-                <text x="72.5" y="18.2" text-anchor="middle" fill="#fb7185" font-size="5.6" font-weight="700">+3</text>
-                <!-- Clipped Precision Needle (Pivot below frame at 44, 58) -->
-                <line id="vu-needle-l" x1="44" y1="58" x2="44" y2="15" stroke="var(--text)" stroke-width="1.25" stroke-linecap="round" transform="rotate(-38 44 58)" />
-              </g>
-            </svg>
-          </div>
-          <div class="vu-dial-box" aria-label="Right Analog VU Meter">
-            <svg class="vu-svg" viewBox="0 0 88 28">
-              <defs><clipPath id="vu-clip-r"><rect x="0" y="0" width="88" height="28" rx="5" /></clipPath></defs>
-              <g clip-path="url(#vu-clip-r)">
-                <text x="5" y="9" fill="currentColor" fill-opacity="0.48" font-size="6.5" font-weight="700">R</text>
-                <path d="M 18.1 24.9 A 42 42 0 0 1 54.2 17.3" fill="none" stroke="currentColor" stroke-opacity="0.32" stroke-width="1.2" stroke-linecap="round" />
-                <path d="M 54.8 17.4 A 42 42 0 0 1 69.9 24.9" fill="none" stroke="#fb7185" stroke-opacity="0.92" stroke-width="1.8" stroke-linecap="round" />
-                <line x1="20.5" y1="23.2" x2="18.6" y2="20.3" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9" />
-                <line x1="28.3" y1="19.1" x2="27.0" y2="15.8" stroke="currentColor" stroke-opacity="0.32" stroke-width="0.8" />
-                <line x1="36.7" y1="16.6" x2="36.1" y2="13.2" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.9" />
-                <line x1="45.5" y1="16.0" x2="45.6" y2="12.5" stroke="currentColor" stroke-opacity="0.32" stroke-width="0.8" />
-                <line x1="54.2" y1="17.3" x2="55.0" y2="13.9" stroke="#fb7185" stroke-opacity="0.85" stroke-width="1.0" />
-                <line x1="61.1" y1="19.6" x2="62.5" y2="16.4" stroke="#fb7185" stroke-opacity="0.65" stroke-width="0.8" />
-                <line x1="67.5" y1="23.2" x2="69.4" y2="20.3" stroke="#fb7185" stroke-opacity="0.9" stroke-width="0.9" />
-                <text x="15.5" y="18.2" text-anchor="middle" fill="currentColor" fill-opacity="0.52" font-size="5.6" font-weight="600">-20</text>
-                <text x="35.6" y="10.4" text-anchor="middle" fill="currentColor" fill-opacity="0.58" font-size="5.6" font-weight="600">-7</text>
-                <text x="55.6" y="11.2" text-anchor="middle" fill="#fb7185" font-size="5.8" font-weight="700">0</text>
-                <text x="72.5" y="18.2" text-anchor="middle" fill="#fb7185" font-size="5.6" font-weight="700">+3</text>
-                <line id="vu-needle-r" x1="44" y1="58" x2="44" y2="15" stroke="var(--text)" stroke-width="1.25" stroke-linecap="round" transform="rotate(-38 44 58)" />
-              </g>
-            </svg>
-          </div>
-        </div>
-
-        <!-- Horizontal Stereo Bars (Shown when dBTP or LUFS is active) -->
+      <div class="meter-box" id="meter-box" data-help-title="Studio Output Metering (Uncompressed)" data-help="Click VU+TP / dBTP / LUFS to switch between Analog VU Needle, 4× True Peak bars, or Momentary LUFS bars. Click CLIP to trim cleanly.">
+        <div id="vu-analog-wrap" class="vu-analog-wrap"></div>
         <div id="meter-bars-wrap" class="meter-bars-wrap hidden">
           <div class="meter-row">
             <span class="mono" style="color:var(--text-muted)">L</span>
             <div class="meter-track"><div id="meter-l" class="meter-fill"></div><div id="meter-tp-l" class="meter-tp-tick"></div></div>
-            <span id="meter-l-db" class="mono" style="text-align:right; color:var(--text-secondary)">-∞</span>
+            <span id="meter-l-db" class="mono" style="text-align:right;color:var(--text-secondary)">-∞</span>
           </div>
           <div class="meter-row">
             <span class="mono" style="color:var(--text-muted)">R</span>
             <div class="meter-track"><div id="meter-r" class="meter-fill"></div><div id="meter-tp-r" class="meter-tp-tick"></div></div>
-            <span id="meter-r-db" class="mono" style="text-align:right; color:var(--text-secondary)">-∞</span>
+            <span id="meter-r-db" class="mono" style="text-align:right;color:var(--text-secondary)">-∞</span>
           </div>
         </div>
-
         <div class="meter-footer mono">
           <span id="engine-sr">48 kHz</span>
-          <button id="clip-fix-btn" class="clip-pill hidden"
-            data-help-title="True Peak Exceeded 0 dBTP — Click to Clean Trim"
-            data-help="Automatically reduces Output Trim by the exact overshoot so your audio stays 100% uncompressed and clip-free.">CLIP · Fix</button>
-          <button id="meter-mode-tag" class="meter-mode-tag" type="button"
-            data-help-title="Switch Output Metering Standard"
-            data-help="Click to cycle between Analog VU Needle (VU+TP), 4× True Peak bars (dBTP), and EBU R128 Momentary Loudness bars (LUFS).">VU+TP</button>
+          <button id="clip-fix-btn" class="clip-pill hidden" data-help-title="True Peak Exceeded 0 dBTP — Click to Clean Trim" data-help="Automatically reduces Output Trim by the exact overshoot so your audio stays 100% uncompressed and clip-free.">CLIP · Fix</button>
+          <button id="meter-mode-tag" class="meter-mode-tag" type="button" data-help-title="Switch Output Metering Standard" data-help="Click to cycle between Analog VU Needle (VU+TP), 4× True Peak bars (dBTP), and EBU R128 Momentary Loudness bars (LUFS).">VU+TP</button>
           <span id="engine-state">IDLE</span>
         </div>
       </div>
     </footer>
 
-    <!-- DEDICATED PHASE RESPONSE FOCUS BOTTOM DOCK (Shown ONLY when user clicks the top Phase ° pill!) -->
     <footer id="phase-focus-dock" class="dock horizon-dock phase-focus-dock hidden">
       <div class="phase-focus-badge">
-        <span class="phase-pill-dot"></span>
-        <span>Phase Focus</span>
-        <span id="phase-focus-engine" class="mono" style="color:var(--text-muted); font-weight:500;">Natural 2×</span>
+        <span class="phase-pill-dot"></span><span>Phase Focus</span>
+        <span id="phase-focus-engine" class="mono" style="color:var(--text-muted);font-weight:500;">Natural 2×</span>
       </div>
-
       <div class="dock-vdiv"></div>
-
       <div class="phase-focus-group">
-        <button id="dock-slope-toggle" class="led-switch" type="button"
-          data-help-title="Tonal Balance Tilt Slope"
-          data-help="Overlay a mastering target tilt slope (-3.0 or -4.5 dB/oct) over the live FFT.">
-          <span class="led-dot"></span>Tilt Slope
-        </button>
-        <select id="dock-slope-select" class="select-clean"
-          data-help-title="Mastering Tilt Slope"
-          data-help="Choose a reference tilt slope for tonal balance checking.">
-          <option value="-3">-3.0 dB/oct</option>
-          <option value="-4.5" selected>-4.5 dB/oct</option>
-          <option value="0">Flat (0 dB/oct)</option>
+        <button id="dock-slope-toggle" class="led-switch" type="button" data-help-title="Tonal Balance Tilt Slope" data-help="Overlay a mastering target tilt slope (-3.0 or -4.5 dB/oct) over the live FFT."><span class="led-dot"></span>Tilt Slope</button>
+        <select id="dock-slope-select" class="select-clean" data-help-title="Mastering Tilt Slope" data-help="Choose a reference tilt slope for tonal balance checking.">
+          <option value="-3">-3.0 dB/oct</option><option value="-4.5" selected>-4.5 dB/oct</option><option value="0">Flat (0 dB/oct)</option>
         </select>
       </div>
-
       <div class="dock-vdiv"></div>
-
-      <div class="corr-widget"
-        data-help-title="Stereo Phase Correlation (-1 to +1)"
-        data-help="+1.0 = Mono / In-Phase, +0.3..+0.9 = Healthy Wide Stereo, Below 0 = Phase Cancellation.">
-        <span class="mono" style="font-size:10.5px; color:var(--text-muted)">Corr</span>
-        <span class="mono" style="font-size:10px; color:var(--text-muted)">-1</span>
-        <div class="corr-track">
-          <div class="corr-center"></div>
-          <div id="corr-dot" class="corr-dot" style="left:100%"></div>
-        </div>
-        <span class="mono" style="font-size:10px; color:var(--text-muted)">+1</span>
+      <div class="corr-widget" data-help-title="Stereo Phase Correlation (-1 to +1)" data-help="+1.0 = Mono / In-Phase, +0.3..+0.9 = Healthy Wide Stereo, Below 0 = Phase Cancellation.">
+        <span class="mono" style="font-size:10.5px;color:var(--text-muted)">Corr</span>
+        <span class="mono" style="font-size:10px;color:var(--text-muted)">-1</span>
+        <div class="corr-track"><div class="corr-center"></div><div id="corr-dot" class="corr-dot" style="left:100%"></div></div>
+        <span class="mono" style="font-size:10px;color:var(--text-muted)">+1</span>
         <span id="corr-val" class="mono corr-val">+1.00</span>
       </div>
-
       <div class="dock-vdiv"></div>
-
-      <button id="phase-focus-done-btn" class="btn dock-subtle-pill" type="button" style="font-weight:600;">
-        ← General Dock
-      </button>
+      <button id="phase-focus-done-btn" class="btn dock-subtle-pill" type="button" style="font-weight:600;">← General Dock</button>
     </footer>
   </div>
 
-  <!-- SAVE PRESET MODAL -->
   <div id="preset-modal" class="modal-backdrop hidden">
     <div class="modal">
-      <div class="modal-title">
-        <span>Save Calibration Preset</span>
-        <button id="close-preset-modal" class="icon-btn">✕</button>
-      </div>
+      <div class="modal-title"><span>Save Calibration Preset</span><button id="close-preset-modal" class="icon-btn">✕</button></div>
       <div class="modal-body">
-        <div class="field-group">
-          <label class="field-label" for="preset-name-input">Preset Name</label>
-          <input id="preset-name-input" class="text-input" type="text" placeholder="e.g. Flat + 3dB 50Hz Low Shelf" />
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="preset-desc-input">Notes (optional)</label>
-          <input id="preset-desc-input" class="text-input" type="text" placeholder="e.g. Mixing reference for Shure SE215" />
-        </div>
-        <div id="preset-summary-box" class="mono" style="font-size:11px; color:var(--text-muted); background:var(--bg-input); border:1px solid var(--border); padding:8px 10px; border-radius:8px;"></div>
+        <div class="field-group"><label class="field-label" for="preset-name-input">Preset Name</label><input id="preset-name-input" class="text-input" type="text" placeholder="e.g. Flat + 3dB 50Hz Low Shelf" /></div>
+        <div class="field-group"><label class="field-label" for="preset-desc-input">Notes (optional)</label><input id="preset-desc-input" class="text-input" type="text" placeholder="e.g. Mixing reference for Shure SE215" /></div>
+        <div id="preset-summary-box" class="mono" style="font-size:11px;color:var(--text-muted);background:var(--bg-input);border:1px solid var(--border);padding:8px 10px;border-radius:8px;"></div>
       </div>
-      <div class="modal-footer">
-        <button id="cancel-preset-btn" class="btn">Cancel</button>
-        <button id="confirm-preset-btn" class="btn btn-primary">Save to Memory</button>
-      </div>
+      <div class="modal-footer"><button id="cancel-preset-btn" class="btn">Cancel</button><button id="confirm-preset-btn" class="btn btn-primary">Save to Memory</button></div>
     </div>
   </div>
 
-  <!-- MACOS SYSTEM-WIDE ROUTING GUIDE MODAL -->
   <div id="guide-modal" class="modal-backdrop hidden">
     <div class="modal">
-      <div class="modal-title">
-        <span>macOS System-Wide Audio Routing</span>
-        <button id="close-guide-modal" class="icon-btn">✕</button>
-      </div>
+      <div class="modal-title"><span>macOS System-Wide Audio Routing</span><button id="close-guide-modal" class="icon-btn">✕</button></div>
       <div class="modal-body">
         <p style="margin:0;">To calibrate <strong>Spotify, Apple Music, YouTube, and every app</strong> on your Mac:</p>
-        <ol style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:6px;">
-          <li>Install <strong>BlackHole 2ch</strong> via Terminal:
-            <div class="code-block" style="margin-top:4px;">brew install blackhole-2ch</div>
-          </li>
+        <ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;">
+          <li>Install <strong>BlackHole 2ch</strong> via Terminal:<div class="code-block" style="margin-top:4px;">brew install blackhole-2ch</div></li>
           <li>Allow <strong>Microphone</strong> permission in macOS <strong>System Settings → Privacy &amp; Security → Microphone</strong>.</li>
           <li>Set macOS <strong>Sound → Output</strong> to <strong>BlackHole 2ch</strong>, then select <strong>IN: BlackHole 2ch → OUT: Your Headphones</strong> and press <strong>Start DSP</strong>.</li>
         </ol>
       </div>
-      <div class="modal-footer">
-        <button id="ok-guide-btn" class="btn btn-primary">Got it</button>
-      </div>
+      <div class="modal-footer"><button id="ok-guide-btn" class="btn btn-primary">Got it</button></div>
     </div>
   </div>
 
-  <!-- DEDICATED 6-TAB APPLE-STYLE IN-APP SETTINGS VIEW (OPTION 01) -->
   <div id="settings-modal" class="modal-backdrop hidden">
     <div class="settings-modal">
       <nav class="settings-nav" role="tablist">
@@ -786,829 +429,43 @@
         <button class="settings-tab-btn" data-stab="general">General &amp; Data</button>
         <button class="settings-tab-btn" data-stab="about">Shortcuts &amp; About</button>
       </nav>
-
       <div class="settings-content">
-        <div class="settings-header">
-          <h3 id="settings-pane-title">Audio &amp; DSP</h3>
-          <button id="close-settings-btn" class="icon-btn" title="Close Settings (Esc)">✕</button>
-        </div>
-
+        <div class="settings-header"><h3 id="settings-pane-title">Audio &amp; DSP</h3><button id="close-settings-btn" class="icon-btn" title="Close Settings (Esc)">✕</button></div>
         <div class="settings-scroll">
-          <!-- TAB 1: AUDIO & DSP -->
-          <section id="spane-audio" class="settings-pane active">
-            <div class="settings-group-lbl">Mastering DSP Engine</div>
-            <div class="settings-inset-group">
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Studio Phase Engine</span>
-                  <span class="setting-desc">Natural 2× (96 kHz oversampled), Zero Latency (1× Vicanek), or Linear Phase (2049-tap FIR).</span>
-                </div>
-                <select id="settings-phase-select" class="select-clean">
-                  <option value="natural">Natural Analog (2×)</option>
-                  <option value="zero">Zero Latency (1×)</option>
-                  <option value="linear">Linear Phase (FIR)</option>
-                </select>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Uncompressed Headroom Mode</span>
-                  <span class="setting-desc">Smart Musical protects calibration peaks without ducking Parametric EQ bands. Zero limiting.</span>
-                </div>
-                <select id="loudness-mode-select" class="select-clean">
-                  <option value="smart" selected>Smart Musical</option>
-                  <option value="safe">Strict Peak</option>
-                  <option value="manual">Manual (0 dB)</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="settings-group-lbl">macOS System Audio Capture</div>
-            <div class="settings-inset-group">
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">System Audio Capture Mode</span>
-                  <span class="setting-desc">Direct Tap requires zero virtual drivers on macOS 14.2+. Manual lets you pick BlackHole 2ch.</span>
-                </div>
-                <select id="settings-capture-select" class="select-clean">
-                  <option value="tap">Direct Tap (No Driver)</option>
-                  <option value="manual">Manual / BlackHole</option>
-                </select>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">macOS System Audio Routing Guide</span>
-                  <span class="setting-desc">Permissions &amp; setup steps for Direct Tap or BlackHole 2ch.</span>
-                </div>
-                <button id="menu-guide-btn" class="btn">Open Guide</button>
-              </div>
-            </div>
-          </section>
-
-          <!-- TAB 2: APPEARANCE -->
-          <section id="spane-appearance" class="settings-pane">
-            <div class="settings-group-lbl">Theme &amp; Vibrancy</div>
-            <div class="settings-inset-group">
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Studio Theme Preset</span>
-                  <span class="setting-desc">Choose from 6 calibrated themes with automatic WCAG text legibility.</span>
-                </div>
-                <select id="theme-select" class="select-clean">
-                  <option value="obsidian">Obsidian Dark</option>
-                  <option value="macos">macOS Light</option>
-                  <option value="black">Black (OLED)</option>
-                  <option value="taupe">Warm Taupe</option>
-                  <option value="direct">Direct (Metering)</option>
-                  <option value="custom">Custom…</option>
-                </select>
-              </div>
-
-              <!-- Inline Custom Theme Editor (shown when Custom… is selected) -->
-              <div id="custom-theme-inline" class="hidden" style="display:flex; flex-direction:column; gap:10px; padding:12px 14px; border-bottom:1px solid var(--border);">
-                <div class="field-group">
-                  <div class="color-row">
-                    <label class="field-label" for="custom-bg-picker">Base Surface Color</label>
-                    <div class="color-input-wrap">
-                      <span id="custom-bg-hex" class="mono" style="font-size:11.5px; color:var(--text-muted);">#14161F</span>
-                      <input id="custom-bg-picker" class="color-picker" type="color" value="#14161f" />
-                    </div>
-                  </div>
-                  <div class="swatch-bar" id="bg-swatches">
-                    <button class="mini-swatch" data-bg="#12141c" style="background:#12141c"></button>
-                    <button class="mini-swatch" data-bg="#1c1517" style="background:#1c1517"></button>
-                    <button class="mini-swatch" data-bg="#0d1b1e" style="background:#0d1b1e"></button>
-                    <button class="mini-swatch" data-bg="#1c1726" style="background:#1c1726"></button>
-                    <button class="mini-swatch" data-bg="#ece8df" style="background:#ece8df"></button>
-                    <button class="mini-swatch" data-bg="#e6eef2" style="background:#e6eef2"></button>
-                  </div>
-                </div>
-
-                <div class="field-group">
-                  <div class="color-row">
-                    <label class="field-label" for="custom-accent-picker">Primary Accent Color</label>
-                    <div class="color-input-wrap">
-                      <span id="custom-accent-hex" class="mono" style="font-size:11.5px; color:var(--text-muted);">#FF6B35</span>
-                      <input id="custom-accent-picker" class="color-picker" type="color" value="#ff6b35" />
-                    </div>
-                  </div>
-                  <div class="swatch-bar" id="accent-swatches">
-                    <button class="mini-swatch" data-accent="#ff6b35" style="background:#ff6b35"></button>
-                    <button class="mini-swatch" data-accent="#a855f7" style="background:#a855f7"></button>
-                    <button class="mini-swatch" data-accent="#14b8a6" style="background:#14b8a6"></button>
-                    <button class="mini-swatch" data-accent="#eab308" style="background:#eab308"></button>
-                    <button class="mini-swatch" data-accent="#ec4899" style="background:#ec4899"></button>
-                    <button class="mini-swatch" data-accent="#3b82f6" style="background:#3b82f6"></button>
-                  </div>
-                </div>
-
-                <div class="field-group">
-                  <div class="color-row">
-                    <label class="field-label" for="custom-sat-slider">Reference Curve Saturation Correlation</label>
-                    <span id="custom-sat-val" class="mono" style="font-size:11.5px;">100%</span>
-                  </div>
-                  <input id="custom-sat-slider" type="range" min="35" max="135" value="100" style="width:100%; accent-color:var(--accent);" />
-                </div>
-
-                <div class="theme-preview-strip">
-                  <span style="color:var(--text); font-weight:600;">Derived Curves:</span>
-                  <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-raw)"></span>Raw</span>
-                  <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-sim)"></span>Target</span>
-                  <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-cal)"></span>Cal EQ</span>
-                  <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--color-custom)"></span>Custom</span>
-                  <span style="display:inline-flex; align-items:center; gap:4px;"><span class="swatch" style="background:var(--accent)"></span>Result</span>
-                </div>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Liquid Glass Window</span>
-                  <span class="setting-desc">Translucent frosted macOS vibrancy across the window and panels.</span>
-                </div>
-                <button id="toggle-glass-btn" class="mac-switch on" aria-label="Toggle Liquid Glass"></button>
-              </div>
-            </div>
-
-            <div class="settings-group-lbl">Window Behavior</div>
-            <div class="settings-inset-group">
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Auto-Hide Top Bar &amp; Traffic Lights</span>
-                  <span class="setting-desc">Hides the top glass bar and window buttons; hover the top edge to reveal them.</span>
-                </div>
-                <button id="toggle-autohide-top-btn" class="mac-switch" aria-label="Toggle Auto-Hide Top Bar"></button>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Minimize to Strip Metering Module</span>
-                  <span class="setting-desc">Clicking the yellow minimize button hides the Main Window and opens the floating Strip Window.</span>
-                </div>
-                <button id="toggle-min-strip-btn" class="mac-switch on" type="button" aria-label="Toggle Minimize to Strip Window"></button>
-              </div>
-            </div>
-
-            <div class="settings-group-lbl">MacBook Camera Notch (Dynamic Studio Island)</div>
-            <details id="notch-settings-accordion" class="settings-accordion" open>
-              <summary class="settings-accordion-head">
-                <div class="setting-info">
-                  <span class="setting-name">Dynamic Studio Island <span class="accordion-caret">▾</span></span>
-                  <span class="setting-desc">Blends into the MacBook Air/Pro camera notch with rotatable live meters (auto-hides on non-notch displays).</span>
-                </div>
-                <button id="settings-notch-enable-switch" class="mac-switch" type="button" aria-label="Toggle Dynamic Studio Island"></button>
-              </summary>
-              <div id="notch-settings-body" class="settings-accordion-body">
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Idle Appearance</span>
-                    <span class="setting-desc">Ambient Ears shows live spectral pulse &amp; LUFS beside the notch; Stealth stays invisible until triggered.</span>
-                  </div>
-                  <select id="settings-notch-idle" class="select-clean">
-                    <option value="ears" selected>Ambient Ears</option>
-                    <option value="stealth">Stealth (Hidden)</option>
-                  </select>
-                </div>
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Expand Trigger</span>
-                    <span class="setting-desc">Choose whether hovering or clicking the camera notch opens the Dynamic Island preview.</span>
-                  </div>
-                  <select id="settings-notch-trigger" class="select-clean">
-                    <option value="hover" selected>Hover to Show</option>
-                    <option value="click">Click to Show</option>
-                  </select>
-                </div>
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Default Preview Module</span>
-                    <span class="setting-desc">Rotate anytime inside the Island across 6 studio analyzers (no headphone name clutter).</span>
-                  </div>
-                  <select id="settings-notch-mod" class="select-clean">
-                    <option value="waveform" selected>HD Waveform</option>
-                    <option value="rta">32-Band RTA / FFT</option>
-                    <option value="spectrogram">Spectrogram</option>
-                    <option value="vu">Stereo Analog VU</option>
-                    <option value="eq">Reference EQ Curve</option>
-                    <option value="goniometer">Stereo Goniometer</option>
-                  </select>
-                </div>
-
-                <!-- Live Interactive Notch Model & Length/Width Sliders -->
-                <div class="notch-settings-preview-card">
-                  <div class="notch-prev-stage">
-                    <div class="notch-prev-menubar">
-                      <span> &nbsp;FlatLine</span>
-                      <span class="mono" style="opacity:0.65;">Preview</span>
-                    </div>
-                    <div class="notch-prev-wrap">
-                      <svg class="notch-shoulder" viewBox="0 0 12 12"><path d="M0 0 H12 V12 C12 5.4 6.6 0 0 0 Z" fill="#000000"/></svg>
-                      <div id="settings-notch-prev-box" class="notch-prev-box">
-                        <div class="notch-prev-cam"></div>
-                        <div class="notch-prev-ears">
-                          <span id="settings-notch-prev-tag" class="mono">WAVE</span>
-                          <span class="mono" style="color:#34d399;">-14.0 LUFS</span>
-                        </div>
-                        <div class="notch-prev-body">
-                          <div class="notch-prev-meter">Live Studio Preview</div>
-                          <div class="notch-prev-ctrls">
-                            <span>‹ WAVE ›</span>
-                            <span>ON · EQ · ⊞ · ⚙</span>
-                          </div>
-                        </div>
-                      </div>
-                      <svg class="notch-shoulder" viewBox="0 0 12 12"><path d="M0 0 H12 C5.4 0 0 5.4 0 12 V0 Z" fill="#000000"/></svg>
-                    </div>
-                  </div>
-                  <div class="notch-prev-toggle-row">
-                    <button id="settings-notch-prev-idle-btn" class="btn btn-sm" type="button">Preview Idle Ears</button>
-                    <button id="settings-notch-prev-exp-btn" class="btn btn-sm active" type="button">Preview Expanded</button>
-                  </div>
-                </div>
-
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Idle Ambient Ears Width</span>
-                    <span class="setting-desc">Resize how far the left/right Ambient Ears extend around the camera cutout (270–440 px).</span>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <input id="settings-notch-idle-w" class="slider-med" type="range" min="270" max="440" step="4" value="348" style="width:110px;" />
-                    <span id="settings-notch-idle-w-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">348px</span>
-                  </div>
-                </div>
-
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Expanded Island Width</span>
-                    <span class="setting-desc">Resize the expanded Dynamic Studio Island width for wider Waveform &amp; RTA inspection (380–620 px).</span>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <input id="settings-notch-exp-w" class="slider-med" type="range" min="380" max="620" step="4" value="484" style="width:110px;" />
-                    <span id="settings-notch-exp-w-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">484px</span>
-                  </div>
-                </div>
-              </div>
-            </details>
-          </section>
-
-          <!-- TAB 3: EQ & GRAPH -->
-          <section id="spane-graph" class="settings-pane">
-            <div class="settings-group-lbl">Parametric EQ Display</div>
-            <div class="settings-inset-group">
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Vertical Graph Scale</span>
-                  <span class="setting-desc">Choose vertical dB zoom range for the Parametric EQ display.</span>
-                </div>
-                <select id="settings-scale-select" class="select-clean mono">
-                  <option value="12">±12 dB</option>
-                  <option value="18" selected>±18 dB</option>
-                  <option value="24">±24 dB</option>
-                </select>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Phase Response Overlay (-180° ↔ +180°)</span>
-                  <span class="setting-desc">Shows live filter phase shift on the graph and adds the Phase ° focus pill.</span>
-                </div>
-                <button id="settings-phase-overlay-switch" class="mac-switch" type="button" aria-label="Toggle Phase Response Overlay"></button>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Tonal Balance Tilt Slope</span>
-                  <span class="setting-desc">Overlay a mastering reference tilt line over the spectrum.</span>
-                </div>
-                <div style="display:flex; align-items:center; gap:8px;">
-                  <select id="settings-slope-select" class="select-clean">
-                    <option value="-3">-3.0 dB/oct</option>
-                    <option value="-4.5" selected>-4.5 dB/oct</option>
-                    <option value="0">Flat (0 dB/oct)</option>
-                  </select>
-                  <button id="settings-slope-switch" class="mac-switch" type="button" aria-label="Toggle Tonal Balance Slope"></button>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-group-lbl">Live FFT Spectrum Analyzer</div>
-            <!-- Collapsible FFT Settings Accordion with Strict Parent-Anchored Dependency -->
-            <details id="fft-settings-dropdown" class="settings-accordion" open>
-              <summary class="settings-accordion-head">
-                <div class="setting-info">
-                  <span class="setting-name">Show Live FFT Spectrum <span class="accordion-caret">▾</span></span>
-                  <span class="setting-desc">Real-time RTA frequency spectrum, peak history, visual style, and speed.</span>
-                </div>
-                <button id="settings-fft-switch" class="mac-switch on" type="button" aria-label="Toggle Live FFT"></button>
-              </summary>
-              <div id="fft-sub-controls" class="settings-accordion-body">
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">FFT History Peaks (Peak Hold)</span>
-                    <span class="setting-desc">Traces the peak envelope across all frequencies.</span>
-                  </div>
-                  <button id="settings-peak-switch" class="mac-switch on" type="button" aria-label="Toggle Peak Hold"></button>
-                </div>
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">FFT History &amp; Response Speed</span>
-                    <span class="setting-desc">Adjust real-time spectrum smoothing and peak fall speed.</span>
-                  </div>
-                  <select id="settings-fft-speed" class="select-clean">
-                    <option value="slow">Slow</option>
-                    <option value="normal" selected>Normal</option>
-                    <option value="fast">Fast</option>
-                  </select>
-                </div>
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Strip RTA Visual Style</span>
-                    <span class="setting-desc">Choose how the 32-Band RTA displays frequency energy in Strip mode.</span>
-                  </div>
-                  <select id="settings-fft-style" class="select-clean">
-                    <option value="bars">Bars (1/3-Octave)</option>
-                    <option value="curve">Smooth Filled Curve</option>
-                    <option value="led">LED Segmented Rack</option>
-                    <option value="mirror">Mirrored Dual-Axis</option>
-                    <option value="ribbon">Line + Peak Ghost Ribbon</option>
-                  </select>
-                </div>
-              </div>
-            </details>
-          </section>
-
-          <!-- TAB 4: METERING & STRIP (DEDICATED HOME FOR OUTPUT METERS, WAVEFORM HD & 14 MODULES) -->
-          <section id="spane-strip" class="settings-pane">
-            <div class="settings-group-lbl">Output Metering &amp; Visual Thresholds</div>
-            <div class="settings-inset-group">
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Output Metering Standard</span>
-                  <span id="settings-meter-desc" class="setting-desc">Analog VU needle meter (300 ms ballistics) with toggle beneath, or Vertical 4× dBTP / EBU R128 LUFS bars.</span>
-                </div>
-                <select id="settings-meter-select" class="select-clean" style="min-width:190px;">
-                  <option value="vu_tp">Analog VU Needle + TP</option>
-                  <option value="true_peak">Vertical True Peak (4× dBTP)</option>
-                  <option value="lufs">Vertical Momentary LUFS (R128)</option>
-                </select>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">LUFS / 0 VU Threshold Line</span>
-                  <span class="setting-desc">Calibrates 0 VU on Twin Analog VU meters and draws the target threshold line on Vertical LUFS.</span>
-                </div>
-                <select id="settings-lufs-baseline" class="select-clean">
-                  <option value="-23">-23 LUFS (Broadcast)</option>
-                  <option value="-18">-18 LUFS (Classic 0 VU)</option>
-                  <option value="-16">-16 LUFS (Apple Music)</option>
-                  <option value="-14" selected>-14 LUFS (Streaming)</option>
-                  <option value="-12">-12 LUFS (Modern Pop)</option>
-                  <option value="-9">-9 LUFS (Loud Master)</option>
-                  <option value="-8">-8 LUFS (Ultra-Loud)</option>
-                </select>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">True Peak Ceiling Line (dBTP)</span>
-                  <span class="setting-desc">Draws a reference ceiling line on Vertical 4× dBTP bars for mastering headroom checks.</span>
-                </div>
-                <select id="settings-dbtp-ceiling" class="select-clean">
-                  <option value="-1" selected>-1.0 dBTP (Streaming Safe)</option>
-                  <option value="-0.3">-0.3 dBTP (Mastering)</option>
-                  <option value="0">0.0 dBTP (Digital Full Scale)</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="settings-group-lbl">Waveform HD Engine (60 FPS Audio-Rate)</div>
-            <details id="wf-settings-accordion" class="settings-accordion" open>
-              <summary class="settings-accordion-head">
-                <div class="setting-info">
-                  <span class="setting-name">Waveform HD Shapes &amp; Spectral Tuning <span class="accordion-caret">▾</span></span>
-                  <span id="settings-wf-shape-desc" class="setting-desc">Sub-millisecond positive/negative audio cycles at 1px precision for reading bass waves and sharp transients.</span>
-                </div>
-                <button id="settings-wf-enable-switch" class="mac-switch" type="button" aria-label="Toggle Waveform Module"></button>
-              </summary>
-              <div id="wf-settings-body" class="settings-accordion-body">
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">HD Waveform Mode (8 Audio-Rate Shapes)</span>
-                    <span class="setting-desc">Exclusive FlatLine Pro HD rendering modes for surgical mixing &amp; mastering analysis.</span>
-                  </div>
-                  <select id="settings-wf-shape" class="select-clean" style="min-width:210px;">
-                    <option value="bipolar_hd">1. Audio-Rate Bipolar (MiniMeters+ HD)</option>
-                    <option value="dual_hd">2. Dual-Envelope HD (Peak + RMS)</option>
-                    <option value="silk_hd">3. Silk Luminous Core</option>
-                    <option value="mastering_hd">4. Mastering Split (Peak + Shadow + Clip)</option>
-                    <option value="multiband_hd">5. Multiband 3-Layer HD</option>
-                    <option value="crest_hd">6. Crest &amp; Dynamics HD</option>
-                    <option value="ms_overlay_hd">7. Mid / Side Width Overlay</option>
-                    <option value="sub_iso_hd">8. Sub-Bass Isolation HD</option>
-                  </select>
-                </div>
-
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Channels &amp; Time Window</span>
-                    <span class="setting-desc">Mono, Stereo Split (L/R), or Mid/Side and scroll window (1 sec to 2 min).</span>
-                  </div>
-                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    <select id="settings-wf-channels" class="select-clean">
-                      <option value="mono">Mono (L+R)</option>
-                      <option value="stereo" selected>Stereo Split (L/R)</option>
-                      <option value="ms">Mid / Side (M/S)</option>
-                    </select>
-                    <select id="settings-wf-zoom" class="select-clean">
-                      <option value="1">1 sec</option>
-                      <option value="3" selected>3 sec</option>
-                      <option value="5">5 sec</option>
-                      <option value="15">15 sec</option>
-                      <option value="30">30 sec</option>
-                      <option value="60">1 min</option>
-                      <option value="120">2 min</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Visual Trim</span>
-                    <span class="setting-desc">Display amplitude gain (-12 to +18 dB) without changing audio volume.</span>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <input id="settings-wf-trim" class="slider-med" type="range" min="-12" max="18" step="1" value="0" style="width:110px;" />
-                    <span id="settings-wf-trim-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">0 dB</span>
-                  </div>
-                </div>
-
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Green / Mid Pop</span>
-                    <span class="setting-desc">Boosts vocal &amp; snare emerald-green presence in the 5-zone color engine.</span>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <input id="settings-wf-midpop" class="slider-med" type="range" min="0.5" max="2.5" step="0.05" value="1.3" style="width:110px;" />
-                    <span id="settings-wf-midpop-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">1.30×</span>
-                  </div>
-                </div>
-
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Pastel Luminosity</span>
-                    <span class="setting-desc">Lifts color brightness on pure black for crisp MiniMeters-style readability.</span>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <input id="settings-wf-pastel" class="slider-med" type="range" min="0" max="0.55" step="0.02" value="0.24" style="width:110px;" />
-                    <span id="settings-wf-pastel-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">0.24</span>
-                  </div>
-                </div>
-
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Color Contrast</span>
-                    <span class="setting-desc">Sharpens separation between Sub Red, Mid Green, High Cyan, and Air Violet.</span>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <input id="settings-wf-contrast" class="slider-med" type="range" min="0.6" max="2.4" step="0.05" value="1.45" style="width:110px;" />
-                    <span id="settings-wf-contrast-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">1.45</span>
-                  </div>
-                </div>
-              </div>
-            </details>
-
-            <div class="settings-group-lbl">Strip Modules &amp; Per-Module Colors</div>
-            <details id="strip-mods-accordion" class="settings-accordion">
-              <summary class="settings-accordion-head">
-                <div class="setting-info">
-                  <span class="setting-name">Configure Strip Modules (14 Modules) <span class="accordion-caret">▾</span></span>
-                  <span class="setting-desc">Toggle modules &amp; per-module colors (also accessible via ⊞ directly on the Strip).</span>
-                </div>
-              </summary>
-              <div class="settings-accordion-body">
-                <div class="setting-subrow">
-                  <div class="setting-info">
-                    <span class="setting-name">Global Color Preset (Non-Waveform)</span>
-                    <span id="settings-strip-color-desc" class="setting-desc">Apply one palette across RTA, Spectrogram, Goniometer &amp; Meters at once.</span>
-                  </div>
-                  <select id="settings-strip-color-select" class="select-clean">
-                    <option value="spectral_pro">FlatLine Pro (Spectral Core)</option>
-                    <option value="rgb">Linear RGB (MiniMeters)</option>
-                    <option value="dj3">3-Band Split (DJ)</option>
-                    <option value="thermal">Thermal / Inferno</option>
-                    <option value="greyscale">Greyscale</option>
-                    <option value="phosphor">Phosphor Scope</option>
-                    <option value="nordic">Nordic Ice</option>
-                    <option value="theme">Theme Sync</option>
-                    <option value="custom">Custom…</option>
-                  </select>
-                </div>
-                <div id="settings-strip-custom-colors" class="strip-custom-colors-row hidden">
-                  <label class="strip-color-pick"><span>Low</span><input id="strip-cust-low" type="color" value="#f43f5e" /></label>
-                  <label class="strip-color-pick"><span>Mid</span><input id="strip-cust-mid" type="color" value="#a855f7" /></label>
-                  <label class="strip-color-pick"><span>High</span><input id="strip-cust-high" type="color" value="#38bdf8" /></label>
-                  <label class="strip-color-pick"><span>Peak</span><input id="strip-cust-peak" type="color" value="#fde047" /></label>
-                </div>
-                <div id="settings-strip-modules-list" class="strip-modules-settings-list"></div>
-              </div>
-            </details>
-          </section>
-
-          <!-- TAB 5: GENERAL & DATA -->
-          <section id="spane-general" class="settings-pane">
-            <div class="settings-group-lbl">Guidance &amp; Export</div>
-            <div class="settings-inset-group">
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Interactive Help Hints (?)</span>
-                  <span class="setting-desc">Show contextual hover descriptions over every studio control.</span>
-                </div>
-                <button id="settings-help-switch" class="mac-switch on" aria-label="Toggle Help Hints"></button>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Export Parametric EQ (EqualizerAPO)</span>
-                  <span class="setting-desc">Download your active calibration + simulation + Parametric EQ chain as a universal .txt file.</span>
-                </div>
-                <button id="export-apo-btn" class="btn">Export .txt</button>
-              </div>
-
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">Backup Saved Presets</span>
-                  <span class="setting-desc">Download all saved presets as a JSON backup file.</span>
-                </div>
-                <button id="export-presets-btn" class="btn">Backup .json</button>
-              </div>
-            </div>
-          </section>
-
-          <!-- TAB 6: SHORTCUTS & ABOUT -->
-          <section id="spane-about" class="settings-pane">
-            <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div>
-            <div class="shortcut-grid">
-              <div class="shortcut-item"><span>Toggle Strip Metering</span><span class="kbd">⌘ ⇧ M</span></div>
-              <div class="shortcut-item"><span>Master Active / Bypass</span><span class="kbd">B</span></div>
-              <div class="shortcut-item"><span>Open Settings</span><span class="kbd">⌘ ,</span></div>
-              <div class="shortcut-item"><span>Spotlight Library</span><span class="kbd">⌘ K</span></div>
-              <div class="shortcut-item"><span>Play / Stop Standalone</span><span class="kbd">Space</span></div>
-              <div class="shortcut-item"><span>Add EQ Band</span><span class="kbd">Double-Click Graph</span></div>
-              <div class="shortcut-item"><span>Reset Any Control</span><span class="kbd">Double-Click</span></div>
-              <div class="shortcut-item"><span>Waveform Live Trim</span><span class="kbd">⌥ + Scroll</span></div>
-            </div>
-
-            <div class="settings-group-lbl" style="margin-top:6px;">About</div>
-            <div class="settings-inset-group">
-              <div class="setting-row">
-                <div class="setting-info">
-                  <span class="setting-name">FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.5</span></span>
-                  <span class="setting-desc">8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap</span>
-                </div>
-                <a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>
-              </div>
-            </div>
-          </section>
+          <section id="spane-audio" class="settings-pane active"></section>
+          <section id="spane-appearance" class="settings-pane"></section>
+          <section id="spane-graph" class="settings-pane"></section>
+          <section id="spane-strip" class="settings-pane"></section>
+          <section id="spane-general" class="settings-pane"></section>
+          <section id="spane-about" class="settings-pane"></section>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- ============================================================
-       COMPACT FLOATING STRIP WINDOW (Modular Pro Metering & Debug Strip)
-       ============================================================ -->
   <div id="strip-window" class="strip-window hidden" aria-label="FlatLine Reference Strip Window">
-    <!-- Horizontally scrollable modules track so pinned right actions NEVER clip off-screen -->
-    <div id="strip-modules-scroll" class="strip-modules-scroll">
-    <!-- Module: Reference EQ Preview (Final Result Curve Only — FFT Separated) -->
-    <div class="strip-mod strip-resizable strip-graph-box" data-strip-mod="eq" title="Reference EQ Preview (Final Result magnitude only)">
-      <div class="strip-mod-inner">
-        <canvas id="strip-eq-canvas"></canvas>
-        <span class="strip-canvas-tag">EQ</span>
-        <div class="strip-inline-bar">
-          <button id="strip-eq-scale-chip" class="strip-chip" type="button" title="Cycle EQ dB scale (±12 / ±18 / ±24 dB)">±18</button>
-        </div>
-      </div>
-      <div class="strip-mod-handle" data-resize-mod="eq" title="Drag to resize EQ Preview · Double-click to reset"><span class="strip-size-badge"></span></div>
-    </div>
-
-    <!-- Module: Dedicated 32-Band IEC 61260 1/3-Octave RTA / FFT -->
-    <div class="strip-mod strip-resizable strip-rta-box" data-strip-mod="rta" title="32-Band IEC 61260 1/3-Octave Hann-Windowed FFT RTA · Double-click to clear peaks">
-      <div class="strip-mod-inner">
-        <canvas id="strip-rta-canvas"></canvas>
-        <span class="strip-canvas-tag">RTA</span>
-        <div class="strip-inline-bar">
-          <button id="strip-rta-style-chip" class="strip-chip" type="button" title="Cycle FFT visual style (Bars / Curve / LED / Mirror / Ribbon)">Bars</button>
-          <button id="strip-rta-speed-chip" class="strip-chip" type="button" title="Cycle RTA history speed (Fast / Normal / Slow)">Norm</button>
-        </div>
-      </div>
-      <div class="strip-mod-handle" data-resize-mod="rta" title="Drag to resize 32-Band RTA · Double-click to reset"><span class="strip-size-badge"></span></div>
-    </div>
-
-    <!-- Module: Live Scrolling Spectrogram (Waterfall Heat-Map) -->
-    <div class="strip-mod strip-resizable strip-spec-box hidden" data-strip-mod="spectrogram" title="Live Scrolling Spectrogram · Scroll to adjust Contrast Floor (-60..-90 dB)">
-      <div class="strip-mod-inner">
-        <canvas id="strip-spectrogram-canvas"></canvas>
-        <span class="strip-canvas-tag">SPEC</span>
-        <div class="strip-inline-bar">
-          <button id="strip-spec-color-chip" class="strip-chip" type="button" title="Cycle Spectrogram palette (Thermal / Spectral / Greyscale)">Therm</button>
-        </div>
-      </div>
-      <div class="strip-mod-handle" data-resize-mod="spectrogram" title="Drag to resize Spectrogram · Double-click to reset"><span class="strip-size-badge"></span></div>
-    </div>
-
-    <!-- Module: 5-Mode Frequency-Aware Stereo Goniometer -->
-    <div class="strip-mod strip-gonio-box hidden" data-strip-mod="goniometer" title="5-Mode Stereo Goniometer · Scroll to trim zoom · Double-click to reset">
-      <div class="strip-mod-inner">
-        <canvas id="strip-goniometer-canvas"></canvas>
-        <div class="strip-inline-bar">
-          <button id="strip-gonio-mode-chip" class="strip-chip" type="button" title="Cycle 5 Goniometer modes (Classic / 3-Band / Polar Fan / Radar / Heatmap)">Phos</button>
-          <button id="strip-gonio-agc-chip" class="strip-chip active" type="button" title="Toggle LUFS-calibrated Auto-Gain">AGC</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Module: Per-Frequency Stereo Pan & Driver-Balance Field (L <-> R) -->
-    <div class="strip-mod strip-resizable strip-pan-box hidden" data-strip-mod="pan_field" title="Stereo Pan & Driver-Balance Field · Double-click to clear drift hold">
-      <div class="strip-mod-inner">
-        <canvas id="strip-pan-canvas"></canvas>
-        <span class="strip-canvas-tag">PAN</span>
-        <div class="strip-inline-bar">
-          <button id="strip-pan-hold-chip" class="strip-chip active" type="button" title="Toggle peak-drift hold line">Hold</button>
-        </div>
-      </div>
-      <div class="strip-mod-handle" data-resize-mod="pan_field" title="Drag to resize Stereo Pan Field · Double-click to reset"><span class="strip-size-badge"></span></div>
-    </div>
-
-    <!-- Module: Dual-Envelope & FlatLine Pro Spectral Core Scrolling Waveform -->
-    <div class="strip-mod strip-resizable strip-wave-box hidden" data-strip-mod="waveform" title="Dual-Envelope & Spectral RGB Waveform · Scroll to adjust live Visual Trim · Double-click to reset 0 dB">
-      <div class="strip-mod-inner">
-        <canvas id="strip-waveform-canvas"></canvas>
-        <span class="strip-canvas-tag">WAVE</span>
-        <div class="strip-inline-bar strip-inline-wf">
-          <select id="strip-wf-shape-sel" class="strip-chip strip-chip-select" title="Switch HD Waveform Color/Shape Profile (8 Modes)">
-            <option value="bipolar_hd">Bipolar HD</option>
-            <option value="dual_hd">Dual-Env HD</option>
-            <option value="silk_hd">Silk Core</option>
-            <option value="mastering_hd">Mastering</option>
-            <option value="multiband_hd">3-Band HD</option>
-            <option value="crest_hd">Crest Dyn</option>
-            <option value="ms_overlay_hd">M/S Width</option>
-            <option value="sub_iso_hd">Sub Iso</option>
-          </select>
-          <button id="strip-wf-trim-dec" class="strip-chip" type="button" title="Visual Trim −1 dB">−</button>
-          <button id="strip-wf-trim-val" class="strip-chip" type="button" title="Visual Trim · Double-click to reset 0 dB">0dB</button>
-          <button id="strip-wf-trim-inc" class="strip-chip" type="button" title="Visual Trim +1 dB">+</button>
-          <button id="strip-wf-zoom-chip" class="strip-chip" type="button" title="Cycle Waveform time window (1s–2m)">3s</button>
-          <button id="strip-wf-ch-chip" class="strip-chip" type="button" title="Cycle Waveform channels (Mono / Stereo / Mid-Side)">L·R</button>
-        </div>
-      </div>
-      <div class="strip-mod-handle" data-resize-mod="waveform" title="Drag to resize Waveform · Double-click to reset"><span class="strip-size-badge"></span></div>
-    </div>
-
-    <!-- Module: Live Impulse Response Debugger (Phase Engine Visualizer) -->
-    <div class="strip-mod strip-resizable strip-ir-box hidden" data-strip-mod="impulse" title="Impulse Response Debugger · Click to cycle Phase Engine (Natural 2× / Zero Lat / Linear FIR)">
-      <div class="strip-mod-inner" style="cursor:pointer;">
-        <canvas id="strip-impulse-canvas"></canvas>
-        <span class="strip-canvas-tag">IR</span>
-      </div>
-      <div class="strip-mod-handle" data-resize-mod="impulse" title="Drag to resize Impulse Response · Double-click to reset"><span class="strip-size-badge"></span></div>
-    </div>
-
-    <!-- Module: Adaptive Centered Stereo Twin Analog VU (Toggle Beneath) / Vertical dBTP & LUFS (Toggle Beside) -->
-    <div id="strip-meter-mod" class="strip-mod strip-resizable strip-meter-group meter-is-vu" data-strip-mod="meter">
-      <div id="strip-vu-wrap" class="strip-vu-canvas-box">
-        <canvas id="strip-vu-canvas"></canvas>
-      </div>
-
-      <div id="strip-bars-wrap" class="strip-vert-canvas-box hidden">
-        <canvas id="strip-vert-meter-canvas"></canvas>
-      </div>
-
-      <div id="strip-meter-ctrl-row" class="strip-meter-ctrl-row">
-        <button id="strip-meter-tag" class="meter-mode-tag" type="button" title="Cycle ANSI VU+TP / Vertical 4× dBTP / Vertical EBU R128 LUFS">VU+TP</button>
-        <button id="strip-lufs-base-chip" class="meter-mode-tag strip-base-tag" type="button" title="Cycle Threshold Line (-23..-8 LUFS or dBTP ceiling)">-14</button>
-        <button id="strip-clip-btn" class="clip-pill hidden" type="button" title="Click to clean trim clipping">CLIP</button>
-      </div>
-      <div class="strip-mod-handle" data-resize-mod="meter" title="Drag to resize Output Meter · Double-click to reset"><span class="strip-size-badge"></span></div>
-    </div>
-
-    <!-- Module: Studio Loudness Block (EBU R128 LUFS + 4× dBTP + PLR Dynamic Range) -->
-    <div class="strip-mod strip-loudness-block hidden" data-strip-mod="loudness" style="cursor:pointer;" title="ITU-R BS.1770-4 LUFS · 4× dBTP · PLR · Click to cycle LUFS target baseline">
-      <div class="strip-stat">
-        <span class="strip-stat-lbl">LUFS</span>
-        <span id="strip-lufs-val" class="mono strip-stat-val">-∞</span>
-      </div>
-      <div class="strip-stat">
-        <span class="strip-stat-lbl">dBTP</span>
-        <span id="strip-tp-val" class="mono strip-stat-val">-∞</span>
-      </div>
-      <div class="strip-stat">
-        <span class="strip-stat-lbl">PLR</span>
-        <span id="strip-plr-val" class="mono strip-stat-val">--</span>
-      </div>
-    </div>
-
-    <!-- Module: Stereo Phase Correlation (-1 to +1) -->
-    <div class="strip-mod strip-corr-group" data-strip-mod="corr" title="Pearson Stereo Phase Correlation (-1 out-of-phase to +1 mono)">
-      <div class="corr-track" style="width:48px;">
-        <div class="corr-center"></div>
-        <div id="strip-corr-dot" class="corr-dot" style="left:100%"></div>
-      </div>
-      <span id="strip-corr-val" class="mono corr-val" style="min-width:34px;">+1.00</span>
-    </div>
-
-    <!-- Module: Quick Mix & Trim Micro-Sliders -->
-    <div class="strip-mod strip-controls-mod hidden" data-strip-mod="controls">
-      <div class="strip-mini-ctrl" title="Calibration Mix (double-click slider to reset 100%)">
-        <span class="strip-stat-lbl">MIX</span>
-        <input id="strip-mix-slider" class="slider-med strip-micro-slider" type="range" min="0" max="100" step="1" value="100" />
-        <span id="strip-mix-val" class="mono strip-micro-val">100%</span>
-      </div>
-      <div class="strip-mini-ctrl" title="Output Trim (double-click slider to reset 0.0 dB)">
-        <span class="strip-stat-lbl">TRIM</span>
-        <input id="strip-trim-slider" class="slider-med strip-micro-slider" type="range" min="-12" max="12" step="0.1" value="0" />
-        <span id="strip-trim-val" class="mono strip-micro-val">0.0</span>
-      </div>
-    </div>
-
-    <!-- Module: Instant A/B & Phase Engine Switcher -->
-    <div class="strip-mod strip-ab-mod hidden" data-strip-mod="ab_phase">
-      <button id="strip-ab-btn" class="btn strip-mini-pill" type="button" title="Compare A / B state">A</button>
-      <button id="strip-phase-btn" class="btn strip-mini-pill" type="button" title="Cycle Phase Engine (Natural 2× / Zero Latency / Linear Phase)">NAT</button>
-    </div>
-
-    <!-- Module: Target / Simulation Quick Cycle -->
-    <div class="strip-mod strip-target-mod hidden" data-strip-mod="target">
-      <button id="strip-target-btn" class="btn strip-mini-pill strip-target-pill" type="button" title="Cycle Target: Flat / Harman / Warm / Bright / Sim">Flat 0 dB</button>
-    </div>
-
-    <!-- Module: Real-Time DSP & Latency Diagnostics HUD -->
-    <div class="strip-mod strip-dsp-hud hidden" data-strip-mod="dsp_hud" title="Real-Time DSP & Latency Diagnostics (Latency, CPU Load, Jitter & XRuns)">
-      <div class="strip-stat">
-        <span class="strip-stat-lbl">LAT</span>
-        <span id="strip-hud-lat" class="mono strip-stat-val">2.7ms</span>
-      </div>
-      <div class="strip-stat">
-        <span class="strip-stat-lbl">LOAD</span>
-        <span id="strip-hud-cpu" class="mono strip-stat-val">2.1%</span>
-      </div>
-      <div class="strip-stat">
-        <span class="strip-stat-lbl">XRUN</span>
-        <span id="strip-hud-xrun" class="mono strip-stat-val">0</span>
-      </div>
-      <div class="strip-hud-spark">
-        <canvas id="strip-hud-canvas"></canvas>
-      </div>
-    </div>
-    </div><!-- /#strip-modules-scroll -->
-
-    <!-- Always-Visible Pinned Right Actions: Profile/Preset Switcher + ON/OFF + Modules (⊞) + Pin + Expand -->
+    <div id="strip-modules-scroll" class="strip-modules-scroll"></div>
     <div class="strip-actions">
-      <button id="strip-profile-btn" class="btn strip-profile-pill" type="button" title="Switch Headphone Profile or Saved Preset">
-        <span id="strip-profile-label" class="strip-profile-text">Shure SE215</span>
-        <span class="strip-caret">▾</span>
-      </button>
+      <button id="strip-profile-btn" class="btn strip-profile-pill" type="button" title="Switch Headphone Profile or Saved Preset"><span id="strip-profile-label" class="strip-profile-text">Shure SE215</span><span class="strip-caret">▾</span></button>
       <button id="strip-bypass-btn" class="btn btn-master active strip-bypass-btn" type="button" title="Toggle Calibration ON/OFF">ON</button>
       <button id="strip-modules-btn" class="btn btn-icon strip-icon-btn" type="button" title="Toggle Strip Window Modules">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
-          <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
-          <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
-          <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
-        </svg>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
       </button>
       <button id="strip-pin-btn" class="btn btn-icon strip-icon-btn active-tool" type="button" title="Pin Always on Top">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path>
-        </svg>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
       </button>
       <button id="strip-expand-btn" class="btn strip-eq-toggle-btn active-tool" type="button" title="Toggle Main Studio EQ Window (⌘1)">EQ</button>
     </div>
-
-    <!-- Bottom Vertical Height Resize Handle (68px -> 200px) -->
-    <div id="strip-height-handle" class="strip-height-handle" title="Drag vertically to resize Strip Window height (68–200 px) · Double-click to reset">
-      <span id="strip-height-badge" class="strip-size-badge"></span>
-    </div>
+    <div id="strip-height-handle" class="strip-height-handle" title="Drag vertically to resize Strip Window height (68–200 px) · Double-click to reset"><span id="strip-height-badge" class="strip-size-badge"></span></div>
   </div>
 
-  <!-- ============================================================
-       MACBOOK CAMERA NOTCH — DYNAMIC STUDIO ISLAND (?view=notch)
-       ============================================================ -->
   <div id="notch-outer-wrap" class="notch-outer-wrap hidden">
     <svg class="notch-shoulder" viewBox="0 0 12 12" aria-hidden="true"><path d="M0 0 H12 V12 C12 5.4 6.6 0 0 0 Z" fill="#000000"/></svg>
     <div id="notch-island" class="notch-island ears" aria-label="FlatLine Dynamic Studio Island">
       <div class="notch-ears-row">
-        <div class="notch-ear-left">
-          <canvas id="notch-ear-bars" width="24" height="14"></canvas>
-          <span id="notch-ear-mod-tag" class="mono">WAVE</span>
-        </div>
-        <div class="notch-ear-right">
-          <span id="notch-ear-lufs" class="mono">-∞ LUFS</span>
-        </div>
+        <div class="notch-ear-left"><canvas id="notch-ear-bars" width="24" height="14"></canvas><span id="notch-ear-mod-tag" class="mono">WAVE</span></div>
+        <div class="notch-ear-right"><span id="notch-ear-lufs" class="mono">-∞ LUFS</span></div>
       </div>
-
       <div class="notch-body">
         <div class="notch-stage">
           <canvas id="notch-wave-canvas" class="notch-mod-canvas"></canvas>
@@ -1620,7 +477,6 @@
           <span id="notch-stage-tag" class="notch-stage-tag mono">HD WAVEFORM</span>
           <span id="notch-stage-tp" class="notch-stage-tp mono">-∞ dBTP</span>
         </div>
-
         <div class="notch-controls">
           <div class="notch-ctrl-group">
             <button id="notch-prev-mod" class="notch-btn notch-nav-btn" type="button" title="Previous Module">‹</button>
@@ -1639,16 +495,12 @@
     <svg class="notch-shoulder" viewBox="0 0 12 12" aria-hidden="true"><path d="M0 0 H12 C5.4 0 0 5.4 0 12 V0 Z" fill="#000000"/></svg>
   </div>
 
-  <!-- Web fallback popover for Strip Menus (native macOS uses NSMenu outside the 68px window) -->
   <div id="strip-web-popover" class="strip-web-popover hidden"></div>
-
-  <!-- Floating ? Help Hint Tooltip -->
   <div id="help-tooltip" class="help-tooltip" role="tooltip" aria-hidden="true">
     <div id="help-tooltip-title" class="help-tooltip-title"></div>
     <div id="help-tooltip-body" class="help-tooltip-body"></div>
     <div id="help-tooltip-tip" class="help-tooltip-tip hidden"></div>
   </div>
-
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 

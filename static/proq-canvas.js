@@ -1,38 +1,17 @@
 import { PLOT_FREQS, computeAllCurves, designBiquadSections, sectionsMagnitudeDb } from './dsp-web.js';
 
-export const BAND_COLORS = [
-  '#2dd4bf',
-  '#38bdf8',
-  '#fbbf24',
-  '#a78bfa',
-  '#fb7185',
-  '#4ade80',
-  '#f97316',
-  '#e879f9',
-];
-
+export const BAND_COLORS = ['#2dd4bf', '#38bdf8', '#fbbf24', '#a78bfa', '#fb7185', '#4ade80', '#f97316', '#e879f9'];
 const PAD = { left: 48, right: 24, top: 96, bottom: 108 };
 const STRIP_PAD = { left: 4, right: 4, top: 4, bottom: 4 };
-const LOG_MIN = Math.log10(20);
-const LOG_MAX = Math.log10(20000);
-
+const LOG_MIN = Math.log10(20), LOG_MAX = Math.log10(20000);
+const NO_GAIN_TYPES = ['low_cut', 'high_cut', 'notch', 'band_pass'];
 const FREQ_TICKS = [
-  [20, '20'],
-  [30, '30'],
-  [50, '50'],
-  [100, '100'],
-  [200, '200'],
-  [500, '500'],
-  [1000, '1k'],
-  [2000, '2k'],
-  [5000, '5k'],
-  [10000, '10k'],
-  [20000, '20k'],
+  [20, '20'], [30, '30'], [50, '50'], [100, '100'], [200, '200'],
+  [500, '500'], [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k'], [20000, '20k'],
 ];
 
 export function formatFreq(hz) {
-  if (hz >= 1000) return `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz`;
-  return `${Math.round(hz)} Hz`;
+  return hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz` : `${Math.round(hz)} Hz`;
 }
 
 export class ProQCanvas {
@@ -41,267 +20,206 @@ export class ProQCanvas {
     this.ctx = canvas.getContext('2d');
     this.cb = callbacks || {};
     this.compactMode = !!this.cb.compact;
-
     this.width = this.compactMode ? 188 : 800;
     this.height = this.compactMode ? 50 : 360;
     this.dpr = window.devicePixelRatio || 1;
-    this.dbRange = 18; // ±12, ±18, or ±24
-
-    this.state = null;
-    this.hoveredBandId = null;
-    this.draggingBandId = null;
-    this.cursorPos = null;
-    this.curves = null;
-    this._smoothSysBins = null;
-    this._smoothWebPre = null;
-    this._smoothWebPost = null;
-    this._peakSys = null;
-    this._peakSysHoldTs = null;
-    this._peakWeb = null;
-    this._peakWebHoldTs = null;
+    this.dbRange = 18;
+    this.state = this.curves = this.hoveredBandId = this.draggingBandId = null;
+    this._smoothSysBins = this._smoothWebPre = this._smoothWebPost = null;
+    this._peakSys = this._peakSysHoldTs = this._peakWeb = this._peakWebHoldTs = null;
     this._lastPeakFrameTs = performance.now();
-
-    if (!this.compactMode) {
-      this._bindEvents();
-    }
+    this._cssVars = null;
+    this._gridCanvas = null;
+    this._gridKey = '';
+    this._cachedDspRev = null;
+    this._cachedCurves = null;
+    this._cachedPhaseKey = '';
+    this._cachedPhaseDeg = null;
+    this._rect = null;
+    this._dragRafId = 0;
+    this._pendingDrag = null;
+    if (!this.compactMode) this._bindEvents();
     this.resize();
   }
 
-  _pad() {
-    return this.compactMode ? STRIP_PAD : PAD;
-  }
-
-  resetPeaks() {
-    this._peakSys = null;
-    this._peakSysHoldTs = null;
-    this._peakWeb = null;
-    this._peakWebHoldTs = null;
-  }
-
-  setDbRange(range) {
-    this.dbRange = range;
-  }
+  _pad() { return this.compactMode ? STRIP_PAD : PAD; }
+  setDbRange(range) { this.dbRange = range; this._gridKey = ''; }
+  invalidateTheme() { this._cssVars = null; this._gridKey = ''; }
+  resetPeaks() { this._peakSys = this._peakSysHoldTs = this._peakWeb = this._peakWebHoldTs = null; }
 
   resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
     const w = Math.max(this.compactMode ? 90 : 300, Math.round(rect.width));
     const h = Math.max(this.compactMode ? 36 : 200, Math.round(rect.height));
-    const dpr = window.devicePixelRatio || 1;
-    const pw = Math.round(w * dpr);
-    const ph = Math.round(h * dpr);
-    if (this.canvas.width === pw && this.canvas.height === ph && this.width === w && this.height === h) {
-      return;
-    }
-    this.width = w;
-    this.height = h;
-    this.dpr = dpr;
+    const dpr = window.devicePixelRatio || 1, pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    this._rect = this.canvas.getBoundingClientRect();
+    if (this.canvas.width === pw && this.canvas.height === ph && this.width === w && this.height === h) return;
+    Object.assign(this, { width: w, height: h, dpr });
     this.canvas.width = pw;
     this.canvas.height = ph;
-    // Immediately repaint synchronously so live macOS resizing never flashes black!
-    if (this.state) {
-      this.render(this.state, this._lastTelemetry || null);
-    }
+    this._gridKey = '';
+    this._rect = this.canvas.getBoundingClientRect();
+    if (this.state) this.render(this.state, this._lastTelemetry || null);
   }
 
   freqToX(freq) {
-    const p = this._pad();
-    const f = Math.max(20, Math.min(20000, freq));
-    const t = (Math.log10(f) - LOG_MIN) / (LOG_MAX - LOG_MIN);
-    return p.left + t * (this.width - p.left - p.right);
+    const p = this._pad(), f = Math.max(20, Math.min(20000, freq));
+    return p.left + ((Math.log10(f) - LOG_MIN) / (LOG_MAX - LOG_MIN)) * (this.width - p.left - p.right);
   }
-
   xToFreq(x) {
-    const p = this._pad();
-    const t = Math.max(0, Math.min(1, (x - p.left) / (this.width - p.left - p.right)));
+    const p = this._pad(), t = Math.max(0, Math.min(1, (x - p.left) / (this.width - p.left - p.right)));
     return Math.pow(10, LOG_MIN + t * (LOG_MAX - LOG_MIN));
   }
-
   dbToY(db) {
-    const p = this._pad();
-    const clamped = Math.max(-this.dbRange, Math.min(this.dbRange, db));
-    const t = (this.dbRange - clamped) / (2 * this.dbRange);
-    return p.top + t * (this.height - p.top - p.bottom);
+    const p = this._pad(), c = Math.max(-this.dbRange, Math.min(this.dbRange, db));
+    return p.top + ((this.dbRange - c) / (2 * this.dbRange)) * (this.height - p.top - p.bottom);
   }
-
   yToDb(y) {
-    const p = this._pad();
-    const t = (y - p.top) / (this.height - p.top - p.bottom);
+    const p = this._pad(), t = (y - p.top) / (this.height - p.top - p.bottom);
     return Math.max(-24, Math.min(24, this.dbRange - t * 2 * this.dbRange));
   }
 
   _getBandPos(band) {
-    const x = this.freqToX(band.freq);
-    const hasGain = !['low_cut', 'high_cut', 'notch', 'band_pass'].includes(band.type);
-    const y = this.dbToY(hasGain ? band.gain : 0);
-    return { x, y, hasGain };
+    const hasGain = !NO_GAIN_TYPES.includes(band.type);
+    return { x: this.freqToX(band.freq), y: this.dbToY(hasGain ? band.gain : 0), hasGain };
   }
-
   _hitTestBand(mx, my) {
-    if (!this.state || !this.state.customBands) return null;
-    let best = null;
-    let bestDist = 18;
+    if (!this.state?.customBands) return null;
+    let best = null, bestDist = 18;
     for (const band of this.state.customBands) {
-      const { x, y } = this._getBandPos(band);
-      const d = Math.hypot(mx - x, my - y);
-      if (d < bestDist) {
-        bestDist = d;
-        best = band;
-      }
+      const { x, y } = this._getBandPos(band), d = Math.hypot(mx - x, my - y);
+      if (d < bestDist) { bestDist = d; best = band; }
     }
     return best;
   }
+  _coords(e, useCached = false) {
+    const r = useCached && this._rect ? this._rect : this.canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
 
-  _getCanvasCoords(e) {
-    const rect = this.canvas.getBoundingClientRect();
-    return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    };
+  _flushDrag() {
+    this._dragRafId = 0;
+    if (!this._pendingDrag) return;
+    const { id, patch } = this._pendingDrag;
+    this._pendingDrag = null;
+    this.cb.onUpdateBand(id, patch);
   }
 
   _bindEvents() {
     this.canvas.addEventListener('pointerdown', (e) => {
       if (e.button === 2) return;
-      const { x, y } = this._getCanvasCoords(e);
-      const hit = this._hitTestBand(x, y);
-      if (hit) {
-        this.draggingBandId = hit.id;
-        this.canvas.setPointerCapture(e.pointerId);
-        this.cb.onSelectBand(hit.id);
-      } else {
-        this.cb.onSelectBand(null);
-      }
+      this._rect = this.canvas.getBoundingClientRect();
+      const { x, y } = this._coords(e, true), hit = this._hitTestBand(x, y);
+      if (hit) { this.draggingBandId = hit.id; this.canvas.setPointerCapture(e.pointerId); }
+      this.cb.onSelectBand(hit ? hit.id : null);
     });
-
     this.canvas.addEventListener('pointermove', (e) => {
-      const { x, y } = this._getCanvasCoords(e);
-      this.cursorPos = { x, y };
-
+      const { x, y } = this._coords(e, true);
       if (this.draggingBandId && this.state) {
         const band = this.state.customBands.find((b) => b.id === this.draggingBandId);
         if (band) {
-          const newFreq = Math.max(20, Math.min(20000, this.xToFreq(x)));
-          const hasGain = !['low_cut', 'high_cut', 'notch', 'band_pass'].includes(band.type);
-          const patch = { freq: Number(newFreq.toFixed(newFreq >= 1000 ? 0 : 1)) };
-          if (hasGain) {
-            patch.gain = Number(Math.max(-24, Math.min(24, this.yToDb(y))).toFixed(1));
-          }
-          this.cb.onUpdateBand(band.id, patch);
+          const nf = Math.max(20, Math.min(20000, this.xToFreq(x)));
+          const patch = { freq: Number(nf.toFixed(nf >= 1000 ? 0 : 1)) };
+          if (!NO_GAIN_TYPES.includes(band.type)) patch.gain = Number(Math.max(-24, Math.min(24, this.yToDb(y))).toFixed(1));
+          this._pendingDrag = { id: band.id, patch };
+          if (!this._dragRafId) this._dragRafId = requestAnimationFrame(() => this._flushDrag());
           this.canvas.style.cursor = 'grabbing';
         }
         return;
       }
-
       const hit = this._hitTestBand(x, y);
       this.hoveredBandId = hit ? hit.id : null;
       this.canvas.style.cursor = hit ? 'grab' : 'crosshair';
     });
-
     const endDrag = () => {
+      if (this._dragRafId) { cancelAnimationFrame(this._dragRafId); this._flushDrag(); }
       this.draggingBandId = null;
       this.canvas.style.cursor = this.hoveredBandId ? 'grab' : 'crosshair';
     };
     this.canvas.addEventListener('pointerup', endDrag);
     this.canvas.addEventListener('pointercancel', endDrag);
-    this.canvas.addEventListener('pointerleave', () => {
-      this.cursorPos = null;
-      if (!this.draggingBandId) this.hoveredBandId = null;
-    });
+    this.canvas.addEventListener('pointerleave', () => { if (!this.draggingBandId) this.hoveredBandId = null; });
 
-    // Double-click to spawn a new unlimited Pro-Q4 band at exact cursor position!
     this.canvas.addEventListener('dblclick', (e) => {
-      const { x, y } = this._getCanvasCoords(e);
+      const { x, y } = this._coords(e);
       if (x < PAD.left || x > this.width - PAD.right || y < PAD.top || y > this.height - PAD.bottom) return;
-
       const hit = this._hitTestBand(x, y);
       if (hit) {
-        // Double-clicking an existing node resets it to its normal/base point
-        const noGain = ['low_cut', 'high_cut', 'notch', 'band_pass'].includes(hit.type);
-        const defaultQ = ['low_shelf', 'high_shelf', 'low_cut', 'high_cut', 'tilt'].includes(hit.type) ? 0.71 : 1.2;
-        if (noGain) {
-          this.cb.onUpdateBand(hit.id, { q: defaultQ, slope: 12 }, 'Reset band to default Q / slope');
-        } else if (Math.abs(hit.gain) < 0.05) {
-          this.cb.onUpdateBand(hit.id, { gain: 0, q: defaultQ }, 'Reset band to 0.0 dB · base Q');
-        } else {
-          this.cb.onUpdateBand(hit.id, { gain: 0 }, 'Reset band gain to 0.0 dB');
-        }
+        const noGain = NO_GAIN_TYPES.includes(hit.type);
+        const defQ = ['low_shelf', 'high_shelf', 'low_cut', 'high_cut', 'tilt'].includes(hit.type) ? 0.71 : 1.2;
+        if (noGain) this.cb.onUpdateBand(hit.id, { q: defQ, slope: 12 }, 'Reset band to default Q / slope');
+        else if (Math.abs(hit.gain) < 0.05) this.cb.onUpdateBand(hit.id, { gain: 0, q: defQ }, 'Reset band to 0.0 dB · base Q');
+        else this.cb.onUpdateBand(hit.id, { gain: 0 }, 'Reset band gain to 0.0 dB');
         return;
       }
-
-      const freq = Number(this.xToFreq(x).toFixed(1));
-      const gain = Number(Math.max(-24, Math.min(24, this.yToDb(y))).toFixed(1));
-      let type = 'bell';
-      let q = 1.2;
-      if (freq < 65 && gain < -5) {
-        type = 'low_cut';
-        q = 0.71;
-      } else if (freq < 85) {
-        type = 'low_shelf';
-        q = 0.71;
-      } else if (freq > 9500) {
-        type = 'high_shelf';
-        q = 0.71;
-      }
-      this.cb.onAddBand({
-        type,
-        freq,
-        gain: type === 'low_cut' ? 0 : gain,
-        q,
-        slope: 12,
-      });
+      const freq = Number(this.xToFreq(x).toFixed(1)), gain = Number(Math.max(-24, Math.min(24, this.yToDb(y))).toFixed(1));
+      const type = freq < 65 && gain < -5 ? 'low_cut' : freq < 85 ? 'low_shelf' : freq > 9500 ? 'high_shelf' : 'bell';
+      this.cb.onAddBand({ type, freq, gain: type === 'low_cut' ? 0 : gain, q: type === 'bell' ? 1.2 : 0.71, slope: 12 });
     });
 
-    // Mouse wheel over a hovered or selected band adjusts Q smoothly!
-    this.canvas.addEventListener(
-      'wheel',
-      (e) => {
-        if (!this.state) return;
-        const { x, y } = this._getCanvasCoords(e);
-        const hit = this._hitTestBand(x, y);
-        const targetId = hit ? hit.id : this.state.selectedBandId;
-        if (!targetId) return;
-        const band = this.state.customBands.find((b) => b.id === targetId);
-        if (!band) return;
+    this.canvas.addEventListener('wheel', (e) => {
+      if (!this.state) return;
+      const { x, y } = this._coords(e), hit = this._hitTestBand(x, y);
+      const band = this.state.customBands.find((b) => b.id === (hit ? hit.id : this.state.selectedBandId));
+      if (!band) return;
+      e.preventDefault();
+      const factor = e.shiftKey ? 1.02 : 1.08;
+      const clampedQ = Number(Math.max(0.1, Math.min(18.0, e.deltaY < 0 ? band.q * factor : band.q / factor)).toFixed(2));
+      this.cb.onUpdateBand(band.id, { q: clampedQ });
+    }, { passive: false });
 
-        e.preventDefault();
-        const factor = e.shiftKey ? 1.02 : 1.08;
-        const nextQ = e.deltaY < 0 ? band.q * factor : band.q / factor;
-        const clampedQ = Number(Math.max(0.1, Math.min(18.0, nextQ)).toFixed(2));
-        this.cb.onUpdateBand(band.id, { q: clampedQ });
-      },
-      { passive: false }
-    );
-
-    // Right-click on band toggles bypass
     this.canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      const { x, y } = this._getCanvasCoords(e);
-      const hit = this._hitTestBand(x, y);
-      if (hit) {
-        this.cb.onUpdateBand(hit.id, { enabled: !hit.enabled });
-      }
+      const hit = this._hitTestBand(...Object.values(this._coords(e)));
+      if (hit) this.cb.onUpdateBand(hit.id, { enabled: !hit.enabled });
     });
   }
 
   _readCssVars() {
-    const s = getComputedStyle(document.documentElement);
-    const v = (name) => s.getPropertyValue(name).trim();
-    return {
-      graphBg: v('--bg-graph'),
-      gridLine: v('--grid-line'),
-      gridZero: v('--grid-zero'),
-      text: v('--text'),
-      muted: v('--text-muted'),
-      accent: v('--accent'),
-      raw: v('--color-raw'),
-      sim: v('--color-sim'),
-      cal: v('--color-cal'),
-      custom: v('--color-custom'),
-      specPre: v('--spectrum-pre'),
-      specPost: v('--spectrum-post'),
-      mono: v('--font-mono'),
-      ui: v('--font-ui'),
+    if (this._cssVars) return this._cssVars;
+    const s = getComputedStyle(document.documentElement), v = (n) => s.getPropertyValue(n).trim();
+    this._cssVars = {
+      graphBg: v('--bg-graph'), gridLine: v('--grid-line'), gridZero: v('--grid-zero'),
+      text: v('--text'), muted: v('--text-muted'), accent: v('--accent'),
+      raw: v('--color-raw'), sim: v('--color-sim'), cal: v('--color-cal'), custom: v('--color-custom'),
+      specPre: v('--spectrum-pre'), specPost: v('--spectrum-post'), mono: v('--font-mono'),
     };
+    return this._cssVars;
+  }
+
+  _ensureGridCanvas(c, isGlass) {
+    const key = `${this.width}|${this.height}|${this.dpr}|${this.dbRange}|${isGlass}|${c.gridLine}|${c.gridZero}|${c.text}|${c.muted}|${c.graphBg}`;
+    if (this._gridCanvas && this._gridKey === key) return this._gridCanvas;
+    if (!this._gridCanvas) this._gridCanvas = document.createElement('canvas');
+    const gc = this._gridCanvas;
+    gc.width = Math.round(this.width * this.dpr);
+    gc.height = Math.round(this.height * this.dpr);
+    const gctx = gc.getContext('2d'), p = this._pad();
+    gctx.save();
+    gctx.scale(this.dpr, this.dpr);
+    if (isGlass) gctx.clearRect(0, 0, this.width, this.height);
+    else { gctx.fillStyle = c.graphBg; gctx.fillRect(0, 0, this.width, this.height); }
+    gctx.font = `11px ${c.mono}`;
+    gctx.textBaseline = 'middle';
+    const dbStep = this.dbRange >= 18 ? 6 : 3;
+    for (let db = -this.dbRange; db <= this.dbRange; db += dbStep) {
+      const y = Math.round(this.dbToY(db)) + 0.5;
+      gctx.beginPath(); gctx.moveTo(p.left, y); gctx.lineTo(this.width - p.right, y);
+      gctx.strokeStyle = db === 0 ? c.gridZero : c.gridLine; gctx.lineWidth = 1;
+      gctx.setLineDash(db === 0 ? [4, 4] : []); gctx.stroke();
+      gctx.fillStyle = db === 0 ? c.text : c.muted; gctx.textAlign = 'right';
+      gctx.fillText(db > 0 ? `+${db}` : `${db}`, p.left - 8, y);
+    }
+    gctx.setLineDash([]);
+    for (const [hz, label] of FREQ_TICKS) {
+      const x = Math.round(this.freqToX(hz)) + 0.5;
+      gctx.beginPath(); gctx.moveTo(x, p.top); gctx.lineTo(x, this.height - p.bottom);
+      gctx.strokeStyle = c.gridLine; gctx.lineWidth = 1; gctx.stroke();
+      gctx.fillStyle = c.muted; gctx.textAlign = 'center'; gctx.fillText(label, x, this.height - p.bottom + 14);
+    }
+    gctx.restore();
+    this._gridKey = key;
+    return gc;
   }
 
   _drawCurve(values, color, lineWidth = 2, dash = [], fillAlpha = 0) {
@@ -309,12 +227,9 @@ export class ProQCanvas {
     ctx.save();
     ctx.beginPath();
     for (let i = 0; i < PLOT_FREQS.length; i++) {
-      const x = this.freqToX(PLOT_FREQS[i]);
-      const y = this.dbToY(values[i]);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      const x = this.freqToX(PLOT_FREQS[i]), y = this.dbToY(values[i]);
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
     }
-
     if (fillAlpha > 0) {
       ctx.save();
       const zeroY = this.dbToY(0);
@@ -326,198 +241,87 @@ export class ProQCanvas {
       ctx.fill();
       ctx.restore();
     }
-
-    ctx.strokeStyle = color;
-    ctx.lineWidth = lineWidth;
-    ctx.setLineDash(dash);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
+    ctx.strokeStyle = color; ctx.lineWidth = lineWidth; ctx.setLineDash(dash);
+    ctx.lineJoin = ctx.lineCap = 'round';
     ctx.stroke();
     ctx.restore();
   }
 
-  _getSpeedParams(speed) {
-    if (speed === 'fast') return { attack: 0.78, release: 0.36 };
-    if (speed === 'slow') return { attack: 0.11, release: 0.04 };
-    return { attack: 0.36, release: 0.14 }; // normal
-  }
-
   _smoothArray(target, cacheKey, speed) {
-    const { attack, release } = this._getSpeedParams(speed);
+    const [atk, rel] = speed === 'fast' ? [0.78, 0.36] : speed === 'slow' ? [0.11, 0.04] : [0.36, 0.14];
     let prev = this[cacheKey];
     if (!prev || prev.length !== target.length) {
-      prev = new Float32Array(target.length);
-      for (let i = 0; i < target.length; i++) {
-        prev[i] = isFinite(target[i]) ? target[i] : -96;
-      }
-      this[cacheKey] = prev;
+      prev = this[cacheKey] = Float32Array.from(target, (v) => (isFinite(v) ? v : -96));
       return prev;
     }
     for (let i = 0; i < target.length; i++) {
-      const v = isFinite(target[i]) ? target[i] : -96;
-      const pVal = isFinite(prev[i]) ? prev[i] : -96;
-      const a = v > pVal ? attack : release;
-      prev[i] = pVal + a * (v - pVal);
+      const v = isFinite(target[i]) ? target[i] : -96, pv = isFinite(prev[i]) ? prev[i] : -96;
+      prev[i] = pv + (v > pv ? atk : rel) * (v - pv);
     }
     return prev;
   }
 
-  _drawWebSpectrum(fftData, sampleRate, color, cacheKey, speed) {
-    if (!fftData || fftData.length === 0) return;
-    const smoothed = this._smoothArray(fftData, cacheKey, speed);
-    const ctx = this.ctx;
-    const p = this._pad();
-    const nyquist = sampleRate / 2;
-    const binHz = nyquist / smoothed.length;
-    const bottomY = this.height - p.bottom;
-    const plotH = Math.max(8, this.height - p.top - p.bottom);
-
-    ctx.save();
-    ctx.beginPath();
-    let started = false;
-    for (let i = 0; i < PLOT_FREQS.length; i += 2) {
-      const freq = PLOT_FREQS[i];
-      const idx = Math.min(smoothed.length - 1, Math.max(1, Math.round(freq / binHz)));
-      const db = Math.max(-96, Math.min(0, smoothed[idx]));
-      const norm = (db + 96) / 96; // 0..1
-      const x = this.freqToX(freq);
-      const y = bottomY - norm * plotH * 0.92;
-      if (!started) {
-        ctx.moveTo(x, bottomY);
-        ctx.lineTo(x, y);
-        started = true;
-      } else {
-        ctx.lineTo(x, y);
-      }
-    }
-    ctx.lineTo(this.freqToX(20000), bottomY);
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.fill();
-    // Crisp top contour so Live FFT stays clearly legible in both Light & Dark Liquid Glass
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.7;
-    ctx.lineWidth = 1.15;
-    ctx.stroke();
-    ctx.restore();
-  }
-
   _updatePeakHistory(current, peakKey, tsKey, mode, floorDb, nowMs, dtSec) {
-    let peaks = this[peakKey];
-    let holdTs = this[tsKey];
+    let peaks = this[peakKey], holdTs = this[tsKey];
     if (!peaks || peaks.length !== current.length) {
-      peaks = new Float32Array(current.length);
-      holdTs = new Float64Array(current.length);
-      for (let i = 0; i < current.length; i++) {
-        peaks[i] = isFinite(current[i]) ? current[i] : floorDb;
-        holdTs[i] = nowMs;
-      }
-      this[peakKey] = peaks;
-      this[tsKey] = holdTs;
+      peaks = this[peakKey] = Float32Array.from(current, (v) => (isFinite(v) ? v : floorDb));
+      this[tsKey] = new Float64Array(current.length).fill(nowMs);
       return peaks;
     }
-
-    const decayDb = dtSec * 4.8; // smooth ~4.8 dB/sec after 1.1s peak hold
+    const decayDb = dtSec * 4.8;
     for (let i = 0; i < current.length; i++) {
       const v = isFinite(current[i]) ? current[i] : floorDb;
-      if (v >= peaks[i]) {
-        peaks[i] = v;
-        holdTs[i] = nowMs;
-      } else if (mode === 'decay' && nowMs - holdTs[i] > 1100) {
-        peaks[i] = Math.max(v, peaks[i] - decayDb);
-      }
+      if (v >= peaks[i]) { peaks[i] = v; holdTs[i] = nowMs; }
+      else if (mode === 'decay' && nowMs - holdTs[i] > 1100) peaks[i] = Math.max(v, peaks[i] - decayDb);
     }
     return peaks;
   }
 
-  _drawWebPeakLine(peaks, sampleRate, color) {
-    if (!peaks || peaks.length === 0) return;
-    const ctx = this.ctx;
-    const p = this._pad();
-    const nyquist = sampleRate / 2;
-    const binHz = nyquist / peaks.length;
-    const bottomY = this.height - p.bottom;
-    const plotH = Math.max(8, this.height - p.top - p.bottom);
-
-    ctx.save();
+  // Unified spectrum path tracer for both Web Audio linear FFT and System log-spaced bins
+  _traceSpectrum(values, sampleRate, floorDb, isFill) {
+    const ctx = this.ctx, p = this._pad();
+    const bottomY = this.height - p.bottom, plotH = Math.max(8, this.height - p.top - p.bottom);
     ctx.beginPath();
-    let started = false;
-    for (let i = 0; i < PLOT_FREQS.length; i += 2) {
-      const freq = PLOT_FREQS[i];
-      const idx = Math.min(peaks.length - 1, Math.max(1, Math.round(freq / binHz)));
-      const db = Math.max(-96, Math.min(0, peaks[idx]));
-      const norm = (db + 96) / 96;
-      const x = this.freqToX(freq);
-      const y = bottomY - norm * plotH * 0.92;
-      if (!started) {
-        ctx.moveTo(x, y);
-        started = true;
-      } else {
-        ctx.lineTo(x, y);
+    if (sampleRate) {
+      const binHz = sampleRate / 2 / values.length;
+      for (let i = 0; i < PLOT_FREQS.length; i += 2) {
+        const freq = PLOT_FREQS[i], idx = Math.min(values.length - 1, Math.max(1, Math.round(freq / binHz)));
+        const norm = (Math.max(floorDb, Math.min(0, values[idx])) - floorDb) / -floorDb;
+        const x = this.freqToX(freq), y = bottomY - norm * plotH * 0.92;
+        if (i === 0) { if (isFill) { ctx.moveTo(x, bottomY); ctx.lineTo(x, y); } else ctx.moveTo(x, y); }
+        else ctx.lineTo(x, y);
       }
+      if (isFill) { ctx.lineTo(this.freqToX(20000), bottomY); ctx.closePath(); }
+    } else {
+      const n = values.length;
+      if (isFill) ctx.moveTo(p.left, bottomY);
+      for (let i = 0; i < n; i++) {
+        const freq = Math.pow(10, LOG_MIN + ((LOG_MAX - LOG_MIN) * i) / (n - 1));
+        const norm = (Math.max(floorDb, Math.min(0, values[i])) - floorDb) / -floorDb;
+        const x = this.freqToX(freq), y = bottomY - norm * plotH * 0.92;
+        !isFill && i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      if (isFill) { ctx.lineTo(this.width - p.right, bottomY); ctx.closePath(); }
     }
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.65;
-    ctx.lineWidth = 1.25;
-    ctx.lineJoin = 'round';
+  }
+
+  _drawSpectrum(data, color, cacheKey, speed, sampleRate = 0) {
+    if (!data?.length) return;
+    const smoothed = this._smoothArray(data, cacheKey, speed), ctx = this.ctx;
+    ctx.save();
+    this._traceSpectrum(smoothed, sampleRate, sampleRate ? -96 : -90, true);
+    ctx.fillStyle = color; ctx.fill();
+    ctx.strokeStyle = color; ctx.globalAlpha = sampleRate ? 0.7 : 0.72; ctx.lineWidth = sampleRate ? 1.15 : 1.2;
     ctx.stroke();
     ctx.restore();
   }
 
-  _drawSystemPeakLine(peaks, color) {
-    if (!peaks || peaks.length === 0) return;
+  _drawPeakLine(peaks, color, sampleRate = 0) {
+    if (!peaks?.length) return;
     const ctx = this.ctx;
-    const p = this._pad();
-    const bottomY = this.height - p.bottom;
-    const plotH = Math.max(8, this.height - p.top - p.bottom);
-    const n = peaks.length;
-
     ctx.save();
-    ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const freq = Math.pow(10, LOG_MIN + ((LOG_MAX - LOG_MIN) * i) / (n - 1));
-      const x = this.freqToX(freq);
-      const db = Math.max(-90, Math.min(0, peaks[i]));
-      const norm = (db + 90) / 90;
-      const y = bottomY - norm * plotH * 0.92;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.65;
-    ctx.lineWidth = 1.25;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  _drawSystemSpectrum(binsDb, color, speed) {
-    if (!binsDb || binsDb.length === 0) return;
-    const smoothed = this._smoothArray(binsDb, '_smoothSysBins', speed);
-    const ctx = this.ctx;
-    const p = this._pad();
-    const bottomY = this.height - p.bottom;
-    const plotH = Math.max(8, this.height - p.top - p.bottom);
-    const n = smoothed.length;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(p.left, bottomY);
-    for (let i = 0; i < n; i++) {
-      const freq = Math.pow(10, LOG_MIN + ((LOG_MAX - LOG_MIN) * i) / (n - 1));
-      const x = this.freqToX(freq);
-      const db = Math.max(-90, Math.min(0, smoothed[i]));
-      const norm = (db + 90) / 90;
-      const y = bottomY - norm * plotH * 0.92;
-      ctx.lineTo(x, y);
-    }
-    ctx.lineTo(this.width - p.right, bottomY);
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.72;
-    ctx.lineWidth = 1.2;
+    this._traceSpectrum(peaks, sampleRate, sampleRate ? -96 : -90, false);
+    ctx.strokeStyle = color; ctx.globalAlpha = 0.65; ctx.lineWidth = 1.25; ctx.lineJoin = 'round';
     ctx.stroke();
     ctx.restore();
   }
@@ -525,364 +329,202 @@ export class ProQCanvas {
   render(state, telemetry) {
     this.state = state;
     this._lastTelemetry = telemetry;
-    const ctx = this.ctx;
-    const c = this._readCssVars();
-    const curves = computeAllCurves(state, 48000);
+    const ctx = this.ctx, c = this._readCssVars(), p = this._pad();
+    const dspRev = state._dspRev;
+    let curves;
+    if (dspRev != null && dspRev === this._cachedDspRev && this._cachedCurves) {
+      curves = this._cachedCurves;
+    } else {
+      curves = computeAllCurves(state, 48000);
+      this._cachedCurves = curves;
+      this._cachedDspRev = dspRev ?? null;
+    }
     this.curves = curves;
+    const isGlass = document.body.classList.contains('glass-on');
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
-
-    // Background (transparent when Liquid Glass is active so frosted vibrancy shines through)
-    if (document.body.classList.contains('glass-on')) {
-      ctx.clearRect(0, 0, this.width, this.height);
-    } else {
-      ctx.fillStyle = c.graphBg;
-      ctx.fillRect(0, 0, this.width, this.height);
-    }
-
-    // Grid lines
-    const dbStep = this.dbRange >= 24 ? 6 : this.dbRange >= 18 ? 6 : 3;
     ctx.font = `11px ${c.mono}`;
     ctx.textBaseline = 'middle';
 
-    // Horizontal dB grid
-    const p = this._pad();
+    // Compact Strip Window mode: Reference EQ Preview only
     if (this.compactMode) {
+      if (isGlass) ctx.clearRect(0, 0, this.width, this.height);
+      else { ctx.fillStyle = c.graphBg; ctx.fillRect(0, 0, this.width, this.height); }
       const y0 = Math.round(this.dbToY(0)) + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(p.left, y0);
-      ctx.lineTo(this.width - p.right, y0);
-      ctx.strokeStyle = c.gridZero;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 3]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    } else {
-      for (let db = -this.dbRange; db <= this.dbRange; db += dbStep) {
-        const y = Math.round(this.dbToY(db)) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(p.left, y);
-        ctx.lineTo(this.width - p.right, y);
-        if (db === 0) {
-          ctx.strokeStyle = c.gridZero;
-          ctx.lineWidth = 1;
-          ctx.setLineDash([4, 4]);
-        } else {
-          ctx.strokeStyle = c.gridLine;
-          ctx.lineWidth = 1;
-          ctx.setLineDash([]);
-        }
-        ctx.stroke();
-
-        ctx.fillStyle = db === 0 ? c.text : c.muted;
-        ctx.textAlign = 'right';
-        ctx.fillText(db > 0 ? `+${db}` : `${db}`, p.left - 8, y);
-      }
-      ctx.setLineDash([]);
-
-      // Vertical frequency grid
-      for (const [hz, label] of FREQ_TICKS) {
-        const x = Math.round(this.freqToX(hz)) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(x, p.top);
-        ctx.lineTo(x, this.height - p.bottom);
-        ctx.strokeStyle = c.gridLine;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-
-        ctx.fillStyle = c.muted;
-        ctx.textAlign = 'center';
-        ctx.fillText(label, x, this.height - p.bottom + 14);
-      }
-    }
-
-    // Compact Strip Window mode: dedicated Reference EQ Preview ONLY (FFT separated into 32-Band RTA)
-    // Adapts to Strip Meter Color Palette & reveals dB/Hz scale labels when Strip Window is resized taller
-    if (this.compactMode) {
-      const stripPal = telemetry?.stripPalette;
-      const tall = this.height >= 92;
-      if (tall) {
-        ctx.save();
-        ctx.fillStyle = c.muted;
-        ctx.globalAlpha = 0.65;
-        ctx.font = `600 9.5px ${c.mono}`;
+      ctx.beginPath(); ctx.moveTo(p.left, y0); ctx.lineTo(this.width - p.right, y0);
+      ctx.strokeStyle = c.gridZero; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+      if (this.height >= 92) {
+        ctx.save(); ctx.fillStyle = c.muted; ctx.globalAlpha = 0.65; ctx.font = `600 9.5px ${c.mono}`;
         ctx.textAlign = 'left';
         ctx.fillText(`+${this.dbRange}`, p.left + 3, p.top + 12);
         ctx.fillText('0 dB', p.left + 3, this.dbToY(0) - 5);
         ctx.fillText(`-${this.dbRange}`, p.left + 3, this.height - p.bottom - 5);
         ctx.textAlign = 'center';
-        ctx.fillText('100', this.freqToX(100), this.height - p.bottom - 4);
-        ctx.fillText('1k', this.freqToX(1000), this.height - p.bottom - 4);
-        ctx.fillText('10k', this.freqToX(10000), this.height - p.bottom - 4);
+        for (const [hz, txt] of [[100, '100'], [1000, '1k'], [10000, '10k']]) ctx.fillText(txt, this.freqToX(hz), this.height - p.bottom - 4);
         ctx.restore();
       }
-      let outStroke = state.masterBypass ? c.raw : c.accent;
-      if (!state.masterBypass && stripPal && stripPal.id !== 'theme') {
-        const grad = ctx.createLinearGradient(p.left, 0, this.width - p.right, 0);
-        grad.addColorStop(0, stripPal.low);
-        grad.addColorStop(0.5, stripPal.mid);
-        grad.addColorStop(1, stripPal.high);
-        outStroke = grad;
+      const sp = telemetry?.stripPalette;
+      let stroke = state.masterBypass ? c.raw : c.accent;
+      if (!state.masterBypass && sp && sp.id !== 'theme') {
+        const g = ctx.createLinearGradient(p.left, 0, this.width - p.right, 0);
+        g.addColorStop(0, sp.low); g.addColorStop(0.5, sp.mid); g.addColorStop(1, sp.high);
+        stroke = g;
       }
-      this._drawCurve(curves.outputDb, outStroke, 2.2, [], 0.14);
+      this._drawCurve(curves.outputDb, stroke, 2.2, [], 0.14);
       ctx.restore();
       return curves;
     }
 
-    // Live FFT Spectrum Analyzer + History Peak Hold behind curves (Main Window)
-    const nowMs = performance.now();
-    const dtSec = Math.min(0.1, Math.max(0.001, (nowMs - this._lastPeakFrameTs) / 1000));
-    this._lastPeakFrameTs = nowMs;
+    // Main Window Grid (cached offscreen bitmap)
+    const gc = this._ensureGridCanvas(c, isGlass);
+    if (isGlass) ctx.clearRect(0, 0, this.width, this.height);
+    ctx.drawImage(gc, 0, 0, this.width, this.height);
 
+    // Live FFT Spectrum + Peak Hold
+    const nowMs = performance.now(), dtSec = Math.min(0.1, Math.max(0.001, (nowMs - this._lastPeakFrameTs) / 1000));
+    this._lastPeakFrameTs = nowMs;
     if (state.layers.spectrum && telemetry) {
-      const spd = state.fftSpeed || 'normal';
-      const pMode = state.fftPeakMode || 'decay';
+      const spd = state.fftSpeed || 'normal', pMode = state.fftPeakMode || 'decay';
       if (telemetry.mode === 'standalone' && telemetry.active) {
-        this._drawWebSpectrum(telemetry.preSpectrum, telemetry.sampleRate, c.specPre, '_smoothWebPre', spd);
-        this._drawWebSpectrum(telemetry.postSpectrum, telemetry.sampleRate, c.specPost, '_smoothWebPost', spd);
+        this._drawSpectrum(telemetry.preSpectrum, c.specPre, '_smoothWebPre', spd, telemetry.sampleRate);
+        this._drawSpectrum(telemetry.postSpectrum, c.specPost, '_smoothWebPost', spd, telemetry.sampleRate);
         if (state.layers.peakHold && telemetry.postSpectrum) {
-          const peaks = this._updatePeakHistory(telemetry.postSpectrum, '_peakWeb', '_peakWebHoldTs', pMode, -96, nowMs, dtSec);
-          this._drawWebPeakLine(peaks, telemetry.sampleRate, c.accent);
+          this._drawPeakLine(this._updatePeakHistory(telemetry.postSpectrum, '_peakWeb', '_peakWebHoldTs', pMode, -96, nowMs, dtSec), c.accent, telemetry.sampleRate);
         }
       } else if (telemetry.mode === 'system' && telemetry.running) {
-        this._drawSystemSpectrum(telemetry.spectrum, c.specPost, spd);
+        this._drawSpectrum(telemetry.spectrum, c.specPost, '_smoothSysBins', spd, 0);
         if (state.layers.peakHold && telemetry.spectrum) {
-          const peaks = this._updatePeakHistory(telemetry.spectrum, '_peakSys', '_peakSysHoldTs', pMode, -90, nowMs, dtSec);
-          this._drawSystemPeakLine(peaks, c.accent);
+          this._drawPeakLine(this._updatePeakHistory(telemetry.spectrum, '_peakSys', '_peakSysHoldTs', pMode, -90, nowMs, dtSec), c.accent, 0);
         }
       }
     }
 
-    // Tonal Balance Tilt Slope Guide (optional overlay over FFT)
+    // Tonal Balance Tilt Slope Guide
     if (state.tonalSlopeEnabled) {
       const slope = Number(state.tonalSlopeDbOct ?? -4.5);
-      const yA = this.dbToY(-2 + Math.log2(20 / 1000) * slope);
-      const yB = this.dbToY(-2 + Math.log2(20000 / 1000) * slope);
+      const yA = this.dbToY(-2 + Math.log2(20 / 1000) * slope), yB = this.dbToY(-2 + Math.log2(20000 / 1000) * slope);
       ctx.save();
-      ctx.strokeStyle = c.cal || '#a78bfa';
-      ctx.globalAlpha = 0.72;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 5]);
-      ctx.beginPath();
-      ctx.moveTo(this.freqToX(20), yA);
-      ctx.lineTo(this.freqToX(20000), yB);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = c.cal || '#a78bfa';
-      ctx.font = `10.5px ${c.mono}`;
-      ctx.textAlign = 'left';
+      ctx.strokeStyle = c.cal || '#a78bfa'; ctx.globalAlpha = 0.72; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.moveTo(this.freqToX(20), yA); ctx.lineTo(this.freqToX(20000), yB); ctx.stroke();
+      ctx.setLineDash([]); ctx.fillStyle = c.cal || '#a78bfa'; ctx.font = `10.5px ${c.mono}`; ctx.textAlign = 'left';
       const lblY = Math.max(PAD.top + 14, Math.min(this.height - PAD.bottom - 14, yA + (yB - yA) * 0.14 - 8));
       ctx.fillText(slope === 0 ? 'Tilt Flat (0 dB/oct)' : `Tilt ${slope.toFixed(1)} dB/oct`, this.freqToX(32), lblY);
       ctx.restore();
     }
 
-    // Highlight hovered or selected custom band individual curve
+    // Active Band Individual Fill
     const activeBandId = this.draggingBandId || this.hoveredBandId || state.selectedBandId;
     if (activeBandId && state.customEqEnabled) {
-      const bandIdx = state.customBands.findIndex((b) => b.id === activeBandId);
-      if (bandIdx >= 0) {
-        const band = state.customBands[bandIdx];
-        const bColor = BAND_COLORS[bandIdx % BAND_COLORS.length];
-        const sec = designBiquadSections(band.type, band.freq, band.gain, band.q, 48000, band.slope || 12);
-        const bDb = sectionsMagnitudeDb(sec, PLOT_FREQS, 48000);
-        this._drawCurve(bDb, bColor, 1.5, [], band.enabled ? 0.16 : 0.05);
+      const idx = state.customBands.findIndex((b) => b.id === activeBandId);
+      if (idx >= 0) {
+        const b = state.customBands[idx];
+        const sec = designBiquadSections(b.type, b.freq, b.gain, b.q, 48000, b.slope || 12);
+        this._drawCurve(sectionsMagnitudeDb(sec, PLOT_FREQS, 48000), BAND_COLORS[idx % BAND_COLORS.length], 1.5, [], b.enabled ? 0.16 : 0.05);
       }
     }
 
-    // Layer 1: Raw Measured Source Headphone Response
-    if (state.layers.raw && state.sourceFilters.length > 0) {
-      this._drawCurve(curves.rawDb, c.raw, 1.6, [6, 4], 0);
-    }
+    // Data-driven 5 EQ Curve Layers
+    const layers = [
+      [state.layers.raw && state.sourceFilters.length > 0, curves.rawDb, c.raw, 1.6, [6, 4], 0],
+      [state.layers.sim && (state.targetMode === 'simulate' ? state.simFilters.length > 0 : state.targetMode !== 'flat'), curves.simDb, c.sim, 1.8, [5, 3], 0],
+      [state.layers.cal && state.calibrationEnabled && !state.masterBypass, curves.calDb, c.cal, 1.35, [2, 3], 0],
+      [state.layers.custom && state.customEqEnabled && state.customBands.length > 0 && !state.masterBypass, curves.customDb, c.custom, 2.0, [], 0.08],
+      [state.layers.output, curves.outputDb, state.masterBypass ? c.raw : c.accent, state.phaseFocusMode ? 1.8 : 2.6, [], state.phaseFocusMode ? 0.05 : 0.11],
+    ];
+    for (const [on, vals, col, lw, dash, alpha] of layers) { if (on) this._drawCurve(vals, col, lw, dash, alpha); }
 
-    // Layer 2: Target / Simulated Headphone Signature
-    if (state.layers.sim && (state.targetMode === 'simulate' ? state.simFilters.length > 0 : state.targetMode !== 'flat')) {
-      this._drawCurve(curves.simDb, c.sim, 1.8, [5, 3], 0);
-    }
-
-    // Layer 3: Calibration + Simulation EQ Correction Curve
-    if (state.layers.cal && state.calibrationEnabled && !state.masterBypass) {
-      this._drawCurve(curves.calDb, c.cal, 1.35, [2, 3], 0);
-    }
-
-    // Layer 4: Custom Pro-Q4 EQ Curve
-    if (state.layers.custom && state.customEqEnabled && state.customBands.length > 0 && !state.masterBypass) {
-      this._drawCurve(curves.customDb, c.custom, 2.0, [], 0.08);
-    }
-
-    // Layer 5: Final Resulting Calibrated Output Curve
-    if (state.layers.output) {
-      const outColor = state.masterBypass ? c.raw : c.accent;
-      this._drawCurve(curves.outputDb, outColor, state.phaseFocusMode ? 1.8 : 2.6, [], state.phaseFocusMode ? 0.05 : 0.11);
-    }
-
-    // Layer 6: Phase Response Overlay (-180° to +180°)
+    // Phase Response Overlay (-180° to +180°, cached by _dspRev, glow without shadowBlur)
     if (state.phaseOverlayEnabled) {
       const isLinear = state.phaseMode === 'linear' || state.masterBypass;
-      const fsPhase = state.phaseMode === 'natural' ? 96000 : 48000;
-      const allSecs = [];
-      if (!isLinear) {
-        const wet = state.calibrationEnabled ? (state.dryWet ?? 100) / 100 : 0;
-        if (wet > 0.001) {
-          for (const f of state.sourceFilters || []) {
-            if (f.enabled === false) continue;
-            allSecs.push(...designBiquadSections(f.type, f.freq, (f.gain || 0) * wet, f.q || 1.0, fsPhase, f.slope || 12));
-          }
-          if (state.targetMode === 'simulate') {
-            for (const f of state.simFilters || []) {
-              if (f.enabled === false) continue;
-              allSecs.push(...designBiquadSections(f.type, f.freq, -(f.gain || 0) * wet, f.q || 1.0, fsPhase, f.slope || 12));
+      const pKey = `${dspRev}|${state.phaseMode}|${state.masterBypass}|${state.calibrationEnabled}|${state.customEqEnabled}|${state.targetMode}|${state.dryWet}`;
+      let phaseDeg = this._cachedPhaseDeg;
+      if (dspRev == null || !phaseDeg || this._cachedPhaseKey !== pKey) {
+        const fsPhase = state.phaseMode === 'natural' ? 96000 : 48000;
+        const allSecs = [];
+        if (!isLinear) {
+          const wet = state.calibrationEnabled ? (state.dryWet ?? 100) / 100 : 0;
+          const add = (list, scale) => {
+            for (const f of list || []) {
+              if (f.enabled !== false) allSecs.push(...designBiquadSections(f.type, f.freq, (f.gain || 0) * scale, f.q || 1.0, fsPhase, f.slope || 12));
+            }
+          };
+          if (wet > 0.001) { add(state.sourceFilters, wet); if (state.targetMode === 'simulate') add(state.simFilters, -wet); }
+          if (state.customEqEnabled) add(state.customBands, 1);
+        }
+        phaseDeg = new Float32Array(PLOT_FREQS.length);
+        for (let i = 0; i < PLOT_FREQS.length; i++) {
+          let rad = 0;
+          if (!isLinear && allSecs.length) {
+            const w = (2 * Math.PI * PLOT_FREQS[i]) / fsPhase, c1 = Math.cos(w), s1 = -Math.sin(w), c2 = Math.cos(2 * w), s2 = -Math.sin(2 * w);
+            for (const sec of allSecs) {
+              const nR = sec.b0 + sec.b1 * c1 + sec.b2 * c2, nI = sec.b1 * s1 + sec.b2 * s2;
+              const dR = 1 + sec.a1 * c1 + sec.a2 * c2, dI = sec.a1 * s1 + sec.a2 * s2;
+              rad += Math.atan2(nI * dR - nR * dI, nR * dR + nI * dI);
             }
           }
+          let deg = ((rad * 180) / Math.PI) % 360;
+          if (deg > 180) deg -= 360; if (deg < -180) deg += 360;
+          phaseDeg[i] = deg;
         }
-        if (state.customEqEnabled) {
-          for (const b of state.customBands || []) {
-            if (b.enabled === false) continue;
-            allSecs.push(...designBiquadSections(b.type, b.freq, b.gain || 0, b.q || 1.0, fsPhase, b.slope || 12));
-          }
-        }
+        this._cachedPhaseDeg = phaseDeg;
+        this._cachedPhaseKey = pKey;
       }
-
-      const degToY = (deg) => {
-        const clamped = Math.max(-180, Math.min(180, deg));
-        return p.top + ((180 - clamped) / 360) * (this.height - p.top - p.bottom);
-      };
-
-      // Subtle right-hand degree labels (+180°, +90°, 0°, -90°, -180°) — full window only
-      if (!this.compactMode) {
-        ctx.save();
-        ctx.font = `10px ${c.mono}`;
-        ctx.fillStyle = c.sim || '#f59e0b';
-        ctx.globalAlpha = 0.78;
-        ctx.textAlign = 'right';
-        for (const deg of [180, 90, 0, -90, -180]) {
-          ctx.fillText(`${deg > 0 ? '+' : ''}${deg}°`, this.width - p.right - 2, degToY(deg) - 7);
-        }
-        ctx.restore();
-      }
-
-      // Plot Phase Curve
+      const degToY = (deg) => p.top + ((180 - Math.max(-180, Math.min(180, deg))) / 360) * (this.height - p.top - p.bottom);
       ctx.save();
-      ctx.strokeStyle = c.sim || '#f59e0b';
+      ctx.font = `10px ${c.mono}`; ctx.fillStyle = c.sim || '#f59e0b'; ctx.globalAlpha = 0.78; ctx.textAlign = 'right';
+      for (const deg of [180, 90, 0, -90, -180]) ctx.fillText(`${deg > 0 ? '+' : ''}${deg}°`, this.width - p.right - 2, degToY(deg) - 7);
+      const tracePhase = () => {
+        ctx.beginPath();
+        let prevDeg = null;
+        for (let i = 0; i < PLOT_FREQS.length; i++) {
+          const deg = phaseDeg[i], x = this.freqToX(PLOT_FREQS[i]), y = degToY(deg);
+          i === 0 || (prevDeg !== null && Math.abs(deg - prevDeg) > 160) ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          prevDeg = deg;
+        }
+      };
+      ctx.strokeStyle = c.sim || '#f59e0b'; ctx.setLineDash(isLinear ? [5, 4] : []);
+      if (state.phaseFocusMode) {
+        ctx.lineWidth = 6.4; ctx.globalAlpha = 0.22; tracePhase(); ctx.stroke();
+      }
       ctx.lineWidth = state.phaseFocusMode ? 2.4 : 1.7;
       ctx.globalAlpha = state.phaseFocusMode ? 0.96 : 0.78;
-      ctx.setLineDash(isLinear ? [5, 4] : []);
-      if (state.phaseFocusMode) {
-        ctx.shadowColor = c.sim || '#f59e0b';
-        ctx.shadowBlur = 8;
-      }
-      ctx.beginPath();
-      let prevDeg = null;
-      for (let i = 0; i < PLOT_FREQS.length; i++) {
-        const freq = PLOT_FREQS[i];
-        let rad = 0;
-        if (!isLinear && allSecs.length) {
-          const w = (2 * Math.PI * freq) / fsPhase;
-          const c1 = Math.cos(w), s1 = -Math.sin(w);
-          const c2 = Math.cos(2 * w), s2 = -Math.sin(2 * w);
-          for (let s = 0; s < allSecs.length; s++) {
-            const sec = allSecs[s];
-            const nRe = sec.b0 + sec.b1 * c1 + sec.b2 * c2;
-            const nIm = sec.b1 * s1 + sec.b2 * s2;
-            const dRe = 1 + sec.a1 * c1 + sec.a2 * c2;
-            const dIm = sec.a1 * s1 + sec.a2 * s2;
-            rad += Math.atan2(nIm * dRe - nRe * dIm, nRe * dRe + nIm * dIm);
-          }
-        }
-        // Wrap cleanly to [-180, 180]
-        let deg = ((rad * 180) / Math.PI) % 360;
-        if (deg > 180) deg -= 360;
-        if (deg < -180) deg += 360;
-
-        const x = this.freqToX(freq);
-        const y = degToY(deg);
-        if (i === 0 || (prevDeg !== null && Math.abs(deg - prevDeg) > 160)) {
-          ctx.moveTo(x, y);
-        } else {
-          ctx.lineTo(x, y);
-        }
-        prevDeg = deg;
-      }
-      ctx.stroke();
+      tracePhase(); ctx.stroke();
       ctx.restore();
     }
 
-    // Render Parametric EQ Band Nodes (compact dots in Strip Window, full numbered nodes in main window)
-    if (state.customBands && state.customBands.length > 0) {
-      state.customBands.forEach((band, idx) => {
-        const { x, y } = this._getBandPos(band);
-        const bColor = BAND_COLORS[idx % BAND_COLORS.length];
-        if (this.compactMode) {
-          ctx.save();
-          ctx.globalAlpha = band.enabled && state.customEqEnabled && !state.masterBypass ? 0.95 : 0.35;
-          ctx.beginPath();
-          ctx.arc(x, y, 3.2, 0, Math.PI * 2);
-          ctx.fillStyle = bColor;
-          ctx.fill();
-          ctx.restore();
-          return;
-        }
-        const isSelected = band.id === state.selectedBandId;
-        const isHover = band.id === this.hoveredBandId || band.id === this.draggingBandId;
-        const radius = isSelected || isHover ? 9 : 7;
+    // Numbered Parametric EQ Band Nodes
+    (state.customBands || []).forEach((band, idx) => {
+      const { x, y } = this._getBandPos(band), bColor = BAND_COLORS[idx % BAND_COLORS.length];
+      const isSelected = band.id === state.selectedBandId;
+      const isHover = band.id === this.hoveredBandId || band.id === this.draggingBandId;
+      const radius = isSelected || isHover ? 9 : 7;
+      ctx.save();
+      ctx.globalAlpha = band.enabled && state.customEqEnabled && !state.masterBypass ? 1.0 : 0.4;
+      if (isSelected || band.solo) {
+        ctx.beginPath(); ctx.arc(x, y, radius + 5, 0, Math.PI * 2);
+        ctx.fillStyle = band.solo ? c.sim : bColor; ctx.globalAlpha = 0.24; ctx.fill();
+        ctx.globalAlpha = band.enabled ? 1.0 : 0.4;
+      }
+      ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = bColor; ctx.fill();
+      ctx.lineWidth = isSelected ? 2.2 : 1.5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+      ctx.fillStyle = '#090b10'; ctx.font = `700 10px ${c.mono}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(idx + 1), x, y + 0.5);
 
-        ctx.save();
-        ctx.globalAlpha = band.enabled && state.customEqEnabled && !state.masterBypass ? 1.0 : 0.4;
-
-        // Glow ring when selected / soloed
-        if (isSelected || band.solo) {
-          ctx.beginPath();
-          ctx.arc(x, y, radius + 5, 0, Math.PI * 2);
-          ctx.fillStyle = band.solo ? c.sim : bColor;
-          ctx.globalAlpha = 0.24;
-          ctx.fill();
-          ctx.globalAlpha = band.enabled ? 1.0 : 0.4;
-        }
-
-        // Main dot
-        ctx.beginPath();
-        ctx.arc(x, y, radius, 0, Math.PI * 2);
-        ctx.fillStyle = bColor;
-        ctx.fill();
-        ctx.lineWidth = isSelected ? 2.2 : 1.5;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke();
-
-        // Band number inside dot
-        ctx.fillStyle = '#090b10';
-        ctx.font = `700 10px ${c.mono}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(String(idx + 1), x, y + 0.5);
-
-        // Floating tooltip during drag or hover
-        if (isHover || (isSelected && this.draggingBandId === band.id)) {
-          const gTxt = ['low_cut', 'high_cut', 'notch', 'band_pass'].includes(band.type)
-            ? `${band.slope || 12}dB/oct`
-            : `${band.gain >= 0 ? '+' : ''}${band.gain.toFixed(1)} dB`;
-          const label = `${formatFreq(band.freq)} · ${gTxt} · Q ${band.q.toFixed(2)}`;
-          ctx.font = `600 11px ${c.mono}`;
-          const tw = ctx.measureText(label).width + 14;
-          const tx = Math.max(PAD.left + 4, Math.min(this.width - PAD.right - tw - 4, x - tw / 2));
-          const ty = y - 28 < PAD.top ? y + 18 : y - 32;
-
-          ctx.fillStyle = 'rgba(14, 16, 21, 0.9)';
-          ctx.strokeStyle = bColor;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.roundRect(tx, ty, tw, 22, 6);
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.fillStyle = '#f8fafc';
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, tx + 7, ty + 11.5);
-        }
-
-        ctx.restore();
-      });
-    }
+      if (isHover || (isSelected && this.draggingBandId === band.id)) {
+        const gTxt = NO_GAIN_TYPES.includes(band.type) ? `${band.slope || 12}dB/oct` : `${band.gain >= 0 ? '+' : ''}${band.gain.toFixed(1)} dB`;
+        const label = `${formatFreq(band.freq)} · ${gTxt} · Q ${band.q.toFixed(2)}`;
+        ctx.font = `600 11px ${c.mono}`;
+        const tw = ctx.measureText(label).width + 14;
+        const tx = Math.max(PAD.left + 4, Math.min(this.width - PAD.right - tw - 4, x - tw / 2));
+        const ty = y - 28 < PAD.top ? y + 18 : y - 32;
+        ctx.fillStyle = 'rgba(14, 16, 21, 0.9)'; ctx.strokeStyle = bColor; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(tx, ty, tw, 22, 6); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#f8fafc'; ctx.textAlign = 'left'; ctx.fillText(label, tx + 7, ty + 11.5);
+      }
+      ctx.restore();
+    });
 
     ctx.restore();
     return curves;
