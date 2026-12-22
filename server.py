@@ -269,6 +269,15 @@ async def telemetry_ws(ws: WebSocket) -> None:
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+@app.get("/api/manual")
+def get_manual_pdf() -> FileResponse:
+    base = Path(__file__).resolve().parent
+    for candidate in (base / "DSP_Industrial_Manual.pdf", base.parent / "DSP_Industrial_Manual.pdf"):
+        if candidate.is_file():
+            return FileResponse(str(candidate), media_type="application/pdf", filename="FlatLine-Reference-DSP-Manual.pdf")
+    raise HTTPException(status_code=404, detail="Manual PDF not found")
+
+
 @app.get("/")
 def root() -> FileResponse:
     return FileResponse(str(STATIC_DIR / "index.html"))

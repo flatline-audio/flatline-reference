@@ -32,12 +32,22 @@ echo "==> Compiling native Swift binaries (arm64-apple-macosx14.2)..."
 swiftc -O -target arm64-apple-macosx14.2 "$ROOT_DIR/macos/FlatLineTap.swift" -framework CoreAudio -framework Accelerate -framework Foundation -o "$BUILD_DIR/FlatLineTap"
 swiftc -O -target arm64-apple-macosx14.2 "$ROOT_DIR/macos/FlatLineApp.swift" -framework AppKit -framework WebKit -framework Foundation -o "$BUILD_DIR/FlatLineApp"
 
+echo "==> Building Industrial DSP Manual PDF (v${VERSION})..."
+if command -v weasyprint >/dev/null 2>&1 && [ -f "$ROOT_DIR/scripts/build_manual_pdf.py" ]; then
+  "$ROOT_DIR/.venv/bin/python" "$ROOT_DIR/scripts/build_manual_pdf.py" --version "$VERSION" || \
+    echo "WARNING: Manual PDF rebuild skipped (keeping existing PDF if present)."
+fi
+
 echo "==> Assembling ${APP_NAME}.app..."
 rm -rf "$APP_BUNDLE"
 BACKEND="$APP_BUNDLE/Contents/Resources/backend"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$BACKEND/data" "$BACKEND/static"
 cp "$BUILD_DIR/FlatLineApp" "$BUILD_DIR/FlatLineTap" "$APP_BUNDLE/Contents/MacOS/"
 cp "$BUILD_DIR/AppIcon.icns" "$BUILD_DIR/AppIconLight.icns" "$APP_BUNDLE/Contents/Resources/"
+if [ -f "$ROOT_DIR/DSP_Industrial_Manual.pdf" ]; then
+  cp "$ROOT_DIR/DSP_Industrial_Manual.pdf" "$APP_BUNDLE/Contents/Resources/DSP_Industrial_Manual.pdf"
+  cp "$ROOT_DIR/DSP_Industrial_Manual.pdf" "$BACKEND/DSP_Industrial_Manual.pdf"
+fi
 cp "$ROOT_DIR"/{server.py,dsp.py,autoeq.py,presets.py,requirements.txt} "$BACKEND/"
 cp -R "$ROOT_DIR/static/" "$BACKEND/static/"
 cp "$ROOT_DIR/data/INDEX.md" "$BACKEND/data/"

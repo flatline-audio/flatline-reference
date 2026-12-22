@@ -378,6 +378,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 makeMenuItem("Minimize", action: #selector(NSWindow.performMiniaturize(_:)), key: "m"),
                 makeMenuItem("Zoom", action: #selector(NSWindow.performZoom(_:))),
             ]),
+            ("Help", [
+                makeMenuItem("FlatLine Reference Manual (PDF)", action: #selector(openManualPDF)),
+            ]),
         ]
         for (title, items) in sections {
             let root = NSMenuItem()
@@ -537,6 +540,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
             case "closeSettings":
                 self.settingsWindow?.orderOut(nil)
+
+            case "openManual":
+                self.openManualPDF()
 
             case "setNotchIsland":
                 self.applyNotchWidths(body)
@@ -1068,6 +1074,25 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         guard let info = sender.representedObject as? [String: String],
               let kind = info["kind"], let id = info["id"] else { return }
         dispatchPopupSelect(kind: kind, id: id, preferStrip: false)
+    }
+
+    @objc private func openManualPDF() {
+        let fm = FileManager.default
+        if let resPath = Bundle.main.path(forResource: "DSP_Industrial_Manual", ofType: "pdf"),
+           fm.fileExists(atPath: resPath) {
+            NSWorkspace.shared.open(URL(fileURLWithPath: resPath))
+            return
+        }
+        if let rp = Bundle.main.resourcePath {
+            let backendPDF = (rp as NSString).appendingPathComponent("backend/DSP_Industrial_Manual.pdf")
+            if fm.fileExists(atPath: backendPDF) {
+                NSWorkspace.shared.open(URL(fileURLWithPath: backendPDF))
+                return
+            }
+        }
+        if let url = URL(string: "https://flatline-audio.github.io/DSP_Industrial_Manual.pdf") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     @objc private func showAbout() {

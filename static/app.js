@@ -187,7 +187,7 @@ function hydrateStaticDom() {
     $('spane-about').innerHTML = `
       <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div><div class="shortcut-grid">${shortcuts}</div>
       <div class="settings-group-lbl" style="margin-top:6px;">About</div>
-      <div class="settings-inset-group">${rowHtml('FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.9</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a>')}</div>`;
+      <div class="settings-inset-group">${rowHtml('FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.9</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
   }
   if ($('strip-modules-scroll') && !$('strip-modules-scroll').childElementCount) {
     const wfShapeOpts = optHtml([['bipolar_hd', 'Bipolar HD'], ['dual_hd', 'Dual-Env HD'], ['silk_hd', 'Silk Core'], ['mastering_hd', 'Mastering'], ['multiband_hd', '3-Band HD'], ['crest_hd', 'Crest Dyn'], ['ms_overlay_hd', 'M/S Width'], ['sub_iso_hd', 'Sub Iso']], 'bipolar_hd');
@@ -1845,6 +1845,13 @@ function bindAllEvents() {
   // Engine, exports, sidebar, AutoEq search & import
   on('mode-standalone', 'click', () => setEngineMode('standalone'));
   on('mode-system', 'click', () => setEngineMode('system'));
+  on('open-manual-btn', 'click', () => {
+    if (window.__FLATLINE_NATIVE_MACOS__ && window.webkit?.messageHandlers?.flatlineWindow) {
+      postNativeWindow({ action: 'openManual' });
+    } else {
+      window.open('/api/manual', '_blank', 'noopener');
+    }
+  });
   on('export-presets-btn', 'click', () => downloadFile(JSON.stringify(state.presets, null, 2), 'application/json', 'FlatLine_Reference_Presets_Backup.json', 'Exported Presets Backup (.json)'));
   on('export-apo-btn', 'click', async () => {
     try {
