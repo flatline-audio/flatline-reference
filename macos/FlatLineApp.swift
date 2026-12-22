@@ -57,6 +57,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var notchWebView: WKWebView?
     private var notchEnabled: Bool = false
     private var notchIdleMode: String = "ears"
+    private var notchIdleWidth: CGFloat = 348
+    private var notchExpWidth: CGFloat = 484
     private var serverProcess: Process?
     private var port: Int = 8765
     private var appVersion: String = "1.2.0"
@@ -543,11 +545,15 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             case "setNotchIsland":
                 let enabled = (body["enabled"] as? Bool) ?? false
                 let idle = (body["idleMode"] as? String) ?? self.notchIdleMode
+                if let iw = body["idleWidth"] as? Double { self.notchIdleWidth = CGFloat(max(270, min(440, iw))) }
+                if let ew = body["expWidth"] as? Double { self.notchExpWidth = CGFloat(max(380, min(620, ew))) }
                 self.setNotchIsland(enabled: enabled, idleMode: idle)
 
             case "setNotchExpanded":
                 let expanded = (body["expanded"] as? Bool) ?? false
                 let idle = (body["idleMode"] as? String) ?? self.notchIdleMode
+                if let iw = body["idleWidth"] as? Double { self.notchIdleWidth = CGFloat(max(270, min(440, iw))) }
+                if let ew = body["expWidth"] as? Double { self.notchExpWidth = CGFloat(max(380, min(620, ew))) }
                 self.notchIdleMode = idle
                 self.updateNotchFrame(expanded: expanded, idleMode: idle)
 
@@ -772,7 +778,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         if notchWindow == nil {
             let notchH: CGFloat = max(32, screen.safeAreaInsets.top)
-            let w: CGFloat = idleMode == "stealth" ? 184 : 352
+            // +24px accounts for left & right 12px concave Apple top-shoulder curves!
+            let w: CGFloat = (idleMode == "stealth" ? 184 : notchIdleWidth) + 24
             let rect = NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - notchH, width: w, height: notchH)
             let panel = NSPanel(
                 contentRect: rect,
@@ -787,6 +794,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
             let wv = makeConfiguredWebView(frame: NSRect(origin: .zero, size: rect.size))
+            wv.wantsLayer = true
+            wv.layer?.backgroundColor = NSColor.clear.cgColor
             panel.contentView = wv
             notchWindow = panel
             notchWebView = wv
@@ -806,8 +815,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return
         }
         let notchH: CGFloat = max(32, screen.safeAreaInsets.top)
-        let w: CGFloat = expanded ? 484 : (idleMode == "stealth" ? 184 : 352)
-        let h: CGFloat = expanded ? 156 : notchH
+        let w: CGFloat = (expanded ? notchExpWidth : (idleMode == "stealth" ? 184 : notchIdleWidth)) + 24
+        let h: CGFloat = expanded ? 176 : notchH
         let rect = NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - h, width: w, height: h)
         panel.setFrame(rect, display: true, animate: false)
         panel.orderFrontRegardless()
@@ -863,7 +872,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         sw.minSize = NSSize(width: 460, height: 68)
         sw.maxSize = NSSize(width: screenFrame.width - 8, height: 280)
         sw.level = stripAlwaysOnTop ? .floating : .normal
-        sw.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        // Keep Strip Window strictly on ONE macOS Desktop Space (no .canJoinAllSpaces!)
+        sw.collectionBehavior = []
         sw.appearance = window.appearance
         sw.delegate = self
         for bType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {

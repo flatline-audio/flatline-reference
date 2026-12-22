@@ -7,6 +7,7 @@ import {
   WAVEFORM_ZOOMS,
   WAVEFORM_HD_MODES,
   FFT_VISUAL_STYLES,
+  GONIOMETER_MODES,
   resolveStripPalette,
   computeBandEnergiesFromRta,
   RtaMeterCanvas,
@@ -327,9 +328,12 @@ const state = {
   notchIdleMode: localStorage.getItem('flatline_notch_idle_v1') || 'ears',
   notchTrigger: localStorage.getItem('flatline_notch_trigger_v1') || 'hover',
   notchModule: localStorage.getItem('flatline_notch_mod_v1') || 'waveform',
+  notchIdleWidth: Number(localStorage.getItem('flatline_notch_idle_w_v1') ?? 348),
+  notchExpWidth: Number(localStorage.getItem('flatline_notch_exp_w_v1') ?? 484),
   stripSpecFloorDb: Number(localStorage.getItem('flatline_strip_spec_floor_v1') ?? -75),
   stripGonioAutoGain: localStorage.getItem('flatline_strip_gonio_agc_v1') !== 'false',
   stripGonioGainDb: Number(localStorage.getItem('flatline_strip_gonio_gain_v1') ?? 0),
+  stripGonioMode: localStorage.getItem('flatline_strip_gonio_mode_v1') || 'classic',
   stripPanHold: localStorage.getItem('flatline_strip_pan_hold_v1') !== 'false',
   xrunOffset: 0,
   quickHeadphones: [],
@@ -821,6 +825,13 @@ function syncStripInlineChips() {
     $('strip-gonio-agc-chip').classList.toggle('active', state.stripGonioAutoGain);
     $('strip-gonio-agc-chip').textContent = state.stripGonioAutoGain ? 'AGC' : `${state.stripGonioGainDb >= 0 ? '+' : ''}${state.stripGonioGainDb}dB`;
   }
+  if ($('strip-gonio-mode-chip')) {
+    const gm = GONIOMETER_MODES.find((x) => x.id === state.stripGonioMode) || GONIOMETER_MODES[0];
+    $('strip-gonio-mode-chip').textContent = gm.short;
+  }
+  if ($('strip-wf-shape-sel')) {
+    $('strip-wf-shape-sel').value = state.wfShape;
+  }
   if ($('strip-pan-hold-chip')) {
     $('strip-pan-hold-chip').classList.toggle('active', state.stripPanHold);
   }
@@ -923,13 +934,34 @@ function syncParentDependencies() {
   ['settings-wf-shape', 'settings-wf-channels', 'settings-wf-zoom', 'settings-wf-trim', 'settings-wf-midpop', 'settings-wf-pastel', 'settings-wf-contrast'].forEach((id) => {
     if ($(id)) $(id).disabled = !wfOn;
   });
-  // 4. MacBook Notch Dynamic Island -> Idle / Trigger / Default Module
+  // 4. MacBook Notch Dynamic Island -> Idle / Trigger / Default Module / Widths
   const nOn = !!state.notchEnabled;
   $('settings-notch-enable-switch')?.classList.toggle('on', nOn);
   $('notch-settings-body')?.classList.toggle('is-disabled', !nOn);
-  ['settings-notch-idle', 'settings-notch-trigger', 'settings-notch-mod'].forEach((id) => {
+  ['settings-notch-idle', 'settings-notch-trigger', 'settings-notch-mod', 'settings-notch-idle-w', 'settings-notch-exp-w'].forEach((id) => {
     if ($(id)) $(id).disabled = !nOn;
   });
+}
+
+let settingsNotchPrevExpanded = true;
+function updateSettingsNotchPreview() {
+  const box = $('settings-notch-prev-box');
+  if (!box) return;
+  const def = NOTCH_MOD_ORDER.find((m) => m.id === state.notchModule) || NOTCH_MOD_ORDER[0];
+  if ($('settings-notch-prev-tag')) $('settings-notch-prev-tag').textContent = def.short;
+  box.classList.toggle('is-idle', !settingsNotchPrevExpanded);
+  box.classList.toggle('is-stealth', state.notchIdleMode === 'stealth');
+  const scale = 0.64;
+  const rawW = settingsNotchPrevExpanded
+    ? state.notchExpWidth
+    : (state.notchIdleMode === 'stealth' ? 184 : state.notchIdleWidth);
+  box.style.width = `${Math.round(rawW * scale)}px`;
+  $('settings-notch-prev-idle-btn')?.classList.toggle('active', !settingsNotchPrevExpanded);
+  $('settings-notch-prev-exp-btn')?.classList.toggle('active', settingsNotchPrevExpanded);
+  if ($('settings-notch-idle-w')) $('settings-notch-idle-w').value = String(state.notchIdleWidth);
+  if ($('settings-notch-idle-w-val')) $('settings-notch-idle-w-val').textContent = `${state.notchIdleWidth}px`;
+  if ($('settings-notch-exp-w')) $('settings-notch-exp-w').value = String(state.notchExpWidth);
+  if ($('settings-notch-exp-w-val')) $('settings-notch-exp-w-val').textContent = `${state.notchExpWidth}px`;
 }
 
 function syncNotchModuleUI() {
@@ -964,7 +996,13 @@ function syncNotchModuleUI() {
 function setNotchExpandedUI(expanded) {
   notchExpanded = !!expanded;
   $('notch-island')?.classList.toggle('expanded', notchExpanded);
-  postNativeWindow({ action: 'setNotchExpanded', expanded: notchExpanded, idleMode: state.notchIdleMode });
+  postNativeWindow({
+    action: 'setNotchExpanded',
+    expanded: notchExpanded,
+    idleMode: state.notchIdleMode,
+    idleWidth: state.notchIdleWidth,
+    expWidth: state.notchExpWidth,
+  });
   if (notchExpanded && notchCanvases) {
     requestAnimationFrame(() => Object.values(notchCanvases).forEach((c) => c?.resize?.()));
     setTimeout(() => Object.values(notchCanvases).forEach((c) => c?.resize?.()), 160);
@@ -991,9 +1029,24 @@ function applyNotchSettings(patch = {}, announce = false) {
     localStorage.setItem('flatline_notch_mod_v1', state.notchModule);
     if ($('settings-notch-mod')) $('settings-notch-mod').value = state.notchModule;
   }
+  if (patch.idleWidth !== undefined) {
+    state.notchIdleWidth = Math.max(270, Math.min(440, Math.round(Number(patch.idleWidth) || 348)));
+    localStorage.setItem('flatline_notch_idle_w_v1', String(state.notchIdleWidth));
+  }
+  if (patch.expWidth !== undefined) {
+    state.notchExpWidth = Math.max(380, Math.min(620, Math.round(Number(patch.expWidth) || 484)));
+    localStorage.setItem('flatline_notch_exp_w_v1', String(state.notchExpWidth));
+  }
   syncParentDependencies();
   syncNotchModuleUI();
-  postNativeWindow({ action: 'setNotchIsland', enabled: state.notchEnabled, idleMode: state.notchIdleMode });
+  updateSettingsNotchPreview();
+  postNativeWindow({
+    action: 'setNotchIsland',
+    enabled: state.notchEnabled,
+    idleMode: state.notchIdleMode,
+    idleWidth: state.notchIdleWidth,
+    expWidth: state.notchExpWidth,
+  });
   if (announce) {
     showToast(state.notchEnabled ? `Dynamic Studio Island ON (${state.notchIdleMode} · ${state.notchTrigger})` : 'Dynamic Studio Island OFF');
   }
@@ -1320,6 +1373,17 @@ function buildCustomStripMenuPayload() {
     { id: 'open_mod_colors', title: 'Customize Per-Module Colors…', kind: 'color_settings', keepOpen: false },
   ];
 
+  const gonioItems = [
+    { header: 'Stereo Goniometer Mode (5 Views)' },
+    ...GONIOMETER_MODES.map((g) => ({
+      id: g.id,
+      title: g.name,
+      checked: state.stripGonioMode === g.id,
+      radioGroup: 'gmod',
+      kind: 'gonio_mode',
+    })),
+  ];
+
   return {
     categories: [
       { id: 'analyzers', label: 'Analyzers', kind: 'modules', items: groupItems('analyzers') },
@@ -1329,6 +1393,7 @@ function buildCustomStripMenuPayload() {
       { sep: true },
       { id: 'waveform_opts', label: 'Waveform HD', kind: 'wf_shape', items: wfItems },
       { id: 'fft_opts', label: 'FFT / RTA Options', kind: 'rta_style', items: fftItems },
+      { id: 'gonio_opts', label: 'Goniometer Mode', kind: 'gonio_mode', items: gonioItems },
       { id: 'lufs_base', label: 'Output Metering', kind: 'lufs_baseline', items: lufsItems },
       { id: 'meter_color', label: 'Meter Color', kind: 'color', items: colorItems },
     ],
@@ -1514,6 +1579,14 @@ function handleStripPopupSelection(kind, id) {
     localStorage.setItem('flatline_strip_rta_speed_v1', id);
     syncStripInlineChips();
     showToast(`FFT History Speed: ${id}`);
+    return;
+  }
+  if (kind === 'gonio_mode') {
+    state.stripGonioMode = id;
+    localStorage.setItem('flatline_strip_gonio_mode_v1', id);
+    syncStripInlineChips();
+    const gm = GONIOMETER_MODES.find((g) => g.id === id);
+    showToast(`Goniometer: ${gm ? gm.name : id}`);
     return;
   }
   if (kind === 'tray_phase') {
@@ -2141,14 +2214,29 @@ function syncDspAll() {
 
   syncNativeTray();
   syncStripUI();
-  saveSessionState();
-  broadcastSync({ type: 'dsp_sync', masterBypass: state.masterBypass, dryWet: state.dryWet, outputGainDb: state.outputGainDb, phaseMode: state.phaseMode, targetMode: state.targetMode, sourceId: state.sourceProfile?.id || null, simId: state.simProfile?.id || null });
+  if (sessionReady) {
+    saveSessionState();
+    broadcastSync({
+      type: 'dsp_sync',
+      masterBypass: state.masterBypass,
+      dryWet: state.dryWet,
+      outputGainDb: state.outputGainDb,
+      phaseMode: state.phaseMode,
+      loudnessMode: state.loudnessMode,
+      targetMode: state.targetMode,
+      sourceId: state.sourceProfile?.id || null,
+      simId: state.simProfile?.id || null,
+    });
+  }
 
-  // Sync Python System-Wide CoreAudio DSP (debounced lightly during rapid dragging)
-  clearTimeout(dspSyncTimer);
-  dspSyncTimer = setTimeout(() => {
-    apiPost('/api/dsp/update', buildDspPayload()).catch(() => {});
-  }, 45);
+  // CRITICAL (v1.3.8): ONLY the authoritative Main Window pushes /api/dsp/update to CoreAudio!
+  // Prevents Strip, Settings, or Notch windows from ever sending stale 0 dB headroom spikes!
+  if (VIEW_MODE === 'main') {
+    clearTimeout(dspSyncTimer);
+    dspSyncTimer = setTimeout(() => {
+      apiPost('/api/dsp/update', buildDspPayload()).catch(() => {});
+    }, 45);
+  }
 }
 
 // ============================================================
@@ -2905,6 +2993,20 @@ function bindAllEvents() {
     { passive: false }
   );
 
+  $('strip-gonio-mode-chip')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const idx = GONIOMETER_MODES.findIndex((g) => g.id === state.stripGonioMode);
+    const next = GONIOMETER_MODES[(idx + 1) % GONIOMETER_MODES.length];
+    state.stripGonioMode = next.id;
+    localStorage.setItem('flatline_strip_gonio_mode_v1', next.id);
+    syncStripInlineChips();
+    showToast(`Goniometer: ${next.name}`);
+  });
+  $('strip-wf-shape-sel')?.addEventListener('change', (e) => {
+    e.stopPropagation();
+    applyWaveformSettings({ shape: e.target.value }, true);
+  });
+  $('strip-wf-shape-sel')?.addEventListener('click', (e) => e.stopPropagation());
   $('strip-gonio-agc-chip')?.addEventListener('click', (e) => {
     e.stopPropagation();
     state.stripGonioAutoGain = !state.stripGonioAutoGain;
@@ -3060,81 +3162,10 @@ function bindAllEvents() {
   });
   window.addEventListener('resize', () => {
     if (VIEW_MODE === 'notch') {
-    const active = telemetry?.mode === 'standalone' ? !!telemetry.active : !!telemetry?.running;
-    const bandEnergies = computeBandEnergiesFromRta(telemetry?.rta);
-    const lufs = telemetry?.lufs ?? -70;
-    const tp = telemetry?.mode === 'standalone'
-      ? Math.max(telemetry.tpL ?? -90, telemetry.tpR ?? -90)
-      : Math.max(telemetry?.tp_l ?? -90, telemetry?.tp_r ?? -90);
-    const isClip = (telemetry?.clipOverDb || telemetry?.clip_over_db || 0) > 0.05 || tp > -0.1;
-
-    // 1. Left Ear 5-bar spectral pulse
-    const eb = $('notch-ear-bars');
-    if (eb) {
-      const ectx = eb.getContext('2d');
-      ectx.clearRect(0, 0, eb.width, eb.height);
-      const cols = ['#ff4d5a', '#fbbf24', '#4ade80', '#38bdf8', '#e879f9'];
-      const bins = telemetry?.rta;
-      for (let i = 0; i < 5; i++) {
-        const bIdx = Math.min(31, i * 7 + 2);
-        const db = active && bins && isFinite(bins[bIdx]) ? bins[bIdx] : -80;
-        const norm = Math.max(0.08, Math.min(1, (db + 64) / 56));
-        const bh = Math.round(norm * 13);
-        ectx.fillStyle = cols[i];
-        ectx.fillRect(i * 4.6 + 0.5, 14 - bh, 3.0, bh);
+      if (notchCanvases) {
+        Object.values(notchCanvases).forEach((c) => c?.resize?.());
       }
-    }
-    // 2. Right Ear LUFS / CLIP flash
-    const lEl = $('notch-ear-lufs');
-    if (lEl) {
-      if (isClip) {
-        lEl.textContent = 'CLIP!';
-        lEl.classList.add('clip-alert');
-      } else {
-        lEl.textContent = active && lufs > -60 ? `${lufs.toFixed(1)} LUFS` : '-∞ LUFS';
-        lEl.classList.remove('clip-alert');
-      }
-    }
-    if ($('notch-stage-tp')) {
-      $('notch-stage-tp').textContent = active && tp > -60 ? `${tp.toFixed(1)} dBTP` : '-∞ dBTP';
-    }
-    if ($('notch-cal-btn')) {
-      $('notch-cal-btn').textContent = state.masterBypass ? 'OFF' : 'ON';
-      $('notch-cal-btn').classList.toggle('active-green', !state.masterBypass);
-    }
-
-    // 3. Render active rotated module when expanded
-    if (notchExpanded && notchCanvases) {
-      const mod = state.notchModule || 'waveform';
-      if (mod === 'waveform' && notchCanvases.waveform) {
-        const oL = telemetry?.mode === 'standalone' ? (telemetry.outL ?? -90) : (telemetry?.out_l ?? -90);
-        const oR = telemetry?.mode === 'standalone' ? (telemetry.outR ?? -90) : (telemetry?.out_r ?? -90);
-        const rL = telemetry?.mode === 'standalone' ? (telemetry.rmsL ?? -90) : (telemetry?.rms_l ?? -90);
-        const rR = telemetry?.mode === 'standalone' ? (telemetry.rmsR ?? -90) : (telemetry?.rms_r ?? -90);
-        notchCanvases.waveform.render(
-          { outL: oL, outR: oR, rmsL: rL, rmsR: rR, corr: telemetry?.corr ?? 1.0, isClip, wfSlices: telemetry?.wf_slices || null },
-          active,
-          getModulePalette('waveform'),
-          bandEnergies,
-          { channels: 'mono', zoomSec: 3, trimDb: state.wfTrimDb, shape: state.wfShape, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast, rtaBins: telemetry?.rta || null }
-        );
-      } else if (mod === 'rta' && notchCanvases.rta) {
-        notchCanvases.rta.render(telemetry?.rta, active, getModulePalette('rta'), state.stripRtaSpeed, state.stripRtaStyle);
-      } else if (mod === 'spectrogram' && notchCanvases.spectrogram) {
-        notchCanvases.spectrogram.render(telemetry?.rta, active, getModulePalette('spectrogram'), state.stripSpecFloorDb);
-      } else if (mod === 'vu' && notchCanvases.vu) {
-        const vuL = telemetry?.mode === 'standalone' ? (telemetry.vuL ?? -90) : (telemetry?.vu_l ?? -90);
-        const vuR = telemetry?.mode === 'standalone' ? (telemetry.vuR ?? -90) : (telemetry?.vu_r ?? -90);
-        notchCanvases.vu.render(vuL, vuR, getModulePalette('meter'), state.lufsBaseline);
-      } else if (mod === 'eq' && notchCanvases.eq) {
-        notchCanvases.eq.render(state, { ...(telemetry || {}), stripPalette: getModulePalette('eq') });
-      } else if (mod === 'goniometer' && notchCanvases.goniometer) {
-        notchCanvases.goniometer.render(telemetry?.vec, telemetry?.corr ?? 1.0, active, getModulePalette('goniometer'), bandEnergies, {
-          autoGain: state.stripGonioAutoGain, gainDb: state.stripGonioGainDb, lufsBaseline: state.lufsBaseline,
-        });
-      }
-    }
-  } else if (state.stripMode) {
+    } else if (state.stripMode) {
       // Sync height when user resizes native Strip Window vertically from macOS edges
       const h = Math.max(68, Math.min(200, Math.round(window.innerHeight)));
       if (Math.abs(h - state.stripHeight) >= 2) {
@@ -3263,6 +3294,22 @@ function bindAllEvents() {
   $('settings-notch-idle')?.addEventListener('change', (e) => applyNotchSettings({ idleMode: e.target.value }, true));
   $('settings-notch-trigger')?.addEventListener('change', (e) => applyNotchSettings({ trigger: e.target.value }, true));
   $('settings-notch-mod')?.addEventListener('change', (e) => applyNotchSettings({ module: e.target.value }, true));
+  $('settings-notch-idle-w')?.addEventListener('input', (e) => {
+    settingsNotchPrevExpanded = false;
+    applyNotchSettings({ idleWidth: Number(e.target.value) }, false);
+  });
+  $('settings-notch-exp-w')?.addEventListener('input', (e) => {
+    settingsNotchPrevExpanded = true;
+    applyNotchSettings({ expWidth: Number(e.target.value) }, false);
+  });
+  $('settings-notch-prev-idle-btn')?.addEventListener('click', () => {
+    settingsNotchPrevExpanded = false;
+    updateSettingsNotchPreview();
+  });
+  $('settings-notch-prev-exp-btn')?.addEventListener('click', () => {
+    settingsNotchPrevExpanded = true;
+    updateSettingsNotchPreview();
+  });
 
   // Native macOS dragging for Independent Settings Window (header & sidebar empty space)
   document.querySelectorAll('.settings-header, .settings-nav').forEach((el) => {
@@ -4303,7 +4350,7 @@ function tickFrame() {
         notchCanvases.eq.render(state, { ...(telemetry || {}), stripPalette: getModulePalette('eq') });
       } else if (mod === 'goniometer' && notchCanvases.goniometer) {
         notchCanvases.goniometer.render(telemetry?.vec, telemetry?.corr ?? 1.0, active, getModulePalette('goniometer'), bandEnergies, {
-          autoGain: state.stripGonioAutoGain, gainDb: state.stripGonioGainDb, lufsBaseline: state.lufsBaseline,
+          autoGain: state.stripGonioAutoGain, gainDb: state.stripGonioGainDb, lufsBaseline: state.lufsBaseline, mode: state.stripGonioMode,
         });
       }
     }
@@ -4323,6 +4370,7 @@ function tickFrame() {
         autoGain: state.stripGonioAutoGain,
         gainDb: state.stripGonioGainDb,
         lufsBaseline: state.lufsBaseline,
+        mode: state.stripGonioMode,
       });
     }
     if (state.stripModules.spectrogram && stripSpecCanvas) {
@@ -4444,6 +4492,7 @@ async function init() {
     document.body.classList.add('view-settings');
   } else if (VIEW_MODE === 'notch') {
     document.body.classList.add('view-notch');
+    $('notch-outer-wrap')?.classList.remove('hidden');
     $('notch-island')?.classList.remove('hidden');
     notchCanvases = {
       waveform: $('notch-wave-canvas') ? new WaveformCanvas($('notch-wave-canvas')) : null,
@@ -4488,11 +4537,22 @@ async function init() {
         if (typeof msg.dryWet === 'number') state.dryWet = msg.dryWet;
         if (typeof msg.outputGainDb === 'number') state.outputGainDb = msg.outputGainDb;
         if (msg.phaseMode) state.phaseMode = msg.phaseMode;
+        if (msg.loudnessMode) {
+          state.loudnessMode = msg.loudnessMode;
+          state.safeHeadroom = msg.loudnessMode !== 'manual';
+        }
         if (msg.targetMode) state.targetMode = msg.targetMode;
         syncControlsToState();
         syncStripUI();
         if (msg.sourceId && state.sourceProfile?.id !== msg.sourceId) {
           selectSourceProfile(msg.sourceId, true);
+        }
+        // Main Window is the sole DSP authority: push updated config cleanly to CoreAudio!
+        if (VIEW_MODE === 'main') {
+          clearTimeout(dspSyncTimer);
+          dspSyncTimer = setTimeout(() => {
+            apiPost('/api/dsp/update', buildDspPayload()).catch(() => {});
+          }, 25);
         }
         _suppressSyncBroadcast = false;
       }
@@ -4542,7 +4602,13 @@ async function init() {
           idleMode: localStorage.getItem('flatline_notch_idle_v1') || 'ears',
           trigger: localStorage.getItem('flatline_notch_trigger_v1') || 'hover',
           module: localStorage.getItem('flatline_notch_mod_v1') || 'waveform',
+          idleWidth: Number(localStorage.getItem('flatline_notch_idle_w_v1') ?? 348),
+          expWidth: Number(localStorage.getItem('flatline_notch_exp_w_v1') ?? 484),
         }, false);
+      }
+      else if (ev.key === 'flatline_strip_gonio_mode_v1') {
+        state.stripGonioMode = localStorage.getItem('flatline_strip_gonio_mode_v1') || 'classic';
+        syncStripInlineChips();
       }
     } catch {}
     _suppressSyncBroadcast = false;
@@ -4602,6 +4668,8 @@ async function init() {
     idleMode: state.notchIdleMode,
     trigger: state.notchTrigger,
     module: state.notchModule,
+    idleWidth: state.notchIdleWidth,
+    expWidth: state.notchExpWidth,
   }, false);
   syncStripInlineChips();
   syncParentDependencies();
@@ -4689,7 +4757,12 @@ async function init() {
   abSlots.A = cloneBands(state.customBands);
   syncHistoryButtons();
   sessionReady = true;
-  syncDspAll();
+  if (VIEW_MODE === 'main') {
+    syncDspAll();
+  } else {
+    syncStripUI();
+    syncControlsToState();
+  }
   startDeviceHotPlugMonitor();
 
   requestAnimationFrame(tickFrame);

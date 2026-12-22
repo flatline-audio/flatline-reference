@@ -74,14 +74,15 @@
 
       <!-- FLOATING TOP-RIGHT MICRO-TOOLS -->
       <div class="topbar-actions horizon-tools">
-        <button id="strip-mode-btn" class="btn btn-icon" aria-label="Strip Window"
-          data-help-title="Strip Window Mode"
-          data-help="Morphs FlatLine Reference into a compact floating Strip Window with live Final Result EQ, stereo VU meters, and quick bypass."
+        <button id="strip-mode-btn" class="btn btn-icon" aria-label="Strip Metering Module"
+          data-help-title="Strip Metering Module"
+          data-help="Opens the independent floating Strip Metering Window with 14 live studio analyzers, 8 HD Waveform modes, and 5 Goniometer scopes."
           data-help-tip="Shortcut: ⌘⇧M or Yellow Minimize">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3.5v6.5"></path>
-            <path d="M8.75 7.25L12 10.5l3.25-3.25"></path>
-            <rect x="3" y="14.5" width="18" height="6" rx="3"></rect>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="7" width="19" height="10" rx="3"></rect>
+            <rect x="5.5" y="10" width="5" height="4" rx="1" fill="currentColor" stroke="none"></rect>
+            <rect x="12" y="10" width="2.5" height="4" rx="0.8" fill="currentColor" stroke="none"></rect>
+            <rect x="16" y="10" width="2.5" height="4" rx="0.8" fill="currentColor" stroke="none"></rect>
           </svg>
         </button>
 
@@ -992,6 +993,60 @@
                     <option value="goniometer">Stereo Goniometer</option>
                   </select>
                 </div>
+
+                <!-- Live Interactive Notch Model & Length/Width Sliders -->
+                <div class="notch-settings-preview-card">
+                  <div class="notch-prev-stage">
+                    <div class="notch-prev-menubar">
+                      <span> &nbsp;FlatLine</span>
+                      <span class="mono" style="opacity:0.65;">Preview</span>
+                    </div>
+                    <div class="notch-prev-wrap">
+                      <svg class="notch-shoulder" viewBox="0 0 12 12"><path d="M0 0 H12 V12 C12 5.4 6.6 0 0 0 Z" fill="#000000"/></svg>
+                      <div id="settings-notch-prev-box" class="notch-prev-box">
+                        <div class="notch-prev-cam"></div>
+                        <div class="notch-prev-ears">
+                          <span id="settings-notch-prev-tag" class="mono">WAVE</span>
+                          <span class="mono" style="color:#34d399;">-14.0 LUFS</span>
+                        </div>
+                        <div class="notch-prev-body">
+                          <div class="notch-prev-meter">Live Studio Preview</div>
+                          <div class="notch-prev-ctrls">
+                            <span>‹ WAVE ›</span>
+                            <span>ON · EQ · ⊞ · ⚙</span>
+                          </div>
+                        </div>
+                      </div>
+                      <svg class="notch-shoulder" viewBox="0 0 12 12"><path d="M0 0 H12 C5.4 0 0 5.4 0 12 V0 Z" fill="#000000"/></svg>
+                    </div>
+                  </div>
+                  <div class="notch-prev-toggle-row">
+                    <button id="settings-notch-prev-idle-btn" class="btn btn-sm" type="button">Preview Idle Ears</button>
+                    <button id="settings-notch-prev-exp-btn" class="btn btn-sm active" type="button">Preview Expanded</button>
+                  </div>
+                </div>
+
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Idle Ambient Ears Width</span>
+                    <span class="setting-desc">Resize how far the left/right Ambient Ears extend around the camera cutout (270–440 px).</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <input id="settings-notch-idle-w" class="slider-med" type="range" min="270" max="440" step="4" value="348" style="width:110px;" />
+                    <span id="settings-notch-idle-w-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">348px</span>
+                  </div>
+                </div>
+
+                <div class="setting-subrow">
+                  <div class="setting-info">
+                    <span class="setting-name">Expanded Island Width</span>
+                    <span class="setting-desc">Resize the expanded Dynamic Studio Island width for wider Waveform &amp; RTA inspection (380–620 px).</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <input id="settings-notch-exp-w" class="slider-med" type="range" min="380" max="620" step="4" value="484" style="width:110px;" />
+                    <span id="settings-notch-exp-w-val" class="mono" style="font-size:11.5px; min-width:44px; text-align:right;">484px</span>
+                  </div>
+                </div>
               </div>
             </details>
           </section>
@@ -1363,11 +1418,12 @@
       <div class="strip-mod-handle" data-resize-mod="spectrogram" title="Drag to resize Spectrogram · Double-click to reset"><span class="strip-size-badge"></span></div>
     </div>
 
-    <!-- Module: 45° M/S Lissajous Stereo Goniometer -->
-    <div class="strip-mod strip-gonio-box hidden" data-strip-mod="goniometer" title="45° M/S Lissajous Stereo Goniometer · Scroll to trim zoom · Double-click to reset">
+    <!-- Module: 5-Mode Frequency-Aware Stereo Goniometer -->
+    <div class="strip-mod strip-gonio-box hidden" data-strip-mod="goniometer" title="5-Mode Stereo Goniometer · Scroll to trim zoom · Double-click to reset">
       <div class="strip-mod-inner">
         <canvas id="strip-goniometer-canvas"></canvas>
         <div class="strip-inline-bar">
+          <button id="strip-gonio-mode-chip" class="strip-chip" type="button" title="Cycle 5 Goniometer modes (Classic / 3-Band / Polar Fan / Radar / Heatmap)">Phos</button>
           <button id="strip-gonio-agc-chip" class="strip-chip active" type="button" title="Toggle LUFS-calibrated Auto-Gain">AGC</button>
         </div>
       </div>
@@ -1391,11 +1447,21 @@
         <canvas id="strip-waveform-canvas"></canvas>
         <span class="strip-canvas-tag">WAVE</span>
         <div class="strip-inline-bar strip-inline-wf">
+          <select id="strip-wf-shape-sel" class="strip-chip strip-chip-select" title="Switch HD Waveform Color/Shape Profile (8 Modes)">
+            <option value="bipolar_hd">Bipolar HD</option>
+            <option value="dual_hd">Dual-Env HD</option>
+            <option value="silk_hd">Silk Core</option>
+            <option value="mastering_hd">Mastering</option>
+            <option value="multiband_hd">3-Band HD</option>
+            <option value="crest_hd">Crest Dyn</option>
+            <option value="ms_overlay_hd">M/S Width</option>
+            <option value="sub_iso_hd">Sub Iso</option>
+          </select>
           <button id="strip-wf-trim-dec" class="strip-chip" type="button" title="Visual Trim −1 dB">−</button>
           <button id="strip-wf-trim-val" class="strip-chip" type="button" title="Visual Trim · Double-click to reset 0 dB">0dB</button>
           <button id="strip-wf-trim-inc" class="strip-chip" type="button" title="Visual Trim +1 dB">+</button>
-          <button id="strip-wf-zoom-chip" class="strip-chip" type="button" title="Cycle Waveform time window (2s–2m)">5s</button>
-          <button id="strip-wf-ch-chip" class="strip-chip" type="button" title="Cycle Waveform channels (Mono / Stereo / Mid-Side)">M</button>
+          <button id="strip-wf-zoom-chip" class="strip-chip" type="button" title="Cycle Waveform time window (1s–2m)">3s</button>
+          <button id="strip-wf-ch-chip" class="strip-chip" type="button" title="Cycle Waveform channels (Mono / Stereo / Mid-Side)">L·R</button>
         </div>
       </div>
       <div class="strip-mod-handle" data-resize-mod="waveform" title="Drag to resize Waveform · Double-click to reset"><span class="strip-size-badge"></span></div>
@@ -1530,43 +1596,47 @@
   <!-- ============================================================
        MACBOOK CAMERA NOTCH — DYNAMIC STUDIO ISLAND (?view=notch)
        ============================================================ -->
-  <div id="notch-island" class="notch-island hidden ears" aria-label="FlatLine Dynamic Studio Island">
-    <div class="notch-ears-row">
-      <div class="notch-ear-left">
-        <canvas id="notch-ear-bars" width="24" height="14"></canvas>
-        <span id="notch-ear-mod-tag" class="mono">WAVE</span>
-      </div>
-      <div class="notch-ear-right">
-        <span id="notch-ear-lufs" class="mono">-∞ LUFS</span>
-      </div>
-    </div>
-
-    <div class="notch-body">
-      <div class="notch-stage">
-        <canvas id="notch-wave-canvas" class="notch-mod-canvas"></canvas>
-        <canvas id="notch-rta-canvas" class="notch-mod-canvas hidden"></canvas>
-        <canvas id="notch-spec-canvas" class="notch-mod-canvas hidden"></canvas>
-        <canvas id="notch-vu-canvas" class="notch-mod-canvas hidden"></canvas>
-        <canvas id="notch-eq-canvas" class="notch-mod-canvas hidden"></canvas>
-        <canvas id="notch-gonio-canvas" class="notch-mod-canvas hidden"></canvas>
-        <span id="notch-stage-tag" class="notch-stage-tag mono">HD WAVEFORM</span>
-        <span id="notch-stage-tp" class="notch-stage-tp mono">-∞ dBTP</span>
-      </div>
-
-      <div class="notch-controls">
-        <div class="notch-ctrl-group">
-          <button id="notch-prev-mod" class="notch-btn notch-nav-btn" type="button" title="Previous Module">‹</button>
-          <button id="notch-mod-cycle" class="notch-btn notch-mod-pill" type="button" title="Click to rotate preview module">WAVE</button>
-          <button id="notch-next-mod" class="notch-btn notch-nav-btn" type="button" title="Next Module">›</button>
+  <div id="notch-outer-wrap" class="notch-outer-wrap hidden">
+    <svg class="notch-shoulder" viewBox="0 0 12 12" aria-hidden="true"><path d="M0 0 H12 V12 C12 5.4 6.6 0 0 0 Z" fill="#000000"/></svg>
+    <div id="notch-island" class="notch-island ears" aria-label="FlatLine Dynamic Studio Island">
+      <div class="notch-ears-row">
+        <div class="notch-ear-left">
+          <canvas id="notch-ear-bars" width="24" height="14"></canvas>
+          <span id="notch-ear-mod-tag" class="mono">WAVE</span>
         </div>
-        <div class="notch-ctrl-group">
-          <button id="notch-cal-btn" class="notch-btn active-green" type="button" title="Toggle Calibration ON/OFF">ON</button>
-          <button id="notch-eq-win-btn" class="notch-btn active-blue" type="button" title="Toggle Main Studio Window (⌘1)">EQ</button>
-          <button id="notch-strip-win-btn" class="notch-btn" type="button" title="Toggle Strip Metering Module (⌘⇧M)">⊞</button>
-          <button id="notch-settings-btn" class="notch-btn" type="button" title="Open Settings (⌘,)">⚙</button>
+        <div class="notch-ear-right">
+          <span id="notch-ear-lufs" class="mono">-∞ LUFS</span>
         </div>
       </div>
+
+      <div class="notch-body">
+        <div class="notch-stage">
+          <canvas id="notch-wave-canvas" class="notch-mod-canvas"></canvas>
+          <canvas id="notch-rta-canvas" class="notch-mod-canvas hidden"></canvas>
+          <canvas id="notch-spec-canvas" class="notch-mod-canvas hidden"></canvas>
+          <canvas id="notch-vu-canvas" class="notch-mod-canvas hidden"></canvas>
+          <canvas id="notch-eq-canvas" class="notch-mod-canvas hidden"></canvas>
+          <canvas id="notch-gonio-canvas" class="notch-mod-canvas hidden"></canvas>
+          <span id="notch-stage-tag" class="notch-stage-tag mono">HD WAVEFORM</span>
+          <span id="notch-stage-tp" class="notch-stage-tp mono">-∞ dBTP</span>
+        </div>
+
+        <div class="notch-controls">
+          <div class="notch-ctrl-group">
+            <button id="notch-prev-mod" class="notch-btn notch-nav-btn" type="button" title="Previous Module">‹</button>
+            <button id="notch-mod-cycle" class="notch-btn notch-mod-pill" type="button" title="Click to rotate preview module">WAVE</button>
+            <button id="notch-next-mod" class="notch-btn notch-nav-btn" type="button" title="Next Module">›</button>
+          </div>
+          <div class="notch-ctrl-group">
+            <button id="notch-cal-btn" class="notch-btn active-green" type="button" title="Toggle Calibration ON/OFF">ON</button>
+            <button id="notch-eq-win-btn" class="notch-btn active-blue" type="button" title="Toggle Main Studio Window (⌘1)">EQ</button>
+            <button id="notch-strip-win-btn" class="notch-btn" type="button" title="Toggle Strip Metering Module (⌘⇧M)">⊞</button>
+            <button id="notch-settings-btn" class="notch-btn" type="button" title="Open Settings (⌘,)">⚙</button>
+          </div>
+        </div>
+      </div>
     </div>
+    <svg class="notch-shoulder" viewBox="0 0 12 12" aria-hidden="true"><path d="M0 0 H12 C5.4 0 0 5.4 0 12 V0 Z" fill="#000000"/></svg>
   </div>
 
   <!-- Web fallback popover for Strip Menus (native macOS uses NSMenu outside the 68px window) -->
@@ -1582,6 +1652,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=28"></script>
+  <script type="module" src="/static/app.js?v=30"></script>
 </body>
 </html>

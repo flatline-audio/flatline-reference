@@ -1,6 +1,13 @@
 # FlatLine Reference — Roadmap & Notes
 
-## Upcoming — v1.3.5 (Planned — Awaiting Approval to Execute)
+## Shipped — v1.3.8 (2026-12-22)
+- Zero gain-spike multi-window DSP lock (`VIEW_MODE === 'main'` authoritative CoreAudio updates).
+- Single macOS Desktop Space behavior for Strip Window.
+- 5 Frequency-Aware Stereo Goniometer Modes (in both `⊞` dropdown & inline module pill).
+- Modular Dock (`01`) Strip Window icon + inline Waveform HD mode dropdown.
+- MacBook Camera Notch zero-cropping `176px` layout, authentic rounded cutout + concave top shoulders, and In-Settings live width sliders + interactive preview model.
+
+## Shipped — v1.3.5 → v1.3.7 (Archived Notes)
 ### User-Requested Notes
 1. **FlatLine Pro HD 60 FPS Audio-Rate Waveform & Full-Spectrum Color Engine (Approved Prototype Spec):**
    - **True Audio-Rate Bipolar Capture:** Stream sub-millisecond `128`-sample `[min, max, rms]` slices (~375 slices/sec) from both Standalone Web Audio and macOS CoreAudio Direct Tap, anchored with a `45 ms` lookback buffer for jitter-free **60 FPS** continuous scrolling at crisp **1px Retina** resolution (showing individual bass sine cycles & razor hi-hat needles).

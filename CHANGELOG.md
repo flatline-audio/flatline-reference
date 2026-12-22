@@ -5,6 +5,21 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.8] — 2026-12-22
+
+### Fixed & Added — Zero Gain-Spike Multi-Window DSP Lock, Single-Space Strip Window, 5 Frequency-Aware Goniometer Modes, Modular Dock Icon, Waveform Quick Dropdown & Upgraded MacBook Camera Notch
+- **Zero Microsecond Loud Gain Spike (Strip / Settings / Notch):** Locked CoreAudio `POST /api/dsp/update` strictly to the authoritative Main Window (`VIEW_MODE === 'main'`); secondary windows now sync user edits via `BroadcastChannel` without ever sending stale `0 dB` headroom frames on open or settings toggle.
+- **Strip Window Single Desktop Space:** Removed `.canJoinAllSpaces` from `stripWindow.collectionBehavior` so the Strip Metering Window stays cleanly on the single macOS Desktop Space where you placed it.
+- **5 Frequency-Aware Stereo Goniometer Modes (`M/S`):** Added **1. Classic Phosphor Lissajous**, **2. 3-Band Polar Rings (Red Low · Green Mid · Blue High)**, **3. Spectral Polar Fan**, **4. Half-Circle Mastering Radar (180°)**, and **5. Persistence Density Heatmap** — switchable via both the `⊞` Strip Quick Menu (`Goniometer Mode`) and the hover pill (`#strip-gonio-mode-chip`) on the Strip Goniometer module.
+- **Modular Dock (`01`) Strip Window Icon:** Replaced the old arrow+pill icon on the Main Window top bar with the crisp **Modular Dock** vector icon.
+- **Waveform Quick HD Mode Dropdown:** Added an inline `#strip-wf-shape-sel` dropdown right on the Strip Waveform module to switch all 8 HD Waveform modes without opening Settings.
+- **MacBook Camera Notch Dynamic Studio Island Polish:**
+  - **Zero Cropping:** Expanded Notch height to `176px` with fixed `92px` meter stage + `28px` bottom controls so `VU`, `WAVE`, `RTA`, `SPEC`, `EQ`, and `M/S` never clip off the bottom edge.
+  - **Authentic Rounded Cutout & Concave Shoulders:** Enabled transparent `WKWebView` layer backing, `14px` idle / `24px` expanded bottom corners, and `12×12` concave top shoulder curves so the Notch Island melts seamlessly into the MacBook display bezel.
+  - **Live Width Sliders & Interactive Preview Model (`Settings → Appearance`):** Added **Idle Ambient Ears Width (`270–440 px`)** and **Expanded Island Width (`380–620 px`)** sliders paired with a live interactive Notch preview right inside Settings.
+
+---
+
 ## [v1.3.7] — 2026-12-20
 
 ### Added & Fixed — MacBook Camera Notch Dynamic Studio Island, Draggable Settings Window & Main Window Toggle Upgrades

@@ -132,6 +132,14 @@ export const FFT_VISUAL_STYLES = [
   { id: 'ribbon', name: 'Line + Peak Ghost Ribbon' },
 ];
 
+export const GONIOMETER_MODES = [
+  { id: 'classic',    short: 'Phos',  name: '1. Classic Phosphor Lissajous' },
+  { id: 'rings3',     short: '3-Bnd', name: '2. 3-Band Polar Rings (Sub / Mid / Air)' },
+  { id: 'polar_fan',  short: 'Fan',   name: '3. Spectral Polar Fan' },
+  { id: 'half_radar', short: 'Radar', name: '4. Half-Circle Mastering Radar (180°)' },
+  { id: 'heatmap',    short: 'Heat',  name: '5. Persistence Density Heatmap' },
+];
+
 // 5-Zone Perceptual Pink-Compensated Spectral Analysis from 32-band 1/3-octave RTA
 export function compute5ZonesFromRta(rtaBins, midPop = 1.30, airPop = 1.15) {
   if (!rtaBins || rtaBins.length < 32) {
@@ -540,7 +548,9 @@ export class RtaMeterCanvas {
 }
 
 // ------------------------------------------------------------
-// 2. 45° M/S Lissajous Stereo Goniometer (LUFS-Calibrated Auto-Gain + Phosphor Dots!)
+// 2. 5-Mode Frequency-Aware Stereo Goniometer (v1.3.8)
+//    - Classic Phosphor, 3-Band Polar Rings, Spectral Polar Fan,
+//      Half-Circle Mastering Radar (180°), Persistence Heatmap
 // ------------------------------------------------------------
 export class GoniometerCanvas {
   constructor(canvas) {
@@ -550,6 +560,7 @@ export class GoniometerCanvas {
     this.height = 52;
     this.dpr = window.devicePixelRatio || 1;
     this.trail = [];
+    this.heatPts = [];
     this._agcGain = 2.6;
     this._lastArgs = null;
     this.resize();
@@ -567,15 +578,16 @@ export class GoniometerCanvas {
     const p = pal.base;
     const s = Math.min(this.width, this.height);
     const cx = this.width * 0.5;
-    const cy = this.height * 0.5;
-    const rad = s * 0.45;
+    const mode = opts.mode || 'classic';
+    const isHalf = mode === 'half_radar';
+    const cy = isHalf ? this.height * 0.84 : this.height * 0.5;
+    const rad = isHalf ? Math.min(this.width * 0.46, this.height * 0.74) : s * 0.45;
     const be = bandEnergies || { lowE: 0.3, midE: 0.3, highE: 0.3, centroid: 0.5 };
     const autoGain = opts.autoGain !== false;
     const gainDb = Number(opts.gainDb ?? 0);
     const lufsBaseline = Number(opts.lufsBaseline ?? -14);
 
     if (active && vecPairs && vecPairs.length > 0) {
-      // Measure live block peak for smooth LUFS-calibrated AGC so trace fills ~75% of the circle!
       let blkPk = 1e-4;
       for (let i = 0; i < vecPairs.length; i++) {
         const a = Math.max(Math.abs(vecPairs[i][0] || 0), Math.abs(vecPairs[i][1] || 0));
@@ -586,30 +598,41 @@ export class GoniometerCanvas {
       this._agcGain += (targetAgc - this._agcGain) * 0.14;
 
       this.trail.push({ pts: vecPairs, be });
-      if (this.trail.length > 6) this.trail.shift();
+      if (this.trail.length > 7) this.trail.shift();
     } else if (this.trail.length > 0) {
       this.trail.shift();
     }
 
     const totalGain = this._agcGain * Math.pow(10, gainDb / 20);
+    const eSum = (be.lowE || 0) + (be.midE || 0) + (be.highE || 0) + 1e-6;
+    const lowW = (be.lowE || 0) / eSum;
+    const midW = (be.midE || 0) / eSum;
+    const hiW = (be.highE || 0) / eSum;
+    const widthFactor = clamp01((1 - (isFinite(corr) ? corr : 1)) * 0.75 + 0.08);
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
     ctx.clearRect(0, 0, this.width, this.height);
 
+    // Reference Grid
     ctx.strokeStyle = p.grid;
     ctx.lineWidth = 0.9;
     ctx.beginPath();
-    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-    ctx.moveTo(cx, cy - rad);
-    ctx.lineTo(cx, cy + rad);
-    ctx.moveTo(cx - rad, cy);
-    ctx.lineTo(cx + rad, cy);
-    const d = rad * 0.7071;
-    ctx.moveTo(cx - d, cy - d);
-    ctx.lineTo(cx + d, cy + d);
-    ctx.moveTo(cx + d, cy - d);
-    ctx.lineTo(cx - d, cy + d);
+    if (isHalf) {
+      ctx.arc(cx, cy, rad, Math.PI, 0);
+      ctx.moveTo(cx - rad, cy); ctx.lineTo(cx + rad, cy);
+      ctx.moveTo(cx, cy); ctx.lineTo(cx, cy - rad);
+      const d = rad * 0.7071;
+      ctx.moveTo(cx, cy); ctx.lineTo(cx - d, cy - d);
+      ctx.moveTo(cx, cy); ctx.lineTo(cx + d, cy - d);
+    } else {
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.moveTo(cx, cy - rad); ctx.lineTo(cx, cy + rad);
+      ctx.moveTo(cx - rad, cy); ctx.lineTo(cx + rad, cy);
+      const d = rad * 0.7071;
+      ctx.moveTo(cx - d, cy - d); ctx.lineTo(cx + d, cy + d);
+      ctx.moveTo(cx + d, cy - d); ctx.lineTo(cx - d, cy + d);
+    }
     ctx.stroke();
 
     ctx.fillStyle = p.muted;
@@ -620,40 +643,134 @@ export class GoniometerCanvas {
     ctx.textAlign = 'right';
     ctx.fillText('R', this.width - 4, s >= 90 ? 12 : 9);
 
-    for (let f = 0; f < this.trail.length; f++) {
-      const frame = this.trail[f];
-      const pts = frame.pts;
-      const isLatest = f === this.trail.length - 1;
-      const col = corr < 0 ? pal.clip : bandSliceColor(frame.be, pal, 0.9);
-
-      // Soft phosphor halo + crisp core trace with soft-knee tanh outer-ring limit
-      ctx.strokeStyle = col;
-      ctx.globalAlpha = ((f + 1) / this.trail.length) * (isLatest ? 0.95 : 0.48);
-      ctx.lineWidth = isLatest ? 1.85 : 1.1;
-      ctx.beginPath();
-      const screenPts = [];
-      for (let i = 0; i < pts.length; i++) {
-        const l = (pts[i][0] || 0) * totalGain;
-        const r = (pts[i][1] || 0) * totalGain;
-        const side = Math.tanh((l - r) * 0.7071);
-        const mid = Math.tanh((l + r) * 0.7071);
-        const x = cx + side * rad * 0.94;
-        const y = cy - mid * rad * 0.94;
-        screenPts.push([x, y]);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-
-      // Luminous phosphor dots on latest frame for crisp visibility even at compact 52px size
-      if (isLatest) {
-        ctx.fillStyle = col;
-        ctx.globalAlpha = 0.9;
-        const dotR = s >= 90 ? 1.8 : 1.35;
-        for (let i = 0; i < screenPts.length; i += 2) {
+    if (mode === 'rings3') {
+      // Mode 2: 3-Band Polar Rings (Sub Red spine, Mid Emerald body, High Cyan/Violet outer shimmer)
+      const latest = this.trail[this.trail.length - 1];
+      if (latest && latest.pts.length) {
+        const drawScaled = (pts, sideScale, midScale, col, lw, alpha) => {
+          ctx.strokeStyle = col;
+          ctx.lineWidth = lw;
+          ctx.globalAlpha = alpha;
           ctx.beginPath();
-          ctx.arc(screenPts[i][0], screenPts[i][1], dotR, 0, Math.PI * 2);
+          for (let i = 0; i < pts.length; i++) {
+            const l = (pts[i][0] || 0) * totalGain;
+            const r = (pts[i][1] || 0) * totalGain;
+            const side = Math.tanh((l - r) * 0.7071 * sideScale);
+            const mid = Math.tanh((l + r) * 0.7071 * midScale);
+            const x = cx + side * rad * 0.94;
+            const y = cy - mid * rad * 0.94;
+            i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        };
+        drawScaled(latest.pts, 1.35 * (0.4 + hiW), 0.75 + hiW * 0.4, '#38bdf8', 1.3, 0.78);
+        drawScaled(latest.pts, 0.95 * (0.4 + midW), 0.78 + midW * 0.35, '#4ade80', 1.65, 0.88);
+        drawScaled(latest.pts, Math.max(0.18, 0.55 * (0.3 + lowW)), 0.85 + lowW * 0.25, corr < 0 ? pal.clip : '#ff3b52', 2.0, 0.95);
+      }
+    } else if (mode === 'polar_fan') {
+      // Mode 3: 5-Zone Spectral Polar Fan Wedges
+      if (active) {
+        const bands = [
+          { col: '#c084fc', spread: widthFactor * (0.65 + hiW * 0.95), len: rad * clamp01(0.45 + hiW * 0.85) },
+          { col: '#38bdf8', spread: widthFactor * (0.55 + (midW + hiW) * 0.65), len: rad * clamp01(0.42 + (midW + hiW) * 0.6) },
+          { col: '#4ade80', spread: widthFactor * (0.40 + midW * 0.75), len: rad * clamp01(0.40 + midW * 0.8) },
+          { col: '#fbbf24', spread: widthFactor * (0.28 + (lowW + midW) * 0.45), len: rad * clamp01(0.38 + (lowW + midW) * 0.55) },
+          { col: corr < 0 ? pal.clip : '#ff3b52', spread: Math.max(0.08, widthFactor * (0.20 + lowW * 0.55)), len: rad * clamp01(0.44 + lowW * 0.85) },
+        ];
+        for (const b of bands) {
+          const sp = Math.min(Math.PI * 0.48, Math.max(0.06, b.spread));
+          ctx.fillStyle = b.col;
+          ctx.globalAlpha = 0.24;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, b.len, -Math.PI * 0.5 - sp, -Math.PI * 0.5 + sp);
+          ctx.closePath();
           ctx.fill();
+          ctx.strokeStyle = b.col;
+          ctx.globalAlpha = 0.92;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(cx, cy, b.len, -Math.PI * 0.5 - sp, -Math.PI * 0.5 + sp);
+          ctx.stroke();
+        }
+      }
+    } else if (mode === 'half_radar') {
+      // Mode 4: 180° Half-Circle Mastering Radar (2x vertical detail in compact Strip!)
+      const latest = this.trail[this.trail.length - 1];
+      if (latest && latest.pts.length) {
+        const cols = ['#ff3b52', '#fbbf24', '#4ade80', '#38bdf8', '#e879f9'];
+        for (let i = 0; i < latest.pts.length; i++) {
+          const l = (latest.pts[i][0] || 0) * totalGain;
+          const r = (latest.pts[i][1] || 0) * totalGain;
+          const side = Math.tanh((l - r) * 0.7071);
+          const mid = Math.abs(Math.tanh((l + r) * 0.7071));
+          const x = cx + side * rad * 0.94;
+          const y = cy - mid * rad * 0.94;
+          ctx.strokeStyle = corr < 0 ? pal.clip : cols[i % cols.length];
+          ctx.globalAlpha = 0.72;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+        }
+      }
+    } else if (mode === 'heatmap') {
+      // Mode 5: Persistence Density Heatmap Cloud
+      const latest = this.trail[this.trail.length - 1];
+      if (latest && latest.pts.length) {
+        const col = corr < 0 ? pal.clip : bandSliceColor(latest.be, pal, 0.95);
+        for (let i = 0; i < latest.pts.length; i += 2) {
+          const l = (latest.pts[i][0] || 0) * totalGain;
+          const r = (latest.pts[i][1] || 0) * totalGain;
+          const side = Math.tanh((l - r) * 0.7071);
+          const mid = Math.tanh((l + r) * 0.7071);
+          this.heatPts.push({ x: cx + side * rad * 0.94, y: cy - mid * rad * 0.94, col });
+        }
+      }
+      while (this.heatPts.length > 160) this.heatPts.shift();
+      for (let i = 0; i < this.heatPts.length; i++) {
+        const hp = this.heatPts[i];
+        const age = (i + 1) / this.heatPts.length;
+        ctx.fillStyle = hp.col;
+        ctx.globalAlpha = age * 0.55;
+        ctx.beginPath();
+        ctx.arc(hp.x, hp.y, 1.0 + age * (s >= 90 ? 2.4 : 1.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Mode 1: Classic Phosphor Lissajous
+      for (let f = 0; f < this.trail.length; f++) {
+        const frame = this.trail[f];
+        const pts = frame.pts;
+        const isLatest = f === this.trail.length - 1;
+        const col = corr < 0 ? pal.clip : bandSliceColor(frame.be, pal, 0.9);
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = ((f + 1) / this.trail.length) * (isLatest ? 0.95 : 0.48);
+        ctx.lineWidth = isLatest ? 1.85 : 1.1;
+        ctx.beginPath();
+        const screenPts = [];
+        for (let i = 0; i < pts.length; i++) {
+          const l = (pts[i][0] || 0) * totalGain;
+          const r = (pts[i][1] || 0) * totalGain;
+          const side = Math.tanh((l - r) * 0.7071);
+          const mid = Math.tanh((l + r) * 0.7071);
+          const x = cx + side * rad * 0.94;
+          const y = cy - mid * rad * 0.94;
+          screenPts.push([x, y]);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        if (isLatest) {
+          ctx.fillStyle = col;
+          ctx.globalAlpha = 0.9;
+          const dotR = s >= 90 ? 1.8 : 1.35;
+          for (let i = 0; i < screenPts.length; i += 2) {
+            ctx.beginPath();
+            ctx.arc(screenPts[i][0], screenPts[i][1], dotR, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
     }
