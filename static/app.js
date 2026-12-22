@@ -10,6 +10,10 @@ import {
 const $ = (id) => document.getElementById(id);
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const VIEW_MODE = URL_PARAMS.get('view') || 'main';
+if (VIEW_MODE === 'notch') {
+  document.documentElement.classList.add('view-notch');
+  document.documentElement.style.background = 'transparent';
+}
 const SYNC_CHANNEL = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('flatline_sync_v1') : null;
 
 // ============================================================
@@ -102,15 +106,16 @@ function hydrateStaticDom() {
       <details id="notch-settings-accordion" class="settings-accordion" open>
         <summary class="settings-accordion-head"><div class="setting-info"><span class="setting-name">Dynamic Studio Island <span class="accordion-caret">▾</span></span><span class="setting-desc">Blends into the MacBook Air/Pro camera notch with rotatable live meters (auto-hides on non-notch displays).</span></div>${swHtml('settings-notch-enable-switch', 'Toggle Dynamic Studio Island')}</summary>
         <div id="notch-settings-body" class="settings-accordion-body">
-          ${rowHtml('Idle Appearance', 'Ambient Ears shows live spectral pulse &amp; LUFS beside the notch; Stealth stays invisible until triggered.', selHtml('settings-notch-idle', [['ears', 'Ambient Ears'], ['stealth', 'Stealth (Hidden)']], 'ears'), 'setting-subrow')}
+          ${rowHtml('Idle Appearance', 'Ambient Ears shows live spectral pulse &amp; minimal volume bar beside the notch; Stealth stays invisible until hovered or volume changes.', selHtml('settings-notch-idle', [['ears', 'Ambient Ears'], ['stealth', 'Stealth (Hidden)']], 'ears'), 'setting-subrow')}
           ${rowHtml('Expand Trigger', 'Choose whether hovering or clicking the camera notch opens the Dynamic Island preview.', selHtml('settings-notch-trigger', [['hover', 'Hover to Show'], ['click', 'Click to Show']], 'hover'), 'setting-subrow')}
           ${rowHtml('Default Preview Module', 'Rotate anytime inside the Island across 6 studio analyzers (no headphone name clutter).', selHtml('settings-notch-mod', [['waveform', 'HD Waveform'], ['rta', '32-Band RTA / FFT'], ['spectrogram', 'Spectrogram'], ['vu', 'Stereo Analog VU'], ['eq', 'Reference EQ Curve'], ['goniometer', 'Stereo Goniometer']], 'waveform'), 'setting-subrow')}
+          ${rowHtml('Replace macOS Volume Pop-up', 'Intercepts Mac volume keys to hide Apple’s built-in Control Center pop-up (requires Accessibility permission; live volume bar works automatically).', swHtml('settings-notch-vol-osd-switch', 'Toggle Replace macOS Volume Pop-up'), 'setting-subrow')}
           <div class="notch-settings-preview-card">
             <div class="notch-prev-stage">
               <div class="notch-prev-menubar"><span> &nbsp;FlatLine</span><span class="mono" style="opacity:0.65;">Preview</span></div>
               <div class="notch-prev-wrap">
                 <svg class="notch-shoulder" viewBox="0 0 12 12"><path d="M0 0 H12 V12 C12 5.4 6.6 0 0 0 Z" fill="#000000"/></svg>
-                <div id="settings-notch-prev-box" class="notch-prev-box"><div class="notch-prev-cam"></div><div class="notch-prev-ears"><span id="settings-notch-prev-tag" class="mono">WAVE</span><span class="mono" style="color:#34d399;">-14.0 LUFS</span></div><div class="notch-prev-body"><div class="notch-prev-meter">Live Studio Preview</div><div class="notch-prev-ctrls"><span>‹ WAVE ›</span><span>ON · EQ · ⊞ · ⚙</span></div></div></div>
+                <div id="settings-notch-prev-box" class="notch-prev-box"><div class="notch-prev-cam"></div><div class="notch-prev-ears"><span id="settings-notch-prev-tag" class="mono">WAVE</span><span style="display:inline-flex;align-items:center;gap:4px;"><span style="width:24px;height:3px;border-radius:99px;background:rgba(255,255,255,0.22);overflow:hidden;display:inline-block;"><span style="width:64%;height:100%;background:#f8fafc;display:block;border-radius:99px;"></span></span><span class="mono" style="color:#f8fafc;">64%</span></span></div><div class="notch-prev-body"><div class="notch-prev-meter">Live Studio Preview</div><div class="notch-prev-ctrls"><span>‹ WAVE ›</span><span>ON · EQ · ⊞ · ⚙</span></div></div></div>
                 <svg class="notch-shoulder" viewBox="0 0 12 12"><path d="M0 0 H12 C5.4 0 0 5.4 0 12 V0 Z" fill="#000000"/></svg>
               </div>
             </div>
@@ -288,7 +293,8 @@ const PREFS = {
   rtaStyle: 'flatline_strip_rta_style_v1', notchEnabled: 'flatline_notch_enabled_v1',
   notchIdle: 'flatline_notch_idle_v1', notchTrigger: 'flatline_notch_trigger_v1',
   notchMod: 'flatline_notch_mod_v1', notchIdleW: 'flatline_notch_idle_w_v1',
-  notchExpW: 'flatline_notch_exp_w_v1', specFloor: 'flatline_strip_spec_floor_v1',
+  notchExpW: 'flatline_notch_exp_w_v1', notchReplaceVolOsd: 'flatline_notch_replace_vol_osd_v1',
+  specFloor: 'flatline_strip_spec_floor_v1',
   gonioAgc: 'flatline_strip_gonio_agc_v1', gonioGain: 'flatline_strip_gonio_gain_v1',
   gonioMode: 'flatline_strip_gonio_mode_v1', panHold: 'flatline_strip_pan_hold_v1',
   phaseMode: 'flatline_phase_mode', fftOn: 'flatline_fft_on',
@@ -340,6 +346,7 @@ const state = {
   notchModule: lsGet(PREFS.notchMod, 'waveform'),
   notchIdleWidth: lsNum(PREFS.notchIdleW, 348),
   notchExpWidth: lsNum(PREFS.notchExpW, 484),
+  notchReplaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false),
   stripSpecFloorDb: lsNum(PREFS.specFloor, -75),
   stripGonioAutoGain: lsBool(PREFS.gonioAgc, true),
   stripGonioGainDb: lsNum(PREFS.gonioGain, 0),
@@ -362,7 +369,7 @@ const webAudio = new WebAudioEngine();
 let proqCanvas = null, stripCanvas = null, stripRtaCanvas = null, stripGonioCanvas = null;
 let stripWaveCanvas = null, stripVuCanvas = null, stripVertMeterCanvas = null;
 let stripSpecCanvas = null, stripPanCanvas = null, stripImpulseCanvas = null, stripHudCanvas = null;
-let notchCanvases = null, notchExpanded = false, notchLeaveTimer = null;
+let notchCanvases = null, notchExpanded = false, notchLeaveTimer = null, notchVolTimer = null;
 let webAudioRafId = null, dspSyncTimer = null, toastTimer = null, topBarHideTimer = null;
 let ws = null, _suppressSyncBroadcast = false, remoteStandaloneTelemetry = null;
 let sessionReady = false, sessionSaveTimer = null, settingsNotchPrevExpanded = true;
@@ -751,6 +758,8 @@ function syncParentDependencies() {
   ['settings-wf-shape', 'settings-wf-channels', 'settings-wf-zoom', 'settings-wf-trim', 'settings-wf-midpop', 'settings-wf-pastel', 'settings-wf-contrast'].forEach((id) => { if ($(id)) $(id).disabled = !wfOn; });
   $('settings-notch-enable-switch')?.classList.toggle('on', nOn);
   $('notch-settings-body')?.classList.toggle('is-disabled', !nOn);
+  const osdSw = $('settings-notch-vol-osd-switch');
+  if (osdSw) { osdSw.classList.toggle('on', !!state.notchReplaceVolOsd); osdSw.disabled = !nOn; }
   ['settings-notch-idle', 'settings-notch-trigger', 'settings-notch-mod', 'settings-notch-idle-w', 'settings-notch-exp-w'].forEach((id) => { if ($(id)) $(id).disabled = !nOn; });
 }
 
@@ -792,7 +801,37 @@ function setNotchExpandedUI(expanded) {
   }
 }
 
-function applyNotchSettings(patch = {}, announce = false) {
+function renderNotchVolume(pct, muted, showPct = false) {
+  const isMuted = !!muted || pct <= 0;
+  const eff = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+  const fill = $('notch-vol-fill'), lbl = $('notch-vol-pct'), isl = $('notch-island');
+  if (fill) {
+    fill.style.transform = `scaleX(${isMuted ? 0 : eff / 100})`;
+    fill.classList.toggle('is-muted', isMuted);
+    fill.classList.toggle('is-hot', !isMuted && eff > 85);
+  }
+  if (lbl) {
+    lbl.textContent = isMuted ? 'MUTE' : `${eff}%`;
+    lbl.classList.toggle('is-muted', isMuted);
+  }
+  const w1 = $('notch-vol-w1'), w2 = $('notch-vol-w2'), x1 = $('notch-vol-x1'), x2 = $('notch-vol-x2');
+  if (w1) w1.style.display = (!isMuted && eff > 0) ? 'block' : 'none';
+  if (w2) w2.style.display = (!isMuted && eff > 50) ? 'block' : 'none';
+  if (x1) x1.style.display = isMuted ? 'block' : 'none';
+  if (x2) x2.style.display = isMuted ? 'block' : 'none';
+  if (showPct && isl) {
+    isl.classList.add('vol-active');
+    clearTimeout(notchVolTimer);
+    notchVolTimer = setTimeout(() => isl.classList.remove('vol-active'), 1600);
+  }
+}
+
+window.__onSystemVolumeChange = (pct, muted, showPct) => renderNotchVolume(pct, muted, !!showPct);
+window.__onStripWindowVisibility = (visible) => {
+  $('notch-strip-win-btn')?.classList.toggle('active-blue', !!visible);
+};
+
+function applyNotchSettings(patch = {}, announce = false, syncNative = true) {
   const setP = (pk, sk, lk, id, fn) => {
     if (patch[pk] === undefined) return;
     state[sk] = fn ? fn(patch[pk]) : patch[pk];
@@ -805,8 +844,14 @@ function applyNotchSettings(patch = {}, announce = false) {
   setP('module', 'notchModule', PREFS.notchMod, 'settings-notch-mod');
   setP('idleWidth', 'notchIdleWidth', PREFS.notchIdleW, null, (v) => Math.max(270, Math.min(440, Math.round(Number(v) || 348))));
   setP('expWidth', 'notchExpWidth', PREFS.notchExpW, null, (v) => Math.max(380, Math.min(620, Math.round(Number(v) || 484))));
+  setP('replaceVolOsd', 'notchReplaceVolOsd', PREFS.notchReplaceVolOsd, null, Boolean);
   syncParentDependencies(); syncNotchModuleUI(); updateSettingsNotchPreview();
-  postNativeWindow({ action: 'setNotchIsland', enabled: state.notchEnabled, idleMode: state.notchIdleMode, idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth });
+  if (syncNative) {
+    postNativeWindow({
+      action: 'setNotchIsland', enabled: state.notchEnabled, idleMode: state.notchIdleMode,
+      idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, replaceVolOsd: state.notchReplaceVolOsd,
+    });
+  }
   if (announce) showToast(state.notchEnabled ? `Dynamic Studio Island ON (${state.notchIdleMode} · ${state.notchTrigger})` : 'Dynamic Studio Island OFF');
 }
 
@@ -1795,6 +1840,7 @@ function bindAllEvents() {
 
   // Notch settings & island controls
   on('settings-notch-enable-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyNotchSettings({ enabled: !state.notchEnabled }, true); });
+  on('settings-notch-vol-osd-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyNotchSettings({ replaceVolOsd: !state.notchReplaceVolOsd }, true); });
   on('settings-notch-idle', 'change', (e) => applyNotchSettings({ idleMode: e.target.value }, true));
   on('settings-notch-trigger', 'change', (e) => applyNotchSettings({ trigger: e.target.value }, true));
   on('settings-notch-mod', 'change', (e) => applyNotchSettings({ module: e.target.value }, true));
@@ -1809,9 +1855,14 @@ function bindAllEvents() {
     notchEl.addEventListener('click', (e) => { if (!e.target.closest('button') && state.notchTrigger === 'click') setNotchExpandedUI(!notchExpanded); });
     const rot = (dir) => applyNotchSettings({ module: NOTCH_MOD_ORDER[(NOTCH_MOD_ORDER.findIndex((m) => m.id === state.notchModule) + dir + NOTCH_MOD_ORDER.length) % NOTCH_MOD_ORDER.length].id }, false);
     [['notch-prev-mod', () => rot(-1)], ['notch-next-mod', () => rot(1)], ['notch-mod-cycle', () => rot(1)], ['notch-cal-btn', toggleBypass],
+     ['notch-vol-mute-btn', () => postNativeWindow({ action: 'toggleSystemMute' })],
      ['notch-eq-win-btn', () => postNativeWindow({ action: 'toggleMainWindow' })],
-     ['notch-strip-win-btn', () => postNativeWindow({ action: 'setStripMode', enabled: true, alwaysOnTop: state.stripAlwaysOnTop })],
+     ['notch-strip-win-btn', () => postNativeWindow({ action: 'toggleStripMode' })],
      ['notch-settings-btn', () => openSettingsModal('appearance')]].forEach(([id, fn]) => on(id, 'click', (e) => { e.stopPropagation(); fn(); }));
+    notchEl.querySelector('.notch-ear-right')?.addEventListener('wheel', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      postNativeWindow({ action: 'adjustSystemVolume', delta: e.deltaY < 0 ? 0.04 : -0.04 });
+    }, { passive: false });
   }
 
   // Native window drag & topbar hover
@@ -2129,7 +2180,7 @@ function tickFrame() {
 
   const be = computeBandEnergiesFromRta(m.rta);
   if (VIEW_MODE === 'notch') {
-    const isClip = m.clipOver > 0.05 || m.maxTp > -0.1, eb = $('notch-ear-bars');
+    const eb = $('notch-ear-bars');
     if (eb) {
       const ctx = eb.getContext('2d'), cols = ['#ff4d5a', '#fbbf24', '#4ade80', '#38bdf8', '#e879f9'];
       ctx.clearRect(0, 0, eb.width, eb.height);
@@ -2139,7 +2190,6 @@ function tickFrame() {
         ctx.fillStyle = cols[i]; ctx.fillRect(i * 4.6 + 0.5, 14 - bh, 3.0, bh);
       }
     }
-    if ($('notch-ear-lufs')) { $('notch-ear-lufs').textContent = isClip ? 'CLIP!' : (m.active && m.lufs > -60 ? `${m.lufs.toFixed(1)} LUFS` : '-∞ LUFS'); $('notch-ear-lufs').classList.toggle('clip-alert', isClip); }
     if ($('notch-stage-tp')) $('notch-stage-tp').textContent = m.active && m.maxTp > -60 ? `${m.maxTp.toFixed(1)} dBTP` : '-∞ dBTP';
     if ($('notch-cal-btn')) { $('notch-cal-btn').textContent = state.masterBypass ? 'OFF' : 'ON'; $('notch-cal-btn').classList.toggle('active-green', !state.masterBypass); }
     if (notchExpanded && notchCanvases) renderSharedMeter(state.notchModule || 'waveform', notchCanvases[state.notchModule || 'waveform'], m, telemetry, be, 'mono');
@@ -2186,6 +2236,7 @@ async function init() {
   if (VIEW_MODE === 'strip') { state.stripMode = true; document.body.classList.add('view-strip', 'strip-mode'); $('strip-window')?.classList.remove('hidden'); }
   else if (VIEW_MODE === 'settings') document.body.classList.add('view-settings');
   else if (VIEW_MODE === 'notch') {
+    document.documentElement.classList.add('view-notch'); document.documentElement.style.background = 'transparent';
     document.body.classList.add('view-notch'); $('notch-outer-wrap')?.classList.remove('hidden'); $('notch-island')?.classList.remove('hidden');
     notchCanvases = {
       waveform: new WaveformCanvas($('notch-wave-canvas')), rta: new RtaMeterCanvas($('notch-rta-canvas')),
@@ -2234,7 +2285,7 @@ async function init() {
       else if (ev.key === PREFS.rtaSpeed) { state.stripRtaSpeed = lsGet(PREFS.rtaSpeed, 'normal'); syncStripInlineChips(); }
       else if (ev.key === PREFS.phaseOverlay) applyPhaseOverlay(lsBool(PREFS.phaseOverlay, false), false);
       else if (ev.key === PREFS.tonalSlope || ev.key === PREFS.tonalSlopeVal) applyTonalSlope(lsBool(PREFS.tonalSlope, false), lsNum(PREFS.tonalSlopeVal, -4.5), false);
-      else if (ev.key.startsWith('flatline_notch_')) applyNotchSettings({ enabled: lsBool(PREFS.notchEnabled, false), idleMode: lsGet(PREFS.notchIdle, 'ears'), trigger: lsGet(PREFS.notchTrigger, 'hover'), module: lsGet(PREFS.notchMod, 'waveform'), idleWidth: lsNum(PREFS.notchIdleW, 348), expWidth: lsNum(PREFS.notchExpW, 484) }, false);
+      else if (ev.key.startsWith('flatline_notch_')) applyNotchSettings({ enabled: lsBool(PREFS.notchEnabled, false), idleMode: lsGet(PREFS.notchIdle, 'ears'), trigger: lsGet(PREFS.notchTrigger, 'hover'), module: lsGet(PREFS.notchMod, 'waveform'), idleWidth: lsNum(PREFS.notchIdleW, 348), expWidth: lsNum(PREFS.notchExpW, 484), replaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false) }, false, false);
       else if (ev.key === PREFS.gonioMode) { state.stripGonioMode = lsGet(PREFS.gonioMode, 'classic'); syncStripInlineChips(); }
     } catch {}
     _suppressSyncBroadcast = false;
@@ -2257,7 +2308,7 @@ async function init() {
   applyLufsBaseline(state.lufsBaseline, false); applyDbtpCeiling(state.dbtpCeiling, false);
   applyWaveformSettings({ channels: state.wfChannels, zoomSec: state.wfZoomSec, trimDb: state.wfTrimDb, shape: state.wfShape, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast }, false);
   if ($('settings-fft-style')) $('settings-fft-style').value = state.stripRtaStyle;
-  applyNotchSettings({ enabled: state.notchEnabled, idleMode: state.notchIdleMode, trigger: state.notchTrigger, module: state.notchModule, idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth }, false);
+  applyNotchSettings({ enabled: state.notchEnabled, idleMode: state.notchIdleMode, trigger: state.notchTrigger, module: state.notchModule, idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, replaceVolOsd: state.notchReplaceVolOsd }, false, VIEW_MODE === 'main');
   syncStripInlineChips(); syncParentDependencies(); renderSettingsStripModules(); applyStripModulesLayout(false, false);
   applySidebarMode(state.sidebarAutoHide, false);
   bindAllEvents(); initHelpSystem(); syncControlsToState();

@@ -464,7 +464,19 @@
     <div id="notch-island" class="notch-island ears" aria-label="FlatLine Dynamic Studio Island">
       <div class="notch-ears-row">
         <div class="notch-ear-left"><canvas id="notch-ear-bars" width="24" height="14"></canvas><span id="notch-ear-mod-tag" class="mono">WAVE</span></div>
-        <div class="notch-ear-right"><span id="notch-ear-lufs" class="mono">-∞ LUFS</span></div>
+        <div class="notch-ear-right" title="Scroll to adjust macOS volume · Click icon to mute">
+          <button id="notch-vol-mute-btn" class="notch-vol-mute-btn" type="button" aria-label="Toggle Mute">
+            <svg id="notch-vol-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+              <path id="notch-vol-w1" d="M15.5 8.5a5 5 0 0 1 0 7"/>
+              <path id="notch-vol-w2" d="M18.5 5.5a9 9 0 0 1 0 13"/>
+              <line id="notch-vol-x1" x1="16" y1="9" x2="22" y2="15" stroke="#fb7185" style="display:none"/>
+              <line id="notch-vol-x2" x1="22" y1="9" x2="16" y2="15" stroke="#fb7185" style="display:none"/>
+            </svg>
+          </button>
+          <div class="notch-vol-track"><div id="notch-vol-fill" class="notch-vol-fill"></div></div>
+          <span id="notch-vol-pct" class="notch-vol-pct mono">64%</span>
+        </div>
       </div>
       <div class="notch-body">
         <div class="notch-stage">

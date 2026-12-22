@@ -1,4 +1,7 @@
 import AppKit
+import ApplicationServices
+import AudioToolbox
+import CoreAudio
 import Foundation
 import WebKit
 
@@ -56,9 +59,21 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var notchIdleMode = "ears"
     private var notchIdleWidth: CGFloat = 348
     private var notchExpWidth: CGFloat = 484
+    private var notchExpandedState = false
+    private var notchVolPeeking = false
+    private var notchVolPeekWork: DispatchWorkItem?
+    private var notchReplaceVolOsd = false
+    private var currentVolDeviceID: AudioObjectID = kAudioObjectUnknown
+    private var defaultDeviceListenerBlock: AudioObjectPropertyListenerBlock?
+    private var deviceVolListenerBlock: AudioObjectPropertyListenerBlock?
+    private var lastReportedVolPct: Int = -1
+    private var lastReportedMuted: Bool = false
+    private var preMuteVolume: Float32 = 0.5
+    private var volKeyTap: CFMachPort?
+    private var volKeyRunLoopSource: CFRunLoopSource?
     private var serverProcess: Process?
     private var port = 8765
-    private var appVersion = "1.3.9"
+    private var appVersion = "1.3.10"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
     private var autoHideTopChrome = false
@@ -121,6 +136,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         wv.uiDelegate = self
         wv.navigationDelegate = self
         wv.setValue(false, forKey: "drawsBackground")
+        if #available(macOS 12.0, *) { wv.underPageBackgroundColor = .clear }
         return wv
     }
 
@@ -186,11 +202,12 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(handleAppResignActive), name: NSApplication.didResignActiveNotification, object: nil)
         nc.addObserver(self, selector: #selector(handleScreenChange), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        startSystemVolumeMonitor()
         startBackendAndLoad()
     }
 
     @objc private func handleScreenChange() {
-        if notchEnabled { updateNotchFrame(expanded: false, idleMode: notchIdleMode) }
+        if notchEnabled { updateNotchFrame(expanded: notchExpandedState, idleMode: notchIdleMode) }
     }
 
     @objc private func handleAppResignActive() { closeCustomStripMenuPanel() }
@@ -249,6 +266,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopVolumeKeyTap()
+        stopSystemVolumeMonitor()
         // Cleanly stop any active CoreAudio Process Tap so macOS coreaudiod never stays muted
         if let url = URL(string: "http://127.0.0.1:\(port)/api/audio/stop") {
             var req = URLRequest(url: url)
@@ -546,13 +565,29 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
             case "setNotchIsland":
                 self.applyNotchWidths(body)
-                self.setNotchIsland(enabled: (body["enabled"] as? Bool) ?? false, idleMode: (body["idleMode"] as? String) ?? self.notchIdleMode)
+                self.setNotchIsland(
+                    enabled: (body["enabled"] as? Bool) ?? false,
+                    idleMode: (body["idleMode"] as? String) ?? self.notchIdleMode,
+                    replaceVolOsd: body["replaceVolOsd"] as? Bool
+                )
 
             case "setNotchExpanded":
                 let idle = (body["idleMode"] as? String) ?? self.notchIdleMode
+                let expanded = (body["expanded"] as? Bool) ?? false
                 self.applyNotchWidths(body)
                 self.notchIdleMode = idle
-                self.updateNotchFrame(expanded: (body["expanded"] as? Bool) ?? false, idleMode: idle)
+                self.notchExpandedState = expanded
+                if expanded { self.notchVolPeeking = false; self.notchVolPeekWork?.cancel() }
+                self.updateNotchFrame(expanded: expanded, idleMode: idle)
+
+            case "toggleStripMode":
+                self.toggleStripFromNative()
+
+            case "adjustSystemVolume":
+                if let d = body["delta"] as? Double { self.adjustSystemVolume(delta: Float32(d)) }
+
+            case "toggleSystemMute":
+                self.toggleSystemMute()
 
             case "syncTray":
                 let bypassed = (body["bypassed"] as? Bool) ?? false
@@ -711,23 +746,48 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         return nil
     }
 
-    private func notchRect(on screen: NSScreen, expanded: Bool, idleMode: String) -> NSRect {
-        let notchH = max(32, screen.safeAreaInsets.top)
-        // +24px accounts for left & right 12px concave Apple top-shoulder curves
-        let w = (expanded ? notchExpWidth : (idleMode == "stealth" ? 184 : notchIdleWidth)) + 24
-        let h: CGFloat = expanded ? 176 : notchH
-        return NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - h, width: w, height: h)
+    private func hardwareNotchWidth(on screen: NSScreen) -> CGFloat {
+        if #available(macOS 12.0, *),
+           let left = screen.auxiliaryTopLeftArea,
+           let right = screen.auxiliaryTopRightArea {
+            return max(160, min(240, right.minX - left.maxX))
+        }
+        return 184
     }
 
-    private func setNotchIsland(enabled: Bool, idleMode: String) {
+    private func notchRect(on screen: NSScreen, expanded: Bool, idleMode: String, volPeeking: Bool) -> NSRect {
+        let notchH = max(32, screen.safeAreaInsets.top)
+        let camW = hardwareNotchWidth(on: screen)
+        // +24px accounts for left & right 12px concave Apple top-shoulder curves
+        if expanded {
+            let w = notchExpWidth + 24
+            return NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - 176, width: w, height: 176)
+        }
+        if idleMode == "stealth" {
+            let rightExt: CGFloat = volPeeking ? 124 : 0
+            let w = camW + rightExt + 24
+            // Keep left edge anchored flush against the physical camera cutout; only right side peeks
+            return NSRect(x: screen.frame.midX - (camW * 0.5 + 12), y: screen.frame.maxY - notchH, width: w, height: notchH)
+        }
+        let half = max(84, (notchIdleWidth - camW) * 0.5)
+        let leftExt = half
+        let rightExt = volPeeking ? max(half + 38, 124) : half
+        let w = camW + leftExt + rightExt + 24
+        return NSRect(x: screen.frame.midX - (camW * 0.5 + leftExt + 12), y: screen.frame.maxY - notchH, width: w, height: notchH)
+    }
+
+    private func setNotchIsland(enabled: Bool, idleMode: String, replaceVolOsd: Bool? = nil) {
+        let prevReplace = notchReplaceVolOsd
         notchEnabled = enabled
         notchIdleMode = idleMode
+        if let r = replaceVolOsd { notchReplaceVolOsd = r }
+        updateVolumeKeyTap(promptIfNeeded: (replaceVolOsd == true) && !prevReplace)
         guard enabled, let screen = findNotchedScreen() else {
             notchWindow?.orderOut(nil)
             return
         }
         if notchWindow == nil {
-            let rect = notchRect(on: screen, expanded: false, idleMode: idleMode)
+            let rect = notchRect(on: screen, expanded: false, idleMode: idleMode, volPeeking: false)
             let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isOpaque = false
             panel.backgroundColor = .clear
@@ -742,7 +802,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             notchWebView = wv
             if let url = URL(string: "http://127.0.0.1:\(port)/?view=notch") { wv.load(URLRequest(url: url)) }
         } else {
-            updateNotchFrame(expanded: false, idleMode: idleMode)
+            updateNotchFrame(expanded: notchExpandedState, idleMode: idleMode)
         }
         notchWindow?.orderFrontRegardless()
     }
@@ -750,8 +810,286 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func updateNotchFrame(expanded: Bool, idleMode: String) {
         guard notchEnabled, let panel = notchWindow else { return }
         guard let screen = findNotchedScreen() else { panel.orderOut(nil); return }
-        panel.setFrame(notchRect(on: screen, expanded: expanded, idleMode: idleMode), display: true, animate: false)
+        panel.setFrame(notchRect(on: screen, expanded: expanded, idleMode: idleMode, volPeeking: notchVolPeeking), display: true, animate: false)
         panel.orderFrontRegardless()
+    }
+
+    // MARK: - CoreAudio System Volume Monitor & Optional OSD Replacement
+
+    private func defaultOutputDeviceID() -> AudioObjectID {
+        var devID: AudioObjectID = kAudioObjectUnknown
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &devID)
+        return status == noErr ? devID : kAudioObjectUnknown
+    }
+
+    private func readFloatProperty(_ dev: AudioObjectID, selector: AudioObjectPropertySelector, element: AudioObjectPropertyElement) -> Float32? {
+        var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioDevicePropertyScopeOutput, mElement: element)
+        guard AudioObjectHasProperty(dev, &addr) else { return nil }
+        var val: Float32 = 0
+        var size = UInt32(MemoryLayout<Float32>.size)
+        return AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &val) == noErr ? val : nil
+    }
+
+    private func writeFloatProperty(_ dev: AudioObjectID, selector: AudioObjectPropertySelector, element: AudioObjectPropertyElement, value: Float32) -> Bool {
+        var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioDevicePropertyScopeOutput, mElement: element)
+        var settable: DarwinBoolean = false
+        guard AudioObjectHasProperty(dev, &addr),
+              AudioObjectIsPropertySettable(dev, &addr, &settable) == noErr,
+              settable.boolValue else { return false }
+        var v = max(0.0, min(1.0, value))
+        return AudioObjectSetPropertyData(dev, &addr, 0, nil, UInt32(MemoryLayout<Float32>.size), &v) == noErr
+    }
+
+    private func readUInt32Property(_ dev: AudioObjectID, selector: AudioObjectPropertySelector, element: AudioObjectPropertyElement) -> UInt32? {
+        var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioDevicePropertyScopeOutput, mElement: element)
+        guard AudioObjectHasProperty(dev, &addr) else { return nil }
+        var val: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &val) == noErr ? val : nil
+    }
+
+    private func writeUInt32Property(_ dev: AudioObjectID, selector: AudioObjectPropertySelector, element: AudioObjectPropertyElement, value: UInt32) -> Bool {
+        var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioDevicePropertyScopeOutput, mElement: element)
+        var settable: DarwinBoolean = false
+        guard AudioObjectHasProperty(dev, &addr),
+              AudioObjectIsPropertySettable(dev, &addr, &settable) == noErr,
+              settable.boolValue else { return false }
+        var v = value
+        return AudioObjectSetPropertyData(dev, &addr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &v) == noErr
+    }
+
+    private func readCurrentSystemVolume() -> (scalar: Float32, muted: Bool) {
+        let dev = defaultOutputDeviceID()
+        guard dev != kAudioObjectUnknown else { return (0.64, false) }
+        let vol = readFloatProperty(dev, selector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume, element: kAudioObjectPropertyElementMain)
+            ?? readFloatProperty(dev, selector: kAudioDevicePropertyVolumeScalar, element: 0)
+            ?? readFloatProperty(dev, selector: kAudioDevicePropertyVolumeScalar, element: 1)
+            ?? 0.64
+        let muteRaw = readUInt32Property(dev, selector: kAudioDevicePropertyMute, element: 0)
+            ?? readUInt32Property(dev, selector: kAudioDevicePropertyMute, element: 1)
+            ?? 0
+        return (max(0, min(1, vol)), muteRaw != 0)
+    }
+
+    private func setSystemVolumeScalar(_ scalar: Float32, unmuteIfPositive: Bool = true) {
+        let dev = defaultOutputDeviceID()
+        guard dev != kAudioObjectUnknown else { return }
+        let clamped = max(0, min(1, scalar))
+        if clamped > 0.001 { preMuteVolume = clamped }
+        if !writeFloatProperty(dev, selector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume, element: kAudioObjectPropertyElementMain, value: clamped) {
+            let set1 = writeFloatProperty(dev, selector: kAudioDevicePropertyVolumeScalar, element: 1, value: clamped)
+            let set2 = writeFloatProperty(dev, selector: kAudioDevicePropertyVolumeScalar, element: 2, value: clamped)
+            if !set1 && !set2 { _ = writeFloatProperty(dev, selector: kAudioDevicePropertyVolumeScalar, element: 0, value: clamped) }
+        }
+        var muted = (readUInt32Property(dev, selector: kAudioDevicePropertyMute, element: 0) ?? readUInt32Property(dev, selector: kAudioDevicePropertyMute, element: 1) ?? 0) != 0
+        if unmuteIfPositive && clamped > 0.001 && muted {
+            if writeUInt32Property(dev, selector: kAudioDevicePropertyMute, element: 0, value: 0) {
+                muted = false
+            } else {
+                _ = writeUInt32Property(dev, selector: kAudioDevicePropertyMute, element: 1, value: 0)
+                _ = writeUInt32Property(dev, selector: kAudioDevicePropertyMute, element: 2, value: 0)
+                muted = false
+            }
+        }
+        pushVolumeToNotch(pct: Int(round(clamped * 100)), muted: muted || clamped <= 0.001, isUserChange: true)
+    }
+
+    private func adjustSystemVolume(delta: Float32) {
+        let cur = readCurrentSystemVolume()
+        let base = cur.muted && delta > 0 ? 0 : cur.scalar
+        setSystemVolumeScalar(base + delta, unmuteIfPositive: true)
+    }
+
+    private func toggleSystemMute() {
+        let dev = defaultOutputDeviceID()
+        guard dev != kAudioObjectUnknown else { return }
+        let cur = readCurrentSystemVolume()
+        let nextMute: UInt32 = cur.muted ? 0 : 1
+        var handled = writeUInt32Property(dev, selector: kAudioDevicePropertyMute, element: 0, value: nextMute)
+        if !handled {
+            let m1 = writeUInt32Property(dev, selector: kAudioDevicePropertyMute, element: 1, value: nextMute)
+            let m2 = writeUInt32Property(dev, selector: kAudioDevicePropertyMute, element: 2, value: nextMute)
+            handled = m1 || m2
+        }
+        if handled {
+            pushVolumeToNotch(pct: Int(round(cur.scalar * 100)), muted: nextMute == 1, isUserChange: true)
+        } else {
+            if cur.scalar > 0.001 {
+                preMuteVolume = cur.scalar
+                setSystemVolumeScalar(0, unmuteIfPositive: false)
+            } else {
+                setSystemVolumeScalar(max(0.12, preMuteVolume), unmuteIfPositive: true)
+            }
+        }
+    }
+
+    private func pushVolumeToNotch(pct: Int, muted: Bool, isUserChange: Bool) {
+        let clampedPct = max(0, min(100, pct))
+        if isUserChange && clampedPct == lastReportedVolPct && muted == lastReportedMuted { return }
+        lastReportedVolPct = clampedPct
+        lastReportedMuted = muted
+        let js = "window.__onSystemVolumeChange && window.__onSystemVolumeChange(\(clampedPct), \(muted ? "true" : "false"), \(isUserChange ? "true" : "false"));"
+        notchWebView?.evaluateJavaScript(js, completionHandler: nil)
+        if isUserChange && notchEnabled && !notchExpandedState {
+            notchVolPeeking = true
+            updateNotchFrame(expanded: false, idleMode: notchIdleMode)
+            notchVolPeekWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self = self else { return }
+                self.notchVolPeeking = false
+                self.updateNotchFrame(expanded: self.notchExpandedState, idleMode: self.notchIdleMode)
+            }
+            notchVolPeekWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
+        }
+    }
+
+    private func detachDeviceVolumeListeners() {
+        guard currentVolDeviceID != kAudioObjectUnknown, let blk = deviceVolListenerBlock else { return }
+        let targets: [(AudioObjectPropertySelector, AudioObjectPropertyElement)] = [
+            (kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyElementMain),
+            (kAudioDevicePropertyVolumeScalar, 0),
+            (kAudioDevicePropertyVolumeScalar, 1),
+            (kAudioDevicePropertyMute, 0),
+            (kAudioDevicePropertyMute, 1),
+        ]
+        for (sel, el) in targets {
+            var addr = AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioDevicePropertyScopeOutput, mElement: el)
+            AudioObjectRemovePropertyListenerBlock(currentVolDeviceID, &addr, DispatchQueue.main, blk)
+        }
+        currentVolDeviceID = kAudioObjectUnknown
+    }
+
+    private func attachDeviceVolumeListeners(to dev: AudioObjectID) {
+        detachDeviceVolumeListeners()
+        guard dev != kAudioObjectUnknown else { return }
+        let blk: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self = self else { return }
+            let cur = self.readCurrentSystemVolume()
+            self.pushVolumeToNotch(pct: Int(round(cur.scalar * 100)), muted: cur.muted, isUserChange: true)
+        }
+        deviceVolListenerBlock = blk
+        let targets: [(AudioObjectPropertySelector, AudioObjectPropertyElement)] = [
+            (kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyElementMain),
+            (kAudioDevicePropertyVolumeScalar, 0),
+            (kAudioDevicePropertyVolumeScalar, 1),
+            (kAudioDevicePropertyMute, 0),
+            (kAudioDevicePropertyMute, 1),
+        ]
+        for (sel, el) in targets {
+            var addr = AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioDevicePropertyScopeOutput, mElement: el)
+            if AudioObjectHasProperty(dev, &addr) {
+                AudioObjectAddPropertyListenerBlock(dev, &addr, DispatchQueue.main, blk)
+            }
+        }
+        currentVolDeviceID = dev
+        let cur = readCurrentSystemVolume()
+        pushVolumeToNotch(pct: Int(round(cur.scalar * 100)), muted: cur.muted, isUserChange: false)
+    }
+
+    private func startSystemVolumeMonitor() {
+        let defBlk: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self = self else { return }
+            self.attachDeviceVolumeListeners(to: self.defaultOutputDeviceID())
+        }
+        defaultDeviceListenerBlock = defBlk
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, DispatchQueue.main, defBlk)
+        attachDeviceVolumeListeners(to: defaultOutputDeviceID())
+    }
+
+    private func stopSystemVolumeMonitor() {
+        notchVolPeekWork?.cancel()
+        detachDeviceVolumeListeners()
+        if let blk = defaultDeviceListenerBlock {
+            var addr = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, DispatchQueue.main, blk)
+            defaultDeviceListenerBlock = nil
+        }
+    }
+
+    private func stopVolumeKeyTap() {
+        if let src = volKeyRunLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
+            volKeyRunLoopSource = nil
+        }
+        if let tap = volKeyTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            volKeyTap = nil
+        }
+    }
+
+    private func updateVolumeKeyTap(promptIfNeeded: Bool) {
+        guard notchEnabled && notchReplaceVolOsd else {
+            stopVolumeKeyTap()
+            return
+        }
+        if volKeyTap != nil { return }
+        let trusted: Bool
+        if promptIfNeeded {
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            trusted = AXIsProcessTrustedWithOptions(opts)
+        } else {
+            trusted = AXIsProcessTrusted()
+        }
+        guard trusted else { return }
+        let mask = CGEventMask(1 << 14) // NX_SYSDEFINED
+        let callback: CGEventTapCallBack = { _, type, event, refcon in
+            guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
+            let me = Unmanaged<FlatLineAppDelegate>.fromOpaque(refcon).takeUnretainedValue()
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let tap = me.volKeyTap { CGEvent.tapEnable(tap: tap, enable: true) }
+                return Unmanaged.passUnretained(event)
+            }
+            guard let nsEvt = NSEvent(cgEvent: event), nsEvt.type == .systemDefined, nsEvt.subtype.rawValue == 8 else {
+                return Unmanaged.passUnretained(event)
+            }
+            let data1 = nsEvt.data1
+            let keyCode = (data1 & 0xFFFF0000) >> 16
+            let keyState = (data1 & 0x0000FF00) >> 8
+            guard keyCode == 0 || keyCode == 1 || keyCode == 7 else {
+                return Unmanaged.passUnretained(event)
+            }
+            if keyState == 0x0A {
+                let fine = nsEvt.modifierFlags.contains([.shift, .option])
+                let step: Float32 = fine ? (1.0 / 64.0) : (1.0 / 16.0)
+                DispatchQueue.main.async {
+                    if keyCode == 0 { me.adjustSystemVolume(delta: step) }
+                    else if keyCode == 1 { me.adjustSystemVolume(delta: -step) }
+                    else { me.toggleSystemMute() }
+                }
+                return nil
+            }
+            return keyState == 0x0B ? nil : Unmanaged.passUnretained(event)
+        }
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: callback,
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else { return }
+        let src = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        volKeyTap = tap
+        volKeyRunLoopSource = src
+        CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
     }
 
     // MARK: - Strip & Settings Windows
@@ -794,6 +1132,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         closeCustomStripMenuPanel()
         isStripMode = visible
         trayStripMenuItem?.state = visible ? .on : .off
+        notchWebView?.evaluateJavaScript("window.__onStripWindowVisibility && window.__onStripWindowVisibility(\(visible ? "true" : "false"));", completionHandler: nil)
         if visible {
             ensureStripWindow()
             stripWindow?.level = stripAlwaysOnTop ? .floating : .normal
@@ -1104,6 +1443,18 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     // MARK: - WKUIDelegate / WKNavigationDelegate / WKDownloadDelegate
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === notchWebView {
+            let cur = readCurrentSystemVolume()
+            let pct = Int(round(cur.scalar * 100))
+            lastReportedVolPct = pct
+            lastReportedMuted = cur.muted
+            webView.evaluateJavaScript("window.__onSystemVolumeChange && window.__onSystemVolumeChange(\(pct), \(cur.muted ? "true" : "false"), false);", completionHandler: nil)
+            webView.evaluateJavaScript("window.__onMainWindowVisibility && window.__onMainWindowVisibility(\(window.isVisible ? "true" : "false"));", completionHandler: nil)
+            webView.evaluateJavaScript("window.__onStripWindowVisibility && window.__onStripWindowVisibility(\(isStripMode ? "true" : "false"));", completionHandler: nil)
+        }
+    }
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()

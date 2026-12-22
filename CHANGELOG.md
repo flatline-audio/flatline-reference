@@ -5,6 +5,21 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.10] — 2026-12-22
+
+### Fixed & Added — Rounded MacBook Camera Notch Corners, Minimalistic Live Volume Meter, Right-Only Volume Peek, Optional macOS Volume OSD Replacement & 4 Notch/Window Bug Fixes
+- **True Rounded Notch Corners & Concave Shoulders:** Fixed the opaque `html` background behind `body.view-notch` (`html.view-notch, html:has(body.view-notch), body.view-notch { background: transparent !important; }`), set `document.documentElement.style.background = 'transparent'` immediately on boot, and enabled `WKWebView.underPageBackgroundColor = .clear` (macOS 12+) so all Notch states (`Stealth`, `Idle Ears`, and `Expanded`) render crisp rounded bottom corners and seamless `12×12` concave top shoulders.
+- **Minimalistic Right-Ear Volume Meter (Replaces LUFS):** Replaced the right-ear `LUFS` readout with a native-style speaker icon + slim horizontal volume bar (`transform: scaleX(...)`). Adjusting volume or muting smoothly reveals the exact `%` (or `MUTE`) for `1.6s`, keeping `Stealth` and `Idle Ears` strictly `32px` tall with zero bottom pop-down.
+- **Asymmetric Right-Only Peek & Zero Overlap:** Anchored the Notch frame to the physical MacBook camera width (`auxiliaryTopLeftArea` / `auxiliaryTopRightArea`). In `Stealth`, the left ear stays hidden and only the right side peeks out on volume changes or mute; in `Idle Ears`, the left ear stays completely stationary while only the right wing widens. Added scroll-wheel volume adjustment on `.notch-ear-right` and click-to-mute on the speaker icon.
+- **Optional macOS Volume Pop-up Replacement (`CGEventTap`):** Added an opt-in **Replace macOS Volume Pop-up** switch in `Settings → Appearance` that intercepts media volume keys (`NX_KEYTYPE_SOUND_UP` / `DOWN` / `MUTE`) to suppress Apple's Control Center OSD when macOS Accessibility permission is granted, with automatic fallback to passive CoreAudio live volume tracking.
+- **4 Notch & Multi-Window Bug Fixes:**
+  - Fixed `setNotchIsland` forcing `expanded: false` (and `handleScreenChange` resetting expanded state) when settings changed while the Notch was open.
+  - Added `toggleStripMode` bridge action and `window.__onStripWindowVisibility` sync so the Notch `⊞` button toggles the Strip Window cleanly with live active-state highlighting instead of only opening it.
+  - Prevented secondary windows (`?view=strip`, `?view=settings`, `?view=notch`) from racing `setNotchIsland` on startup or `storage` events (`syncNative = VIEW_MODE === 'main'`).
+  - Removed the dead `#notch-ear-lufs` update in `tickFrame()` and synced initial system volume plus Main/Strip window visibility immediately on Notch `webView(_:didFinish:)`.
+
+---
+
 ## [v1.3.9] — 2026-12-22
 
 ### Performance, Refactor & Added — 50% Codebase Refactor, 60fps / Vsync Smoothness Engine, 5 Latent Bug Fixes & Resizable Stereo Goniometer

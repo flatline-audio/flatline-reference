@@ -30,7 +30,7 @@ build_icns "$ROOT_DIR/assets/icon-light.png" "$BUILD_DIR/AppIconLight.icns"
 
 echo "==> Compiling native Swift binaries (arm64-apple-macosx14.2)..."
 swiftc -O -target arm64-apple-macosx14.2 "$ROOT_DIR/macos/FlatLineTap.swift" -framework CoreAudio -framework Accelerate -framework Foundation -o "$BUILD_DIR/FlatLineTap"
-swiftc -O -target arm64-apple-macosx14.2 "$ROOT_DIR/macos/FlatLineApp.swift" -framework AppKit -framework WebKit -framework Foundation -o "$BUILD_DIR/FlatLineApp"
+swiftc -O -target arm64-apple-macosx14.2 "$ROOT_DIR/macos/FlatLineApp.swift" -framework AppKit -framework WebKit -framework Foundation -framework CoreAudio -framework AudioToolbox -framework ApplicationServices -o "$BUILD_DIR/FlatLineApp"
 
 echo "==> Building Industrial DSP Manual PDF (v${VERSION})..."
 if command -v weasyprint >/dev/null 2>&1 && [ -f "$ROOT_DIR/scripts/build_manual_pdf.py" ]; then

@@ -1439,7 +1439,10 @@ body.view-settings .settings-modal {
 }
 body.view-settings .settings-nav { padding-top: 34px; }
 body.view-settings .settings-header { -webkit-app-region: drag; }
-body.view-notch { background: transparent !important; overflow: hidden !important; }
+html.view-notch, html:has(body.view-notch), body.view-notch {
+  background: transparent !important;
+  overflow: hidden !important;
+}
 
 /* Dynamic Camera Notch Island & Settings Preview */
 .notch-outer-wrap {
@@ -1456,8 +1459,17 @@ body.view-notch { background: transparent !important; overflow: hidden !importan
 .notch-shoulder { width: 12px; height: 12px; flex: 0 0 12px; pointer-events: none; display: block; }
 .notch-island {
   flex: 1 1 0%; height: 100%; background: #000000; color: #f8fafc;
-  border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; overflow: hidden;
-  display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; transition: border-radius 0.24s ease;
+  border-bottom-left-radius: 15px; border-bottom-right-radius: 15px; overflow: hidden;
+  display: flex; flex-direction: column; user-select: none; -webkit-user-select: none;
+  transition: border-radius 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.notch-island.stealth:not(.expanded) {
+  border-bottom-left-radius: 13px;
+  border-bottom-right-radius: 13px;
+}
+.notch-island.stealth.vol-active:not(.expanded) {
+  border-bottom-left-radius: 14px;
+  border-bottom-right-radius: 14px;
 }
 .notch-island.expanded {
   border-bottom-left-radius: 24px;
@@ -1465,10 +1477,15 @@ body.view-notch { background: transparent !important; overflow: hidden !importan
   box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.1);
 }
 .notch-ears-row {
-  height: 32px; flex: 0 0 32px; width: 100%; display: flex; align-items: center; justify-content: space-between;
-  padding: 0 12px; font-size: 10px; font-weight: 700; transition: opacity 0.18s ease;
+  position: relative; height: 32px; flex: 0 0 32px; width: 100%;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 12px; font-size: 10px; font-weight: 700;
 }
-.notch-island.stealth:not(.expanded) .notch-ears-row { opacity: 0; }
+.notch-ear-left, .notch-ear-right {
+  transition: opacity 0.18s ease;
+}
+.notch-island.stealth:not(.expanded) .notch-ear-left { opacity: 0; pointer-events: none; }
+.notch-island.stealth:not(.expanded):not(.vol-active) .notch-ear-right { opacity: 0; pointer-events: none; }
 .notch-ear-left, .notch-ear-right, .notch-ctrl-group {
   display: inline-flex;
   align-items: center;
@@ -1476,13 +1493,32 @@ body.view-notch { background: transparent !important; overflow: hidden !importan
 }
 .notch-ctrl-group { gap: 4px; }
 #notch-ear-mod-tag { color: #cbd5e1; letter-spacing: 0.05em; }
-#notch-ear-lufs { color: #34d399; }
-#notch-ear-lufs.clip-alert {
-  background: #f43f5e;
-  color: #ffffff;
-  padding: 1px 6px;
-  border-radius: 999px;
+.notch-vol-mute-btn {
+  padding: 0; border: none; background: transparent; color: #e2e8f0;
+  display: inline-flex; align-items: center; cursor: pointer; flex: 0 0 12px;
 }
+.notch-vol-mute-btn:hover { color: #ffffff; }
+.notch-vol-track {
+  width: 36px; flex: 0 0 36px; height: 3.5px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2); overflow: hidden;
+}
+.notch-vol-fill {
+  width: 100%; height: 100%; border-radius: 999px; background: #f8fafc;
+  transform-origin: left center; transform: scaleX(0.64); will-change: transform;
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease;
+}
+.notch-vol-fill.is-muted { background: #fb7185; }
+.notch-vol-fill.is-hot { background: #fbbf24; }
+.notch-vol-pct {
+  font-size: 10px; font-weight: 700; color: #f8fafc; text-align: right;
+  white-space: nowrap; overflow: hidden; width: 0; margin-left: 0; opacity: 0;
+  transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, margin-left 0.2s ease;
+}
+.notch-island.vol-active .notch-vol-pct,
+.notch-island.expanded .notch-vol-pct {
+  width: 34px; margin-left: 4px; opacity: 1;
+}
+.notch-vol-pct.is-muted { color: #fb7185; }
 
 .notch-body {
   flex: 1 1 0%; display: flex; flex-direction: column; gap: 7px; padding: 4px 12px 10px;
