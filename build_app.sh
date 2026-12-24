@@ -73,6 +73,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAudioCaptureUsageDescription</key><string>FlatLine Pro captures macOS system audio to apply real-time headphone calibration and Pro-Q parametric EQ.</string>
   <key>NSMicrophoneUsageDescription</key><string>FlatLine Pro uses audio input access for optional virtual loopback routing (such as BlackHole 2ch).</string>
+  <key>NSAppleEventsUsageDescription</key><string>FlatLine Pro reads currently playing track metadata and sends play/pause/skip controls to Apple Music, Spotify, and supported browsers for the Dynamic Studio Island.</string>
 </dict></plist>
 EOF
 

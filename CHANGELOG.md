@@ -5,6 +5,17 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.14] — 2026-12-24
+
+### Fixed & Polished — Notch Clipping & Now Playing, Live Menu Bar Sync, Unified SF Pro Font, Strip Close Fix & Lower Idle Power
+- **Notch Analyzer Clipping & Missing Buttons Fix:** Fixed `.notch-mod-canvas` intrinsic sizing stretching `.notch-stage` and pushing bottom controls off-screen by adding `min-height: 0; overflow: hidden` on `.notch-body`/`.notch-stage`, `position: absolute; inset: 0` on canvases, and raising expanded Notch height to `196px` so the Now Playing strip, analyzer stage, and bottom buttons all fit proportionally.
+- **Notch Now Playing Fix (`NSAppleEventsUsageDescription` + Browser & Media-Key Fallback):** Added the missing `NSAppleEventsUsageDescription` key to `Info.plist`, expanded polling to cover Spotify, Apple Music, and active Chrome/Safari/Arc/Brave tabs, and added native `NX_KEYTYPE_PLAY`/`NEXT`/`PREVIOUS` media-key fallback.
+- **Menu Bar Popover Live Sync & Proportional Redesign:** Fixed `Main EQ` staying highlighted after hiding/minimizing the Main Window, kept the popover open during window/mode toggles for instant feedback, and reconstructed the popover (`304×346`) with balanced Control Center spacing.
+- **Unified SF Pro Typography:** Replaced remaining `ui-monospace` / `Menlo` declarations inside the Menu Bar popover, floating menus, and Strip meter canvas labels with `SF Pro Text` + `tabular-nums`.
+- **Strip Window Ghost-Reopen Fix & Real Idle Power Savings:** Destroyed `stripWindow` + `stripWebView` cleanly on close (~105 MB RAM freed immediately), guarded `handleYellowMinimize()` against double-opens, propagated `window.__onMainWindowVisibility(false)` directly to the Main Window so its 60fps `rAF` loop pauses immediately when hidden/minimized, and removed deprecated `WKProcessPool` (zero Swift compiler warnings).
+
+---
+
 ## [v1.3.13] — 2026-12-24
 
 ### Added & Fixed — 4 macOS-Native Features (Auto-Switch, Per-App Bypass, Menu Bar Quick Popover & Hotkeys, Notch Now Playing), Universal Strip Scrolling & Protected Drag-to-Reorder

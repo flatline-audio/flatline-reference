@@ -51,7 +51,6 @@ final class TopEdgeTrackingView: NSView {
 }
 
 final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate, WKScriptMessageHandler {
-    private let sharedProcessPool = WKProcessPool()
     private var window: NSWindow!
     private var topTrackingView: TopEdgeTrackingView?
     private var effectView: NSVisualEffectView!
@@ -87,7 +86,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var volOsdRetryCount = 0
     private var serverProcess: Process?
     private var port = 8765
-    private var appVersion = "1.3.13"
+    private var appVersion = "1.3.14"
     private var trayPopoverPanel: NSPanel?
     private var trayPopoverWebView: WKWebView?
     private var trayPopoverLocalMon: Any?
@@ -150,7 +149,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func makeConfiguredWebView(frame: NSRect) -> WKWebView {
         let cfg = WKWebViewConfiguration()
-        cfg.processPool = sharedProcessPool
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
         cfg.userContentController.add(self, name: "flatlineWindow")
@@ -285,11 +283,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if isAllowingQuit { return true }
         if sender === stripWindow {
-            closeCustomStripMenuPanel()
-            persistStripFrame(sender.frame)
-            sender.orderOut(nil)
-            isStripMode = false
-            syncStripWindowState(false)
+            destroyStripWindow()
             return false
         }
         if sender === settingsWindow {
@@ -384,11 +378,13 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func openTrayPopover() {
         guard let btn = statusItem?.button, let btnWin = btn.window else { return }
-        let w: CGFloat = 292, h: CGFloat = 312
+        trayState["mainVisible"] = window?.isVisible ?? false
+        trayState["stripMode"] = isStripMode
+        let w: CGFloat = 304, h: CGFloat = 342
         let screenRect = btnWin.convertToScreen(btn.convert(btn.bounds, to: nil))
         let sf = btnWin.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? defaultScreenRect
         let x = max(sf.minX + 8, min(sf.maxX - w - 8, screenRect.midX - w * 0.5))
-        let y = max(sf.minY + 8, screenRect.minY - h - 6)
+        let y = max(sf.minY + 8, screenRect.minY - h - 5)
         let panel = NSPanel(contentRect: NSRect(x: x, y: y, width: w, height: h), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -407,56 +403,64 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let stateJSON = jsonLiteral(trayState, fallback: "{}")
         let html = """
         <!doctype html><html><head><meta charset="utf-8"><style>
-        *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
-        html,body{width:100%;height:100%;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;color:#f8fafc;overflow:hidden}
-        .card{width:100%;height:100%;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:9px;
-          background:rgba(15,18,25,0.92);border:1px solid rgba(255,255,255,0.12);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
-        .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-        .brand{font-size:13px;font-weight:700;letter-spacing:-0.01em}
-        .status{font-family:ui-monospace,Menlo,monospace;font-size:10px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:196px}
-        .pill-on{font-family:ui-monospace,Menlo,monospace;font-size:10px;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid rgba(16,185,129,0.45);background:rgba(16,185,129,0.2);color:#6ee7b7;cursor:pointer}
+        *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','SF Pro Display',sans-serif}
+        html,body{width:100%;height:100%;background:transparent;color:#f8fafc;overflow:hidden;-webkit-font-smoothing:antialiased}
+        .card{width:100%;height:100%;border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:11px;
+          background:rgba(16,19,26,0.92);border:1px solid rgba(255,255,255,0.13);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
+        .top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+        .brand{font-size:14px;font-weight:700;letter-spacing:-0.015em;color:#f8fafc}
+        .status{font-size:11px;font-weight:500;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:204px;font-variant-numeric:tabular-nums}
+        .pill-on{font-size:11px;font-weight:700;padding:5px 12px;border-radius:999px;border:1px solid rgba(52,211,153,0.45);background:rgba(16,185,129,0.2);color:#6ee7b7;cursor:pointer;transition:all 0.14s ease}
         .pill-on.off{border-color:rgba(244,63,94,0.45);background:rgba(244,63,94,0.2);color:#fda4af}
-        .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-        .btn{border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.07);color:#cbd5e1;font-family:ui-monospace,Menlo,monospace;font-size:10px;font-weight:600;padding:6px 4px;border-radius:8px;cursor:pointer;text-align:center}
-        .btn:hover{background:rgba(255,255,255,0.13);color:#fff}
-        .btn.amber{background:rgba(251,191,36,0.24);border-color:rgba(251,191,36,0.48);color:#fde68a}
-        .btn.blue{background:rgba(56,189,248,0.18);border-color:rgba(56,189,248,0.38);color:#7dd3fc}
-        .btn.green{background:rgba(16,185,129,0.18);border-color:rgba(16,185,129,0.38);color:#6ee7b7}
+        .sec-lbl{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;margin-bottom:-6px}
+        .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+        .btn{border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.06);color:#cbd5e1;font-size:11px;font-weight:600;padding:7px 6px;border-radius:10px;cursor:pointer;text-align:center;font-variant-numeric:tabular-nums;transition:all 0.12s ease}
+        .btn:hover{background:rgba(255,255,255,0.12);color:#fff}
+        .btn.amber{background:rgba(251,191,36,0.22);border-color:rgba(251,191,36,0.48);color:#fde68a}
+        .btn.blue{background:rgba(56,189,248,0.18);border-color:rgba(56,189,248,0.42);color:#bae6fd}
+        .btn.green{background:rgba(16,185,129,0.18);border-color:rgba(16,185,129,0.42);color:#6ee7b7}
         .sep{height:1px;background:rgba(255,255,255,0.08)}
-        .srow{display:flex;align-items:center;gap:8px;font-family:ui-monospace,Menlo,monospace;font-size:10px;color:#94a3b8}
-        .srow span.lbl{width:34px;flex:0 0 34px}
-        .srow input{flex:1;accent-color:#38bdf8;height:4px}
-        .srow span.val{width:44px;flex:0 0 44px;text-align:right;color:#e2e8f0}
-        .quick{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-        .foot{display:flex;align-items:center;justify-content:space-between;font-family:ui-monospace,Menlo,monospace;font-size:9.5px;color:#64748b;margin-top:auto}
-        .qbtn{border:none;background:transparent;color:#fb7185;font-family:ui-monospace,Menlo,monospace;font-size:9.5px;font-weight:700;cursor:pointer;padding:2px 4px;border-radius:5px}
+        .sliders{display:flex;flex-direction:column;gap:8px}
+        .srow{display:flex;align-items:center;gap:10px;font-size:11px;color:#94a3b8}
+        .srow span.lbl{width:34px;flex:0 0 34px;font-weight:600;color:#cbd5e1}
+        .srow input{flex:1;accent-color:#38bdf8;height:4px;cursor:pointer}
+        .srow span.val{width:46px;flex:0 0 46px;text-align:right;color:#f1f5f9;font-weight:600;font-variant-numeric:tabular-nums}
+        .quick{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+        .btn-q{display:flex;align-items:center;justify-content:space-between;padding:7px 10px}
+        .btn-q kbd{font-size:9.5px;font-weight:500;opacity:0.62;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif}
+        .foot{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#64748b;margin-top:auto;padding-top:2px;font-variant-numeric:tabular-nums}
+        .qbtn{border:none;background:transparent;color:#fb7185;font-size:10.5px;font-weight:600;cursor:pointer;padding:3px 6px;border-radius:6px}
         .qbtn:hover{background:rgba(244,63,94,0.16)}
         </style></head><body><div class="card">
           <div class="top">
             <div><div class="brand">FlatLine Pro</div><div class="status" id="st"></div></div>
             <button class="pill-on" id="b-on">ON</button>
           </div>
+          <div class="sec-lbl">DSP Controls</div>
           <div class="grid3">
-            <button class="btn" id="b-mono">MONO</button>
+            <button class="btn" id="b-mono">Mono</button>
             <button class="btn" id="b-ab">A / B: A</button>
-            <button class="btn blue" id="b-phase">NAT 2×</button>
+            <button class="btn blue" id="b-phase">Natural 2×</button>
           </div>
           <div class="sep"></div>
-          <div class="srow"><span class="lbl">MIX</span><input id="s-mix" type="range" min="0" max="100" step="1"><span class="val" id="v-mix">100%</span></div>
-          <div class="srow"><span class="lbl">TRIM</span><input id="s-trim" type="range" min="-12" max="12" step="0.5"><span class="val" id="v-trim">0.0 dB</span></div>
+          <div class="sliders">
+            <div class="srow"><span class="lbl">Mix</span><input id="s-mix" type="range" min="0" max="100" step="1"><span class="val" id="v-mix">100%</span></div>
+            <div class="srow"><span class="lbl">Trim</span><input id="s-trim" type="range" min="-12" max="12" step="0.5"><span class="val" id="v-trim">0.0 dB</span></div>
+          </div>
           <div class="sep"></div>
+          <div class="sec-lbl">Windows &amp; Power</div>
           <div class="quick">
-            <button class="btn" id="b-main">Main EQ ⌘1</button>
-            <button class="btn" id="b-strip">Strip ⌘⇧M</button>
-            <button class="btn" id="b-eco">Eco Mode</button>
-            <button class="btn" id="b-set">Settings ⌘,</button>
+            <button class="btn btn-q" id="b-main"><span>Main EQ</span><kbd>⌘1</kbd></button>
+            <button class="btn btn-q" id="b-strip"><span>Strip</span><kbd>⌘⇧M</kbd></button>
+            <button class="btn btn-q" id="b-eco"><span>Eco Mode</span><kbd id="k-eco">Off</kbd></button>
+            <button class="btn btn-q" id="b-set"><span>Settings</span><kbd>⌘,</kbd></button>
           </div>
           <div class="foot"><span>⌃⌥B Bypass · ⌃⌥M Mono · ⌃⌥A A/B</span><button class="qbtn" id="b-quit">Quit</button></div>
         </div>
         <script>
         let S = \(stateJSON);
         const post = (cmd, val=null) => window.webkit.messageHandlers.flatlineWindow.postMessage({ action: 'trayAction', cmd, val });
-        const phMap = { natural: 'NAT 2×', zero: 'ZERO', linear: 'LIN FIR' };
+        const phMap = { natural: 'Natural 2×', zero: 'Zero Lat', linear: 'Linear FIR' };
         const phOrd = ['natural', 'zero', 'linear'];
         function render() {
           const on = !S.bypassed;
@@ -468,8 +472,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
           document.getElementById('b-mono').classList.toggle('amber', !!S.monoCheck);
           document.getElementById('b-ab').textContent = 'A / B: ' + (S.abSlot || 'A');
           document.getElementById('b-ab').classList.toggle('blue', S.abSlot === 'B');
-          document.getElementById('b-phase').textContent = phMap[S.phaseMode] || 'NAT 2×';
+          document.getElementById('b-phase').textContent = phMap[S.phaseMode] || 'Natural 2×';
           document.getElementById('b-eco').classList.toggle('green', !!S.ecoMode);
+          document.getElementById('k-eco').textContent = S.ecoMode ? 'On' : 'Off';
           document.getElementById('b-strip').classList.toggle('blue', !!S.stripMode);
           document.getElementById('b-main').classList.toggle('blue', !!S.mainVisible);
           document.getElementById('s-mix').value = S.dryWet ?? 100;
@@ -483,7 +488,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         document.getElementById('b-phase').onclick = () => { S.phaseMode = phOrd[(phOrd.indexOf(S.phaseMode) + 1) % 3]; render(); post('setPhase', S.phaseMode); };
         document.getElementById('s-mix').oninput = e => { S.dryWet = Number(e.target.value); document.getElementById('v-mix').textContent = S.dryWet + '%'; post('setMix', S.dryWet); };
         document.getElementById('s-trim').oninput = e => { S.outputGainDb = Number(e.target.value); document.getElementById('v-trim').textContent = (S.outputGainDb > 0 ? '+' : '') + S.outputGainDb.toFixed(1) + ' dB'; post('setTrim', S.outputGainDb); };
-        document.getElementById('b-main').onclick = () => { post('toggleMain'); };
+        document.getElementById('b-main').onclick = () => { S.mainVisible = !S.mainVisible; render(); post('toggleMain'); };
         document.getElementById('b-strip').onclick = () => { S.stripMode = !S.stripMode; render(); post('toggleStrip'); };
         document.getElementById('b-eco').onclick = () => { S.ecoMode = !S.ecoMode; render(); post('toggleEco'); };
         document.getElementById('b-set').onclick = () => { post('openSettings'); };
@@ -676,11 +681,19 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
+    private func pushTrayState() {
+        let js = "window.__syncTrayPopover && window.__syncTrayPopover(\(jsonLiteral(trayState, fallback: "{}")));"
+        trayPopoverWebView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
     private func syncMainWindowState(_ visible: Bool) {
         trayMainMenuItem?.state = visible ? .on : .off
+        trayState["mainVisible"] = visible
         let js = "window.__onMainWindowVisibility && window.__onMainWindowVisibility(\(visible ? "true" : "false"));"
+        webView?.evaluateJavaScript(js, completionHandler: nil)
         stripWebView?.evaluateJavaScript(js, completionHandler: nil)
         notchWebView?.evaluateJavaScript(js, completionHandler: nil)
+        pushTrayState()
     }
 
     @objc private func openSettingsFromTray() { openSettingsWindow(tab: "audio") }
@@ -691,9 +704,23 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func reloadWebView() { webView.reload() }
     private func syncStripWindowState(_ visible: Bool) {
         trayStripMenuItem?.state = visible ? .on : .off
+        trayState["stripMode"] = visible
         let js = "window.__onStripWindowVisibility && window.__onStripWindowVisibility(\(visible ? "true" : "false"));"
         webView?.evaluateJavaScript(js, completionHandler: nil)
         notchWebView?.evaluateJavaScript(js, completionHandler: nil)
+        pushTrayState()
+    }
+
+    private func destroyStripWindow() {
+        closeCustomStripMenuPanel()
+        if let f = stripWindow?.frame { persistStripFrame(f) }
+        stripWindow?.orderOut(nil)
+        stripWebView?.configuration.userContentController.removeScriptMessageHandler(forName: "flatlineWindow")
+        stripWebView = nil
+        stripEffectView = nil
+        stripWindow = nil
+        isStripMode = false
+        syncStripWindowState(false)
     }
 
     private func destroySettingsWindow() {
@@ -719,7 +746,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if minimizeToStrip {
             window.orderOut(nil)
             syncMainWindowState(false)
-            setStripWindowVisible(true)
+            if !isStripMode { setStripWindowVisible(true) }
         } else {
             window.performMiniaturize(nil)
         }
@@ -824,7 +851,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 let val = body["val"]
                 switch cmd {
                 case "close": self.closeTrayPopover()
-                case "toggleMain": self.toggleMainWindowFromNative(); self.closeTrayPopover()
+                case "toggleMain": self.toggleMainWindowFromNative()
                 case "toggleStrip": self.toggleStripFromNative()
                 case "openSettings": self.openSettingsWindow(tab: "audio"); self.closeTrayPopover()
                 case "quit": self.isAllowingQuit = true; NSApp.terminate(nil)
@@ -853,10 +880,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self.trayState["dryWet"] = (body["dryWet"] as? Double) ?? self.trayState["dryWet"]
                 self.trayState["outputGainDb"] = (body["outputGainDb"] as? Double) ?? self.trayState["outputGainDb"]
                 self.trayState["ecoMode"] = (body["ecoMode"] as? Bool) ?? self.trayState["ecoMode"]
-                self.trayState["stripMode"] = (body["stripMode"] as? Bool) ?? self.isStripMode
-                self.trayState["mainVisible"] = self.window?.isVisible ?? true
-                let js = "window.__syncTrayPopover && window.__syncTrayPopover(\(self.jsonLiteral(self.trayState, fallback: "{}")));"
-                self.trayPopoverWebView?.evaluateJavaScript(js, completionHandler: nil)
+                self.trayState["stripMode"] = self.isStripMode
+                self.trayState["mainVisible"] = self.window?.isVisible ?? false
+                self.pushTrayState()
 
             case "setStripMode":
                 self.stripAlwaysOnTop = (body["alwaysOnTop"] as? Bool) ?? self.stripAlwaysOnTop
@@ -1019,7 +1045,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         // +24px accounts for left & right 12px concave Apple top-shoulder curves
         if expanded {
             let w = notchExpWidth + 24
-            return NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - 176, width: w, height: 176)
+            return NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - 196, width: w, height: 196)
         }
         if idleMode == "stealth" {
             let rightExt: CGFloat = volPeeking ? 124 : 0
@@ -1139,61 +1165,58 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self = self else { return }
             let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
-            let scriptText: String
-            if running.contains("com.spotify.client") {
-                scriptText = """
-                tell application "Spotify"
-                    if player state is playing or player state is paused then
-                        set st to (player state is playing)
-                        return "Spotify||" & st & "||" & name of current track & "||" & artist of current track & "||" & (player position) & "||" & ((duration of current track) / 1000)
-                    end if
-                end tell
-                return ""
-                """
-            } else if running.contains("com.apple.Music") {
-                scriptText = """
-                tell application "Music"
-                    if player state is playing or player state is paused then
-                        set st to (player state is playing)
-                        return "Apple Music||" & st & "||" & name of current track & "||" & artist of current track & "||" & (player position) & "||" & (duration of current track)
-                    end if
-                end tell
-                return ""
-                """
-            } else {
-                DispatchQueue.main.async {
-                    self.notchWebView?.evaluateJavaScript("window.__onNowPlayingUpdate && window.__onNowPlayingUpdate(null);", completionHandler: nil)
-                }
-                return
+            let candidates: [(String, String)] = [
+                ("com.spotify.client", "tell application \"Spotify\"\nif player state is playing or player state is paused then\nset st to (player state is playing)\nreturn \"Spotify||\" & st & \"||\" & name of current track & \"||\" & artist of current track & \"||\" & (player position) & \"||\" & ((duration of current track) / 1000)\nend if\nend tell\nreturn \"\""),
+                ("com.apple.Music", "tell application \"Music\"\nif player state is playing or player state is paused then\nset st to (player state is playing)\nreturn \"Apple Music||\" & st & \"||\" & name of current track & \"||\" & artist of current track & \"||\" & (player position) & \"||\" & (duration of current track)\nend if\nend tell\nreturn \"\""),
+                ("com.google.Chrome", "tell application \"Google Chrome\"\nif (count of windows) > 0 then\nset t to title of active tab of front window\nreturn \"Chrome||true||\" & t & \"||Browser Audio||0||1\"\nend if\nend tell\nreturn \"\""),
+                ("com.apple.Safari", "tell application \"Safari\"\nif (count of documents) > 0 then\nset t to name of front document\nreturn \"Safari||true||\" & t & \"||Browser Audio||0||1\"\nend if\nend tell\nreturn \"\""),
+                ("company.thebrowser.Browser", "tell application \"Arc\"\nif (count of windows) > 0 then\nset t to title of active tab of front window\nreturn \"Arc||true||\" & t & \"||Browser Audio||0||1\"\nend if\nend tell\nreturn \"\""),
+            ]
+            var raw = ""
+            for (bid, scriptText) in candidates where running.contains(bid) {
+                var err: NSDictionary?
+                let out = NSAppleScript(source: scriptText)?.executeAndReturnError(&err).stringValue ?? ""
+                if !out.isEmpty { raw = out; break }
             }
-            var err: NSDictionary?
-            let raw = NSAppleScript(source: scriptText)?.executeAndReturnError(&err).stringValue ?? ""
             let parts = raw.components(separatedBy: "||")
             let posVal: Double = (parts.count > 4 ? Double(parts[4].trimmingCharacters(in: .whitespacesAndNewlines)) : nil) ?? 0.0
             let durVal: Double = (parts.count > 5 ? Double(parts[5].trimmingCharacters(in: .whitespacesAndNewlines)) : nil) ?? 1.0
             let payload: Any = parts.count >= 6 && !parts[2].isEmpty ? ([
                 "app": parts[0], "playing": parts[1] == "true", "title": parts[2],
                 "artist": parts[3], "pos": posVal, "dur": durVal,
-            ] as [String: Any]) : NSNull()
+            ] as [String: Any]) : ([
+                "app": "System Media", "playing": true, "title": "Now Playing",
+                "artist": "Use controls or grant Automation", "pos": 0.0, "dur": 1.0,
+            ] as [String: Any])
             DispatchQueue.main.async {
-                let json = (payload is NSNull) ? "null" : self.jsonLiteral(payload, fallback: "null")
+                let json = self.jsonLiteral(payload, fallback: "null")
                 self.notchWebView?.evaluateJavaScript("window.__onNowPlayingUpdate && window.__onNowPlayingUpdate(\(json));", completionHandler: nil)
             }
         }
     }
 
-    private func sendMediaControl(_ cmd: String) {
-        guard let appName = runningMediaApp() else { return }
-        let action: String
-        switch cmd {
-        case "next": action = "next track"
-        case "prev": action = "previous track"
-        default: action = "playpause"
+    private func postSystemMediaKey(_ keyCode: Int32) {
+        let doKey: (Bool) -> Void = { down in
+            let flags = NSEvent.ModifierFlags(rawValue: down ? 0xA00 : 0xB00)
+            let data1 = Int((keyCode << 16) | (down ? 0x0A00 : 0x0B00))
+            if let ev = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: data1, data2: -1) {
+                ev.cgEvent?.post(tap: .cghidEventTap)
+            }
         }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            var err: NSDictionary?
-            NSAppleScript(source: "tell application \"\(appName)\" to \(action)")?.executeAndReturnError(&err)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { self?.pollNowPlaying() }
+        doKey(true); doKey(false)
+    }
+
+    private func sendMediaControl(_ cmd: String) {
+        if let appName = runningMediaApp() {
+            let action = cmd == "next" ? "next track" : (cmd == "prev" ? "previous track" : "playpause")
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                var err: NSDictionary?
+                NSAppleScript(source: "tell application \"\(appName)\" to \(action)")?.executeAndReturnError(&err)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { self?.pollNowPlaying() }
+            }
+        } else {
+            let key: Int32 = cmd == "next" ? 17 : (cmd == "prev" ? 18 : 16) // NEXT, PREVIOUS, PLAY
+            postSystemMediaKey(key)
         }
     }
 
@@ -1609,17 +1632,16 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func setStripWindowVisible(_ visible: Bool) {
-        closeCustomStripMenuPanel()
-        isStripMode = visible
-        syncStripWindowState(visible)
         if visible {
+            closeCustomStripMenuPanel()
+            isStripMode = true
             ensureStripWindow()
             stripWindow?.level = stripAlwaysOnTop ? .floating : .normal
             stripWindow?.orderFront(nil)
+            syncStripWindowState(true)
             NSApp.activate(ignoringOtherApps: true)
         } else {
-            if let f = stripWindow?.frame { persistStripFrame(f) }
-            stripWindow?.orderOut(nil)
+            destroyStripWindow()
         }
     }
 
@@ -1717,7 +1739,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         .hdr,.sublbl{font-size:10.5px;color:#94a3b8;font-weight:700;padding:5px 10px 2px;text-transform:uppercase;letter-spacing:0.05em}
         .trim-row{display:flex;align-items:center;gap:8px;padding:6px 10px}
         .trim-row input{flex:1;accent-color:#3b82f6}
-        .trim-val{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;min-width:44px;text-align:right;color:#f8fafc}
+        .trim-val{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;font-variant-numeric:tabular-nums;font-size:11.5px;min-width:44px;text-align:right;color:#f8fafc}
         """
     }
 
@@ -1745,7 +1767,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             panel.level = .popUpMenu
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             let cfg = WKWebViewConfiguration()
-            cfg.processPool = sharedProcessPool
             cfg.userContentController.add(self, name: "flatlineWindow")
             let wv = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: cfg)
             wv.autoresizingMask = [.width, .height]

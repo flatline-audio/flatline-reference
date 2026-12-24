@@ -52,7 +52,7 @@ export const WAVEFORM_ZOOMS = [
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const RTA_LOG_MIN = Math.log10(20), RTA_LOG_MAX = Math.log10(20000);
-const MONO_FONT = 'ui-monospace, Menlo, monospace';
+const MONO_FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif';
 const RTA_LR4_WEIGHTS = Array.from({ length: 32 }, (_, i) => {
   const hz = Math.pow(10, RTA_LOG_MIN + ((RTA_LOG_MAX - RTA_LOG_MIN) * i) / 31);
   const wLow = 1 / (1 + Math.pow(hz / 240, 4)), wHigh = 1 / (1 + Math.pow(2400 / Math.max(1, hz), 4));
