@@ -27,7 +27,7 @@ const selHtml = (id, items, sel, attr = '') => `<select id="${id}" class="select
 const sliderRow = (name, desc, id, min, max, step, val, valText, extra = '') =>
   rowHtml(name, desc, `<div style="display:flex;align-items:center;gap:8px;"><input id="${id}" class="slider-med" type="range" min="${min}" max="${max}" step="${step}" value="${val}" style="width:110px;" /><span id="${id}-val" class="mono" style="font-size:11.5px;min-width:44px;text-align:right;">${valText}</span></div>`, 'setting-subrow', extra);
 const modBox = (id, cls, title, inner, resizeTitle = '') =>
-  `<div class="strip-mod${resizeTitle ? ' strip-resizable' : ''} ${cls}" data-strip-mod="${id}" title="${title}">${inner}${resizeTitle ? `<div class="strip-mod-handle" data-resize-mod="${id}" title="${resizeTitle} · Double-click to reset"><span class="strip-size-badge"></span></div>` : ''}</div>`;
+  `<div class="strip-mod${resizeTitle ? ' strip-resizable' : ''} ${cls}" data-strip-mod="${id}" title="${title}"><button class="strip-drag-grip" type="button" data-drag-mod="${id}" title="Drag to reorder module" aria-label="Reorder ${id}">⋮⋮</button>${inner}${resizeTitle ? `<div class="strip-mod-handle" data-resize-mod="${id}" title="${resizeTitle} · Double-click to reset"><span class="strip-size-badge"></span></div>` : ''}</div>`;
 
 function buildVuDialSvg(side) {
   const ticks = [
@@ -79,6 +79,16 @@ function hydrateStaticDom() {
       <div class="settings-inset-group">
         ${rowHtml('System Audio Capture Mode', 'Direct Tap requires zero virtual drivers on macOS 14.2+. Manual lets you pick BlackHole 2ch.', selHtml('settings-capture-select', [['tap', 'Direct Tap (No Driver)'], ['manual', 'Manual / BlackHole']], 'tap'))}
         ${rowHtml('macOS System Audio Routing Guide', 'Permissions &amp; setup steps for Direct Tap or BlackHole 2ch.', '<button id="menu-guide-btn" class="btn">Open Guide</button>')}
+      </div>
+      <div class="settings-group-lbl">Auto-Switch by Audio Output (CoreAudio)</div>
+      <div class="settings-inset-group">
+        ${rowHtml('Auto-Switch Profile per Output', 'Remembers your headphone profile, target, and phase engine per macOS output device UID.', swHtml('settings-autoswitch-switch', 'Toggle Auto-Switch by Output', true))}
+        ${rowHtml('Saved Output Bindings', '<span id="settings-bindings-summary">Automatically learned as you switch profiles.</span>', '<button id="settings-clear-bindings-btn" class="btn btn-sm" type="button">Clear</button>')}
+      </div>
+      <div class="settings-group-lbl">Per-App Direct Tap Bypass (Zero Latency)</div>
+      <div class="settings-inset-group">
+        ${rowHtml('Excluded Apps', 'Bypass DAWs or voice calls from EQ processing using native CATapDescription.', '<button id="settings-refresh-apps-btn" class="btn btn-sm" type="button">Refresh</button>')}
+        <div id="settings-excluded-apps-list"></div>
       </div>`;
   }
   if ($('spane-appearance') && !$('spane-appearance').childElementCount) {
@@ -296,6 +306,9 @@ const PREFS = {
   notchMod: 'flatline_notch_mod_v1', notchIdleW: 'flatline_notch_idle_w_v1',
   notchExpW: 'flatline_notch_exp_w_v1', notchReplaceVolOsd: 'flatline_notch_replace_vol_osd_v1',
   ecoMode: 'flatline_eco_mode_v1',
+  autoSwitchDevice: 'flatline_auto_switch_device_v1', deviceBindings: 'flatline_device_bindings_v1',
+  excludedApps: 'flatline_excluded_apps_v1', stripOrder: 'flatline_strip_order_v1',
+  monoCheck: 'flatline_mono_check_v1',
   specFloor: 'flatline_strip_spec_floor_v1',
   gonioAgc: 'flatline_strip_gonio_agc_v1', gonioGain: 'flatline_strip_gonio_gain_v1',
   gonioMode: 'flatline_strip_gonio_mode_v1', panHold: 'flatline_strip_pan_hold_v1',
@@ -350,6 +363,12 @@ const state = {
   notchExpWidth: lsNum(PREFS.notchExpW, 484),
   notchReplaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false),
   ecoMode: lsBool(PREFS.ecoMode, false),
+  autoSwitchDevice: lsBool(PREFS.autoSwitchDevice, true),
+  deviceBindings: lsJson(PREFS.deviceBindings, {}),
+  excludedApps: lsJson(PREFS.excludedApps, []),
+  stripModuleOrder: lsJson(PREFS.stripOrder, []),
+  monoCheck: lsBool(PREFS.monoCheck, false),
+  activeOutputUid: '', activeOutputName: '',
   stripSpecFloorDb: lsNum(PREFS.specFloor, -75),
   stripGonioAutoGain: lsBool(PREFS.gonioAgc, true),
   stripGonioGainDb: lsNum(PREFS.gonioGain, 0),
@@ -598,6 +617,7 @@ function applyDbScale(scale, announce = false) {
 function applyPhaseMode(mode, announce = false) {
   state.phaseMode = mode;
   localStorage.setItem(PREFS.phaseMode, mode);
+  saveCurrentDeviceBinding();
   const shortLabels = { natural: 'Natural 2× ▾', zero: 'Zero Lat ▾', linear: 'Linear Phase ▾' };
   const fNames = { natural: 'Natural 2×', zero: 'Zero Latency', linear: 'Linear Phase (0°)' };
   if ($('phase-btn-label')) $('phase-btn-label').textContent = shortLabels[mode] || 'Natural 2× ▾';
@@ -865,6 +885,103 @@ window.__onNotchCollapsedFromNative = () => {
   notchExpanded = false;
   $('notch-island')?.classList.remove('expanded');
 };
+function saveCurrentDeviceBinding() {
+  if (!sessionReady || !state.activeOutputUid || !state.sourceProfile?.id) return;
+  state.deviceBindings[state.activeOutputUid] = {
+    sourceId: state.sourceProfile.id, sourceName: state.sourceProfile.name,
+    targetMode: state.targetMode, phaseMode: state.phaseMode, deviceName: state.activeOutputName,
+  };
+  localStorage.setItem(PREFS.deviceBindings, JSON.stringify(state.deviceBindings));
+  updateDeviceBindingsSummary();
+}
+function updateDeviceBindingsSummary() {
+  const el = $('settings-bindings-summary'); if (!el) return;
+  const n = Object.keys(state.deviceBindings || {}).length;
+  el.textContent = n ? `${n} output device${n === 1 ? '' : 's'} remembered automatically.` : 'Automatically learned as you switch profiles.';
+}
+let _lastRunningApps = [];
+function renderExcludedAppsList(apps = _lastRunningApps) {
+  _lastRunningApps = apps || [];
+  const box = $('settings-excluded-apps-list'); if (!box) return;
+  if (!_lastRunningApps.length) {
+    box.innerHTML = '<div class="settings-app-row" style="color:var(--text-muted);">Open Settings inside the macOS app to list running apps.</div>';
+    return;
+  }
+  const exSet = new Set(state.excludedApps || []);
+  box.innerHTML = _lastRunningApps.map((a) => {
+    const isEx = exSet.has(a.bundleId || a.name);
+    return `<div class="settings-app-row"><div><div style="font-weight:600;">${a.name}</div><div class="mono" style="font-size:10px;color:var(--text-muted);">PID ${a.pid} · ${a.bundleId || 'app'}</div></div><button class="btn btn-sm${isEx ? '' : ' active-tool'}" data-excl-bid="${a.bundleId || a.name}" type="button">${isEx ? '○ Bypassed' : '● Calibrated'}</button></div>`;
+  }).join('');
+  box.querySelectorAll('[data-excl-bid]').forEach((b) => b.addEventListener('click', async () => {
+    const bid = b.dataset.exclBid, set = new Set(state.excludedApps || []);
+    set.has(bid) ? set.delete(bid) : set.add(bid);
+    state.excludedApps = Array.from(set);
+    localStorage.setItem(PREFS.excludedApps, JSON.stringify(state.excludedApps));
+    renderExcludedAppsList();
+    if (state.systemRunning && state.systemCaptureMode === 'tap') {
+      const pids = _lastRunningApps.filter((a) => set.has(a.bundleId || a.name)).map((a) => a.pid);
+      try { await apiPost('/api/audio/tap/start', { output_uid: $('sys-tap-out-select')?.value || state.activeOutputUid, excluded_pids: pids }); showToast('Updated Direct Tap app bypass list'); } catch {}
+    } else showToast(set.has(bid) ? 'App will be bypassed on Direct Tap start' : 'App will be calibrated');
+  }));
+}
+function applyStripModuleOrder() {
+  const scroller = $('strip-modules-scroll'); if (!scroller) return;
+  const order = Array.isArray(state.stripModuleOrder) ? state.stripModuleOrder : [];
+  if (!order.length) return;
+  const map = new Map();
+  scroller.querySelectorAll('.strip-mod').forEach((el) => map.set(el.dataset.stripMod, el));
+  order.forEach((id) => { const el = map.get(id); if (el) scroller.appendChild(el); });
+}
+function resetStripModuleOrder() {
+  state.stripModuleOrder = [];
+  localStorage.removeItem(PREFS.stripOrder);
+  const scroller = $('strip-modules-scroll');
+  if (scroller) {
+    STRIP_MODULE_DEFS.forEach((m) => { const el = scroller.querySelector(`.strip-mod[data-strip-mod="${m.id}"]`); if (el) scroller.appendChild(el); });
+  }
+  showToast('Strip module order reset');
+}
+function toggleMonoCheck() {
+  state.monoCheck = !state.monoCheck;
+  localStorage.setItem(PREFS.monoCheck, String(state.monoCheck));
+  syncDspAll(); syncNativeTray();
+  showToast(state.monoCheck ? 'Mono Check ON (L+R summed)' : 'Mono Check OFF (Stereo)');
+}
+
+window.__onDefaultOutputChanged = async (uid, name, isSwitch) => {
+  state.activeOutputUid = uid || '';
+  state.activeOutputName = name || '';
+  if (!isSwitch || !state.autoSwitchDevice || !uid || VIEW_MODE !== 'main') return;
+  const bind = state.deviceBindings?.[uid];
+  if (!bind?.sourceId) return;
+  if (bind.sourceId !== state.sourceProfile?.id) await selectSourceProfile(bind.sourceId, true);
+  if (bind.targetMode && bind.targetMode !== state.targetMode) setTargetMode(bind.targetMode, true);
+  if (bind.phaseMode && bind.phaseMode !== state.phaseMode) applyPhaseMode(bind.phaseMode, false);
+  showToast(`Auto-switched for ${name} → ${bind.sourceName || bind.sourceId}`);
+};
+window.__onRunningApps = (apps) => renderExcludedAppsList(apps);
+window.__onNowPlayingUpdate = (info) => {
+  const row = $('notch-now-playing'); if (!row) return;
+  if (!info || !info.title) { row.classList.add('hidden'); return; }
+  row.classList.remove('hidden');
+  if ($('notch-np-title')) $('notch-np-title').textContent = info.title;
+  if ($('notch-np-sub')) $('notch-np-sub').textContent = `${info.artist || ''}${info.app ? ` · ${info.app}` : ''}`;
+  if ($('notch-np-play')) $('notch-np-play').textContent = info.playing ? '❚❚' : '▶';
+  if ($('notch-np-prog')) $('notch-np-prog').style.width = `${Math.max(0, Math.min(100, ((info.pos || 0) / Math.max(1, info.dur || 1)) * 100)).toFixed(1)}%`;
+};
+window.__toggleMonoFromNative = toggleMonoCheck;
+window.__toggleABFromNative = () => $('eq-ab-btn')?.click();
+window.__onTrayAction = (cmd, val) => {
+  if (cmd === 'toggleBypass') toggleBypass();
+  else if (cmd === 'toggleMono') toggleMonoCheck();
+  else if (cmd === 'toggleAB') $('eq-ab-btn')?.click();
+  else if (cmd === 'setPhase' && val) applyPhaseMode(String(val), true);
+  else if (cmd === 'setMix' && val != null) { state.dryWet = Number(val); syncControlsToState(); syncDspAll(); }
+  else if (cmd === 'setTrim' && val != null) { state.outputGainDb = Number(val); syncControlsToState(); syncDspAll(); }
+  else if (cmd === 'toggleEco') applyEcoMode(!state.ecoMode, true);
+  syncNativeTray();
+};
+
 window.__onVolOsdStatus = (active, trusted) => {
   const el = $('settings-notch-vol-osd-status'); if (!el) return;
   if (!state.notchReplaceVolOsd || !state.notchEnabled) { el.textContent = ''; return; }
@@ -1026,6 +1143,8 @@ function buildCustomStripMenuPayload() {
         ...STRIP_COLOR_MODES.map((c) => rad(c.id, c.name, state.stripColorMode, 'gcol', 'color', { keepOpen: c.id !== 'custom' })),
         { sep: true }, { header: 'Per-Module Colors' },
         { id: 'open_mod_colors', title: 'Customize Per-Module Colors…', kind: 'color_settings', keepOpen: false },
+        { sep: true }, { header: 'Layout' },
+        { id: 'reset_order', title: 'Reset Module Order', kind: 'reset_strip_order', keepOpen: false },
       ] },
     ],
   };
@@ -1115,6 +1234,7 @@ const STRIP_POPUP_HANDLERS = {
   wf_pastel: (id) => applyWaveformSettings({ pastelLum: Number(id) }, false),
   wf_contrast: (id) => applyWaveformSettings({ contrast: Number(id) }, false),
   modules: (id) => toggleStripModule(id, true),
+  reset_strip_order: () => resetStripModuleOrder(),
   profile: (id) => {
     if (id === 'action:open_library') { applyStripWindow(false); setTimeout(() => openSpotlight('source'), 220); }
     else if (id.startsWith('preset:')) { const pid = id.slice(7); if (state.presets.some((p) => p.id === pid)) applyPreset(pid); }
@@ -1350,6 +1470,7 @@ const buildDspPayload = () => ({
   target_mode: state.targetMode, dry_wet: state.dryWet / 100, calibration_enabled: state.calibrationEnabled,
   custom_eq_enabled: state.customEqEnabled, master_bypass: state.masterBypass, safe_headroom: state.safeHeadroom,
   loudness_mode: state.loudnessMode, phase_mode: state.phaseMode, output_gain_db: state.outputGainDb,
+  mono_check: !!state.monoCheck,
 });
 
 function saveSessionState() {
@@ -1379,7 +1500,12 @@ function syncNativeTray() {
   }
   profileItems.push({ id: '_hdr_h', title: 'Quick Headphones', disabled: true });
   state.quickHeadphones.slice(0, 8).forEach((hp) => profileItems.push({ id: `source:${hp.id}`, title: hp.name, checked: state.sourceProfile?.id === hp.id }));
-  postNativeWindow({ action: 'syncTray', label: `${src}${tgt}`, bypassed: !!state.masterBypass, stripMode: !!state.stripMode, phaseMode: state.phaseMode || 'natural', profileItems });
+  postNativeWindow({
+    action: 'syncTray', label: `${src}${tgt}`, bypassed: !!state.masterBypass,
+    stripMode: !!state.stripMode, phaseMode: state.phaseMode || 'natural',
+    monoCheck: !!state.monoCheck, abSlot: abActive, dryWet: state.dryWet,
+    outputGainDb: state.outputGainDb, ecoMode: !!state.ecoMode, profileItems,
+  });
 }
 window.__toggleBypassFromNative = () => {
   state.masterBypass = !state.masterBypass;
@@ -1463,6 +1589,7 @@ async function selectSourceProfile(id, silent = false) {
     const p = await apiGet(`/api/autoeq/profile/${id}`);
     state.sourceProfile = p; state.sourceFilters = p.filters || [];
     updateHeaderAndChain(); syncDspAll(); highlightListSelection('source-list', id, 'selected');
+    saveCurrentDeviceBinding();
     if (!silent) showToast(`Calibrating: ${p.name} (${p.source})`);
   } catch (err) { showToast(`Failed to load profile: ${err.message}`); }
 }
@@ -1673,8 +1800,9 @@ async function toggleSystemAudio() {
   try {
     await apiPost('/api/dsp/update', buildDspPayload());
     const useTap = state.systemCaptureMode === 'tap' && state.systemDevices?.tap_available;
+    const excludedPids = _lastRunningApps.filter((a) => (state.excludedApps || []).includes(a.bundleId || a.name)).map((a) => a.pid);
     const s = useTap
-      ? await apiPost('/api/audio/tap/start', { output_uid: $('sys-tap-out-select').value })
+      ? await apiPost('/api/audio/tap/start', { output_uid: $('sys-tap-out-select').value, excluded_pids: excludedPids })
       : await apiPost('/api/audio/start', { input_device: Number($('sys-in-select').value), output_device: Number($('sys-out-select').value), block_size: 256 });
     updateSystemStatusUI(s, state.systemDevices?.blackhole_detected, state.systemDevices?.default_output_name);
     showToast(useTap ? `Direct Tap LIVE → ${s.output_name || 'Output'}` : 'System-wide CoreAudio DSP running!');
@@ -1849,12 +1977,64 @@ function bindAllEvents() {
   on('strip-wf-shape-sel', 'click', (e) => e.stopPropagation());
   on('strip-wf-trim-val', 'dblclick', (e) => { e.stopPropagation(); applyWaveformSettings({ trimDb: 0 }, true); });
   on('strip-waveform-canvas', 'dblclick', () => applyWaveformSettings({ trimDb: 0 }, true));
+  // Universal Strip horizontal page-scrolling on EVERY idle module
+  const stripScroller = $('strip-modules-scroll');
+  stripScroller?.addEventListener('wheel', (e) => {
+    if (e.altKey) return; // Keep Option+Scroll for module inline tuning
+    if (Math.abs(e.deltaY) >= Math.abs(e.deltaX) && e.deltaY !== 0) {
+      e.preventDefault();
+      stripScroller.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+
+  // Protected drag-to-reorder exclusively via .strip-drag-grip (prevents accidental moves)
+  stripScroller?.addEventListener('pointerdown', (e) => {
+    const grip = e.target.closest?.('.strip-drag-grip'); if (!grip) return;
+    e.preventDefault(); e.stopPropagation();
+    const srcEl = grip.closest('.strip-mod'); if (!srcEl) return;
+    const srcId = srcEl.dataset.stripMod;
+    srcEl.classList.add('is-dragging');
+    grip.setPointerCapture?.(e.pointerId);
+    let targetEl = null, insertBefore = true;
+    const clearMarks = () => stripScroller.querySelectorAll('.strip-mod').forEach((el) => el.classList.remove('drag-over-left', 'drag-over-right'));
+    const onMove = (ev) => {
+      clearMarks();
+      const hit = Array.from(stripScroller.querySelectorAll('.strip-mod:not(.hidden)')).find((el) => {
+        if (el === srcEl) return false;
+        const r = el.getBoundingClientRect();
+        return ev.clientX >= r.left && ev.clientX <= r.right;
+      });
+      if (!hit) { targetEl = null; return; }
+      const r = hit.getBoundingClientRect();
+      insertBefore = ev.clientX < r.left + r.width * 0.5;
+      targetEl = hit;
+      hit.classList.add(insertBefore ? 'drag-over-left' : 'drag-over-right');
+    };
+    const onUp = () => {
+      srcEl.classList.remove('is-dragging');
+      clearMarks();
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (targetEl && targetEl !== srcEl) {
+        scrollerInsert(stripScroller, srcEl, targetEl, insertBefore);
+        state.stripModuleOrder = Array.from(stripScroller.querySelectorAll('.strip-mod')).map((el) => el.dataset.stripMod);
+        localStorage.setItem(PREFS.stripOrder, JSON.stringify(state.stripModuleOrder));
+        showToast(`Moved ${srcId.toUpperCase()} module`);
+      }
+    };
+    const scrollerInsert = (parent, node, ref, before) => before ? parent.insertBefore(node, ref) : parent.insertBefore(node, ref.nextSibling);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+
   on('strip-spectrogram-canvas', 'wheel', (e) => {
+    if (!e.altKey) return;
     e.preventDefault(); e.stopPropagation();
     state.stripSpecFloorDb = Math.max(-90, Math.min(-60, state.stripSpecFloorDb + (e.deltaY < 0 ? 3 : -3)));
     localStorage.setItem(PREFS.specFloor, String(state.stripSpecFloorDb)); showToast(`Spectrogram Floor: ${state.stripSpecFloorDb} dB`);
   }, { passive: false });
   on('strip-goniometer-canvas', 'wheel', (e) => {
+    if (!e.altKey) return;
     e.preventDefault(); e.stopPropagation();
     state.stripGonioGainDb = Math.max(-6, Math.min(18, state.stripGonioGainDb + (e.deltaY < 0 ? 1 : -1)));
     localStorage.setItem(PREFS.gonioGain, String(state.stripGonioGainDb)); syncStripInlineChips();
@@ -1892,7 +2072,7 @@ function bindAllEvents() {
   on('strip-modules-btn', 'click', (e) => { e.stopPropagation(); openStripModulesMenu(e.currentTarget); });
   on('strip-mix-slider', 'input', (e) => { state.dryWet = Number(e.target.value); syncControlsToState(); syncDspAll(); });
   on('strip-trim-slider', 'input', (e) => { state.outputGainDb = Number(e.target.value); syncControlsToState(); syncDspAll(); });
-  on('strip-window', 'mousedown', (e) => { if (!e.target.closest('button, select, input, .strip-mod-handle, .strip-height-handle')) postNativeWindow({ action: 'startDrag' }); });
+  on('strip-window', 'mousedown', (e) => { if (!e.target.closest('button, select, input, .strip-mod-handle, .strip-height-handle, .strip-drag-grip')) postNativeWindow({ action: 'startDrag' }); });
 
   // Settings controls
   on('settings-lufs-baseline', 'change', (e) => applyLufsBaseline(Number(e.target.value), true));
@@ -1946,6 +2126,10 @@ function bindAllEvents() {
 
   // Notch settings & island controls
   on('settings-notch-enable-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyNotchSettings({ enabled: !state.notchEnabled }, true); });
+  on('settings-autoswitch-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); state.autoSwitchDevice = !state.autoSwitchDevice; localStorage.setItem(PREFS.autoSwitchDevice, String(state.autoSwitchDevice)); $('settings-autoswitch-switch')?.classList.toggle('on', state.autoSwitchDevice); showToast(state.autoSwitchDevice ? 'Auto-Switch by Output ON' : 'Auto-Switch by Output OFF'); });
+  on('settings-clear-bindings-btn', 'click', () => { state.deviceBindings = {}; localStorage.removeItem(PREFS.deviceBindings); updateDeviceBindingsSummary(); showToast('Cleared saved output bindings'); });
+  on('settings-refresh-apps-btn', 'click', () => { postNativeWindow({ action: 'getRunningApps' }); showToast('Refreshing running apps…'); });
+  [['notch-np-prev', 'prev'], ['notch-np-play', 'playpause'], ['notch-np-next', 'next']].forEach(([id, cmd]) => on(id, 'click', (e) => { e.stopPropagation(); postNativeWindow({ action: 'mediaControl', cmd }); }));
   on('settings-eco-mode-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyEcoMode(!state.ecoMode, true); });
   on('settings-notch-vol-osd-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyNotchSettings({ replaceVolOsd: !state.notchReplaceVolOsd }, true); });
   on('settings-notch-idle', 'change', (e) => applyNotchSettings({ idleMode: e.target.value }, true));
@@ -2433,7 +2617,10 @@ async function init() {
   applyWaveformSettings({ channels: state.wfChannels, zoomSec: state.wfZoomSec, trimDb: state.wfTrimDb, shape: state.wfShape, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast }, false);
   if ($('settings-fft-style')) $('settings-fft-style').value = state.stripRtaStyle;
   applyNotchSettings({ enabled: state.notchEnabled, idleMode: state.notchIdleMode, trigger: state.notchTrigger, module: state.notchModule, idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, replaceVolOsd: state.notchReplaceVolOsd }, false, VIEW_MODE === 'main');
-  syncStripInlineChips(); syncParentDependencies(); renderSettingsStripModules(); applyStripModulesLayout(false, false);
+  syncStripInlineChips(); syncParentDependencies(); renderSettingsStripModules(); applyStripModuleOrder(); applyStripModulesLayout(false, false);
+  $('settings-autoswitch-switch')?.classList.toggle('on', state.autoSwitchDevice);
+  updateDeviceBindingsSummary();
+  if (VIEW_MODE === 'settings') postNativeWindow({ action: 'getRunningApps' });
   applySidebarMode(state.sidebarAutoHide, false);
   bindAllEvents(); initHelpSystem(); syncControlsToState();
   $('settings-phase-select').value = state.phaseMode; $('settings-fft-speed').value = state.fftSpeed;

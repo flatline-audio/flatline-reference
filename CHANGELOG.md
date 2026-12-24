@@ -5,6 +5,19 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.13] — 2026-12-24
+
+### Added & Fixed — 4 macOS-Native Features (Auto-Switch, Per-App Bypass, Menu Bar Quick Popover & Hotkeys, Notch Now Playing), Universal Strip Scrolling & Protected Drag-to-Reorder
+- **Auto-Switch Profile by Audio Output (CoreAudio UID):** Automatically remembers and restores your last-used headphone profile, target, and phase engine per macOS output device UID (`Settings → Audio & DSP`).
+- **Per-App Direct Tap Bypass (`CATapDescription`):** Native running-app picker in `Settings → Audio & DSP` lets you bypass DAWs (Logic Pro, Ableton) or voice calls (Zoom, Discord) via `--exclude-pids` in `FlatLineTap` while calibrating music & browser apps in 64-bit.
+- **Interactive Menu Bar Quick Popover & Global Hotkeys:** Upgraded the menu bar tray icon to a sleek frosted studio popover matching the prototype (`ON/OFF`, `MONO`, `A/B`, `Phase Engine`, live `MIX` & `TRIM` sliders, `Eco Mode`, `Main EQ`, `Strip`, `Settings`, `Quit`) plus zero-permission Carbon global hotkeys (`⌃⌥B` Bypass, `⌃⌥M` Mono Check, `⌃⌥A` A/B Compare).
+- **Mono Check Across All DSP Engines:** Added zero-allocation L+R mono summing to `FlatLineTap.swift`, `dsp.py` (`SystemAudioEngine` + `DirectTapEngine`), `server.py`, and `static/dsp-web.js` (`WebAudioEngine`).
+- **Notch Now Playing (Apple Music & Spotify):** Added a compact Now Playing strip inside the expanded **Dynamic Studio Island** with track title, artist, progress bar, and play/pause/skip controls (polls only while expanded — 0% idle CPU and never auto-launches players).
+- **Universal Strip Page-Scrolling Bug Fix:** Added vertical-to-horizontal `wheel` scroll translation across `#strip-modules-scroll` and gated Spectrogram/Goniometer wheel shortcuts behind `Option (⌥)` so hovering over ANY Strip module (including Waveform) scrolls smoothly like a page.
+- **Protected Strip Module Drag-to-Reorder with Memory:** Added a hover-only `⋮⋮` drag grip on every Strip module so you can reorder modules intentionally without accidental moves or dragging the window, saved persistently in `localStorage` with a **Reset Module Order** option in the `⊞` menu.
+
+---
+
 ## [v1.3.12] — 2026-12-24
 
 ### Rebrand, UX & Fixes — FlatLine Pro Rebrand, "Flatten the Curve" Launch Intro, 4 macOS Volume-Override Fixes & Strip Window Smoothness

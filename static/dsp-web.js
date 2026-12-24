@@ -281,6 +281,8 @@ export class WebAudioEngine {
 
     const curves = computeAllCurves(state, this.ctx.sampleRate);
     this.preampNode.gain.setTargetAtTime(Math.pow(10, (curves.headroomDb + (state.outputGainDb || 0)) / 20), now, 0.015);
+    this.preampNode.channelCount = state.monoCheck ? 1 : 2;
+    this.preampNode.channelCountMode = state.monoCheck ? 'explicit' : 'max';
     if (state.masterBypass) { this.inputNode.connect(chainGain); return; }
 
     const soloBand = state.customEqEnabled ? (state.customBands || []).find((b) => b.solo && b.enabled !== false) : null;

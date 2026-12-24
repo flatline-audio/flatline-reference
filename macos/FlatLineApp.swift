@@ -1,9 +1,12 @@
 import AppKit
 import ApplicationServices
 import AudioToolbox
+import Carbon
 import CoreAudio
 import Foundation
 import WebKit
+
+private weak var gFlatLineHotKeyDelegate: FlatLineAppDelegate?
 
 // Transparent top-edge mouse tracker so hovering the top edge reveals traffic lights + Liquid Glass bar
 final class TopEdgeTrackingView: NSView {
@@ -84,7 +87,20 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var volOsdRetryCount = 0
     private var serverProcess: Process?
     private var port = 8765
-    private var appVersion = "1.3.12"
+    private var appVersion = "1.3.13"
+    private var trayPopoverPanel: NSPanel?
+    private var trayPopoverWebView: WKWebView?
+    private var trayPopoverLocalMon: Any?
+    private var trayPopoverGlobalMon: Any?
+    private var trayState: [String: Any] = [
+        "bypassed": false, "label": "FlatLine Pro · Ready", "monoCheck": false,
+        "abSlot": "A", "phaseMode": "natural", "dryWet": 100, "outputGainDb": 0.0,
+        "ecoMode": false, "stripMode": false, "mainVisible": true,
+    ]
+    private var hotKeyRefs: [EventHotKeyRef?] = []
+    private var hotKeyHandler: EventHandlerRef?
+    private var nowPlayingTimer: Timer?
+    private var lastOutputUID: String = ""
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
     private var autoHideTopChrome = false
@@ -217,6 +233,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         nc.addObserver(self, selector: #selector(handleScreenChange), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(handleSystemWake), name: NSWorkspace.didWakeNotification, object: nil)
         startSystemVolumeMonitor()
+        setupGlobalHotkeys()
         startBackendAndLoad()
     }
 
@@ -224,7 +241,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if notchEnabled { updateNotchFrame(expanded: notchExpandedState, idleMode: notchIdleMode, animated: false) }
     }
 
-    @objc private func handleAppResignActive() { closeCustomStripMenuPanel() }
+    @objc private func handleAppResignActive() { closeCustomStripMenuPanel(); closeTrayPopover() }
 
     @objc private func handleAppBecomeActive() {
         if notchEnabled && notchReplaceVolOsd { updateVolumeKeyTap(promptIfNeeded: false) }
@@ -291,6 +308,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopNowPlayingTimer()
+        closeTrayPopover()
+        teardownGlobalHotkeys()
         removeNotchOutsideClickMonitors()
         stopVolumeKeyTap()
         stopSystemVolumeMonitor()
@@ -342,36 +362,188 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func setupStatusTrayItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = makeTrayIcon()
-        item.button?.toolTip = "FlatLine Pro"
-
-        let menu = NSMenu()
-        let statusEntry = makeMenuItem("FlatLine Pro · Ready", enabled: false)
-        let bypassEntry = makeMenuItem("Calibration Active", action: #selector(toggleBypassFromTray), state: .on)
-        let mainWinEntry = makeMenuItem("Main Studio Window", action: #selector(toggleMainWindowFromNative), key: "1", mods: .command, state: .on)
-        let stripEntry = makeMenuItem("Toggle Strip Metering Module", action: #selector(toggleStripFromNative), key: "M", mods: [.command, .shift], state: .off)
-        let profItem = makeMenuItem("Profile / Preset")
-        profItem.submenu = NSMenu(title: "Profile / Preset")
-        let phaseItem = makeMenuItem("Phase Engine")
-        phaseItem.submenu = buildPhaseSubmenu(activePhase: "natural")
-
-        trayStatusMenuItem = statusEntry
-        trayBypassMenuItem = bypassEntry
-        trayMainMenuItem = mainWinEntry
-        trayStripMenuItem = stripEntry
-        trayProfileMenuItem = profItem
-        trayPhaseMenuItem = phaseItem
-
-        for entry in [
-            statusEntry, .separator(), bypassEntry, .separator(),
-            mainWinEntry, stripEntry, .separator(),
-            profItem, phaseItem, .separator(),
-            makeMenuItem("Settings…", action: #selector(openSettingsFromTray), key: ","),
-            .separator(),
-            makeMenuItem("Quit FlatLine Pro", action: #selector(quitAppFromTray), key: "q"),
-        ] { menu.addItem(entry) }
-
-        item.menu = menu
+        item.button?.toolTip = "FlatLine Pro (Click for Quick Studio Panel)"
+        item.button?.target = self
+        item.button?.action = #selector(toggleTrayPopover)
         statusItem = item
+    }
+
+    @objc private func toggleTrayPopover() {
+        if let p = trayPopoverPanel, p.isVisible { closeTrayPopover(); return }
+        openTrayPopover()
+    }
+
+    private func closeTrayPopover() {
+        if let m = trayPopoverLocalMon { NSEvent.removeMonitor(m); trayPopoverLocalMon = nil }
+        if let g = trayPopoverGlobalMon { NSEvent.removeMonitor(g); trayPopoverGlobalMon = nil }
+        trayPopoverPanel?.orderOut(nil)
+        trayPopoverWebView?.configuration.userContentController.removeScriptMessageHandler(forName: "flatlineWindow")
+        trayPopoverWebView = nil
+        trayPopoverPanel = nil
+    }
+
+    private func openTrayPopover() {
+        guard let btn = statusItem?.button, let btnWin = btn.window else { return }
+        let w: CGFloat = 292, h: CGFloat = 312
+        let screenRect = btnWin.convertToScreen(btn.convert(btn.bounds, to: nil))
+        let sf = btnWin.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? defaultScreenRect
+        let x = max(sf.minX + 8, min(sf.maxX - w - 8, screenRect.midX - w * 0.5))
+        let y = max(sf.minY + 8, screenRect.minY - h - 6)
+        let panel = NSPanel(contentRect: NSRect(x: x, y: y, width: w, height: h), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let cfg = WKWebViewConfiguration()
+        cfg.userContentController.add(self, name: "flatlineWindow")
+        let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: w, height: h), configuration: cfg)
+        wv.autoresizingMask = [.width, .height]
+        wv.setValue(false, forKey: "drawsBackground")
+        if #available(macOS 12.0, *) { wv.underPageBackgroundColor = .clear }
+        panel.contentView = wv
+
+        let stateJSON = jsonLiteral(trayState, fallback: "{}")
+        let html = """
+        <!doctype html><html><head><meta charset="utf-8"><style>
+        *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+        html,body{width:100%;height:100%;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;color:#f8fafc;overflow:hidden}
+        .card{width:100%;height:100%;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:9px;
+          background:rgba(15,18,25,0.92);border:1px solid rgba(255,255,255,0.12);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+        .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+        .brand{font-size:13px;font-weight:700;letter-spacing:-0.01em}
+        .status{font-family:ui-monospace,Menlo,monospace;font-size:10px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:196px}
+        .pill-on{font-family:ui-monospace,Menlo,monospace;font-size:10px;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid rgba(16,185,129,0.45);background:rgba(16,185,129,0.2);color:#6ee7b7;cursor:pointer}
+        .pill-on.off{border-color:rgba(244,63,94,0.45);background:rgba(244,63,94,0.2);color:#fda4af}
+        .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+        .btn{border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.07);color:#cbd5e1;font-family:ui-monospace,Menlo,monospace;font-size:10px;font-weight:600;padding:6px 4px;border-radius:8px;cursor:pointer;text-align:center}
+        .btn:hover{background:rgba(255,255,255,0.13);color:#fff}
+        .btn.amber{background:rgba(251,191,36,0.24);border-color:rgba(251,191,36,0.48);color:#fde68a}
+        .btn.blue{background:rgba(56,189,248,0.18);border-color:rgba(56,189,248,0.38);color:#7dd3fc}
+        .btn.green{background:rgba(16,185,129,0.18);border-color:rgba(16,185,129,0.38);color:#6ee7b7}
+        .sep{height:1px;background:rgba(255,255,255,0.08)}
+        .srow{display:flex;align-items:center;gap:8px;font-family:ui-monospace,Menlo,monospace;font-size:10px;color:#94a3b8}
+        .srow span.lbl{width:34px;flex:0 0 34px}
+        .srow input{flex:1;accent-color:#38bdf8;height:4px}
+        .srow span.val{width:44px;flex:0 0 44px;text-align:right;color:#e2e8f0}
+        .quick{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+        .foot{display:flex;align-items:center;justify-content:space-between;font-family:ui-monospace,Menlo,monospace;font-size:9.5px;color:#64748b;margin-top:auto}
+        .qbtn{border:none;background:transparent;color:#fb7185;font-family:ui-monospace,Menlo,monospace;font-size:9.5px;font-weight:700;cursor:pointer;padding:2px 4px;border-radius:5px}
+        .qbtn:hover{background:rgba(244,63,94,0.16)}
+        </style></head><body><div class="card">
+          <div class="top">
+            <div><div class="brand">FlatLine Pro</div><div class="status" id="st"></div></div>
+            <button class="pill-on" id="b-on">ON</button>
+          </div>
+          <div class="grid3">
+            <button class="btn" id="b-mono">MONO</button>
+            <button class="btn" id="b-ab">A / B: A</button>
+            <button class="btn blue" id="b-phase">NAT 2×</button>
+          </div>
+          <div class="sep"></div>
+          <div class="srow"><span class="lbl">MIX</span><input id="s-mix" type="range" min="0" max="100" step="1"><span class="val" id="v-mix">100%</span></div>
+          <div class="srow"><span class="lbl">TRIM</span><input id="s-trim" type="range" min="-12" max="12" step="0.5"><span class="val" id="v-trim">0.0 dB</span></div>
+          <div class="sep"></div>
+          <div class="quick">
+            <button class="btn" id="b-main">Main EQ ⌘1</button>
+            <button class="btn" id="b-strip">Strip ⌘⇧M</button>
+            <button class="btn" id="b-eco">Eco Mode</button>
+            <button class="btn" id="b-set">Settings ⌘,</button>
+          </div>
+          <div class="foot"><span>⌃⌥B Bypass · ⌃⌥M Mono · ⌃⌥A A/B</span><button class="qbtn" id="b-quit">Quit</button></div>
+        </div>
+        <script>
+        let S = \(stateJSON);
+        const post = (cmd, val=null) => window.webkit.messageHandlers.flatlineWindow.postMessage({ action: 'trayAction', cmd, val });
+        const phMap = { natural: 'NAT 2×', zero: 'ZERO', linear: 'LIN FIR' };
+        const phOrd = ['natural', 'zero', 'linear'];
+        function render() {
+          const on = !S.bypassed;
+          const bo = document.getElementById('b-on');
+          bo.textContent = on ? 'ON' : 'OFF'; bo.classList.toggle('off', !on);
+          const st = document.getElementById('st');
+          st.textContent = (on ? '● Active · ' : '○ Bypassed · ') + (S.label || 'Ready');
+          st.style.color = on ? '#34d399' : '#fb7185';
+          document.getElementById('b-mono').classList.toggle('amber', !!S.monoCheck);
+          document.getElementById('b-ab').textContent = 'A / B: ' + (S.abSlot || 'A');
+          document.getElementById('b-ab').classList.toggle('blue', S.abSlot === 'B');
+          document.getElementById('b-phase').textContent = phMap[S.phaseMode] || 'NAT 2×';
+          document.getElementById('b-eco').classList.toggle('green', !!S.ecoMode);
+          document.getElementById('b-strip').classList.toggle('blue', !!S.stripMode);
+          document.getElementById('b-main').classList.toggle('blue', !!S.mainVisible);
+          document.getElementById('s-mix').value = S.dryWet ?? 100;
+          document.getElementById('v-mix').textContent = (S.dryWet ?? 100) + '%';
+          document.getElementById('s-trim').value = S.outputGainDb ?? 0;
+          document.getElementById('v-trim').textContent = (Number(S.outputGainDb ?? 0) > 0 ? '+' : '') + Number(S.outputGainDb ?? 0).toFixed(1) + ' dB';
+        }
+        document.getElementById('b-on').onclick = () => { S.bypassed = !S.bypassed; render(); post('toggleBypass'); };
+        document.getElementById('b-mono').onclick = () => { S.monoCheck = !S.monoCheck; render(); post('toggleMono'); };
+        document.getElementById('b-ab').onclick = () => { S.abSlot = S.abSlot === 'B' ? 'A' : 'B'; render(); post('toggleAB'); };
+        document.getElementById('b-phase').onclick = () => { S.phaseMode = phOrd[(phOrd.indexOf(S.phaseMode) + 1) % 3]; render(); post('setPhase', S.phaseMode); };
+        document.getElementById('s-mix').oninput = e => { S.dryWet = Number(e.target.value); document.getElementById('v-mix').textContent = S.dryWet + '%'; post('setMix', S.dryWet); };
+        document.getElementById('s-trim').oninput = e => { S.outputGainDb = Number(e.target.value); document.getElementById('v-trim').textContent = (S.outputGainDb > 0 ? '+' : '') + S.outputGainDb.toFixed(1) + ' dB'; post('setTrim', S.outputGainDb); };
+        document.getElementById('b-main').onclick = () => { post('toggleMain'); };
+        document.getElementById('b-strip').onclick = () => { S.stripMode = !S.stripMode; render(); post('toggleStrip'); };
+        document.getElementById('b-eco').onclick = () => { S.ecoMode = !S.ecoMode; render(); post('toggleEco'); };
+        document.getElementById('b-set').onclick = () => { post('openSettings'); };
+        document.getElementById('b-quit').onclick = () => { post('quit'); };
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') post('close'); });
+        window.__syncTrayPopover = (next) => { Object.assign(S, next || {}); render(); };
+        render();
+        </script></body></html>
+        """
+        wv.loadHTMLString(html, baseURL: nil)
+        panel.orderFrontRegardless()
+        trayPopoverPanel = panel
+        trayPopoverWebView = wv
+
+        trayPopoverLocalMon = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] evt in
+            guard let self = self, let p = self.trayPopoverPanel, p.isVisible else { return evt }
+            if evt.window !== p && evt.window !== btnWin { self.closeTrayPopover() }
+            return evt
+        }
+        trayPopoverGlobalMon = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self = self, let p = self.trayPopoverPanel, p.isVisible else { return }
+            if !p.frame.contains(NSEvent.mouseLocation) {
+                DispatchQueue.main.async { self.closeTrayPopover() }
+            }
+        }
+    }
+
+    private func setupGlobalHotkeys() {
+        gFlatLineHotKeyDelegate = self
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hkID = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &hkID)
+            DispatchQueue.main.async {
+                guard let del = gFlatLineHotKeyDelegate else { return }
+                switch hkID.id {
+                case 1: del.webView?.evaluateJavaScript("window.__toggleBypassFromNative && window.__toggleBypassFromNative();", completionHandler: nil)
+                case 2: del.webView?.evaluateJavaScript("window.__toggleMonoFromNative && window.__toggleMonoFromNative();", completionHandler: nil)
+                case 3: del.webView?.evaluateJavaScript("window.__toggleABFromNative && window.__toggleABFromNative();", completionHandler: nil)
+                default: break
+                }
+            }
+            return noErr
+        }, 1, &spec, nil, &hotKeyHandler)
+
+        let sig: OSType = 0x464C5052 // 'FLPR'
+        let mods = UInt32(controlKey | optionKey)
+        for (id, code) in [(UInt32(1), UInt32(11)), (UInt32(2), UInt32(46)), (UInt32(3), UInt32(0))] { // B, M, A
+            var ref: EventHotKeyRef?
+            let hkID = EventHotKeyID(signature: sig, id: id)
+            if RegisterEventHotKey(code, mods, hkID, GetApplicationEventTarget(), 0, &ref) == noErr {
+                hotKeyRefs.append(ref)
+            }
+        }
+    }
+
+    private func teardownGlobalHotkeys() {
+        for r in hotKeyRefs { if let r = r { UnregisterEventHotKey(r) } }
+        hotKeyRefs.removeAll()
+        if let h = hotKeyHandler { RemoveEventHandler(h); hotKeyHandler = nil }
     }
 
     private func buildPhaseSubmenu(activePhase: String) -> NSMenu {
@@ -626,10 +798,41 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                     self.notchVolPeeking = false
                     self.notchVolPeekWork?.cancel()
                     self.installNotchOutsideClickMonitors()
+                    self.startNowPlayingTimer()
                 } else {
                     self.removeNotchOutsideClickMonitors()
+                    self.stopNowPlayingTimer()
                 }
                 self.updateNotchFrame(expanded: expanded, idleMode: idle, animated: true)
+
+            case "mediaControl":
+                self.sendMediaControl((body["cmd"] as? String) ?? "playpause")
+
+            case "getRunningApps":
+                let selfPID = ProcessInfo.processInfo.processIdentifier
+                let apps = NSWorkspace.shared.runningApplications
+                    .filter { $0.activationPolicy == .regular && $0.processIdentifier != selfPID && $0.localizedName != nil }
+                    .sorted { ($0.localizedName ?? "").lowercased() < ($1.localizedName ?? "").lowercased() }
+                    .map { ["pid": Int($0.processIdentifier), "name": $0.localizedName ?? "", "bundleId": $0.bundleIdentifier ?? ""] as [String: Any] }
+                let json = self.jsonLiteral(apps, fallback: "[]")
+                let js = "window.__onRunningApps && window.__onRunningApps(\(json));"
+                self.settingsWebView?.evaluateJavaScript(js, completionHandler: nil)
+                self.webView?.evaluateJavaScript(js, completionHandler: nil)
+
+            case "trayAction":
+                let cmd = (body["cmd"] as? String) ?? ""
+                let val = body["val"]
+                switch cmd {
+                case "close": self.closeTrayPopover()
+                case "toggleMain": self.toggleMainWindowFromNative(); self.closeTrayPopover()
+                case "toggleStrip": self.toggleStripFromNative()
+                case "openSettings": self.openSettingsWindow(tab: "audio"); self.closeTrayPopover()
+                case "quit": self.isAllowingQuit = true; NSApp.terminate(nil)
+                default:
+                    let valJSON = (val != nil && !(val is NSNull)) ? self.jsonLiteral([val!], fallback: "[null]") : "[null]"
+                    let escCmd = cmd.replacingOccurrences(of: "'", with: "")
+                    self.webView?.evaluateJavaScript("window.__onTrayAction && window.__onTrayAction('\(escCmd)', (\(valJSON))[0]);", completionHandler: nil)
+                }
 
             case "toggleStripMode":
                 self.toggleStripFromNative()
@@ -642,14 +845,18 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
             case "syncTray":
                 let bypassed = (body["bypassed"] as? Bool) ?? false
-                self.trayStatusMenuItem?.title = (body["label"] as? String) ?? "FlatLine Pro"
-                self.trayBypassMenuItem?.title = bypassed ? "Calibration Bypassed" : "Calibration Active"
-                self.trayBypassMenuItem?.state = bypassed ? .off : .on
-                self.trayStripMenuItem?.state = ((body["stripMode"] as? Bool) ?? self.isStripMode) ? .on : .off
-                self.trayPhaseMenuItem?.submenu = self.buildPhaseSubmenu(activePhase: (body["phaseMode"] as? String) ?? "natural")
-                if let profItems = body["profileItems"] as? [[String: Any]] {
-                    self.trayProfileMenuItem?.submenu = self.buildNativeMenu(title: "Profile / Preset", kind: "profile", items: profItems)
-                }
+                self.trayState["bypassed"] = bypassed
+                self.trayState["label"] = (body["label"] as? String) ?? "FlatLine Pro"
+                self.trayState["monoCheck"] = (body["monoCheck"] as? Bool) ?? self.trayState["monoCheck"]
+                self.trayState["abSlot"] = (body["abSlot"] as? String) ?? self.trayState["abSlot"]
+                self.trayState["phaseMode"] = (body["phaseMode"] as? String) ?? "natural"
+                self.trayState["dryWet"] = (body["dryWet"] as? Double) ?? self.trayState["dryWet"]
+                self.trayState["outputGainDb"] = (body["outputGainDb"] as? Double) ?? self.trayState["outputGainDb"]
+                self.trayState["ecoMode"] = (body["ecoMode"] as? Bool) ?? self.trayState["ecoMode"]
+                self.trayState["stripMode"] = (body["stripMode"] as? Bool) ?? self.isStripMode
+                self.trayState["mainVisible"] = self.window?.isVisible ?? true
+                let js = "window.__syncTrayPopover && window.__syncTrayPopover(\(self.jsonLiteral(self.trayState, fallback: "{}")));"
+                self.trayPopoverWebView?.evaluateJavaScript(js, completionHandler: nil)
 
             case "setStripMode":
                 self.stripAlwaysOnTop = (body["alwaysOnTop"] as? Bool) ?? self.stripAlwaysOnTop
@@ -900,8 +1107,114 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         guard notchExpandedState else { return }
         notchExpandedState = false
         removeNotchOutsideClickMonitors()
+        stopNowPlayingTimer()
         updateNotchFrame(expanded: false, idleMode: notchIdleMode, animated: true)
         notchWebView?.evaluateJavaScript("window.__onNotchCollapsedFromNative && window.__onNotchCollapsedFromNative();", completionHandler: nil)
+    }
+
+    // MARK: - Notch Now Playing (Apple Music & Spotify, Zero Idle CPU)
+
+    private func startNowPlayingTimer() {
+        stopNowPlayingTimer()
+        pollNowPlaying()
+        nowPlayingTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            self?.pollNowPlaying()
+        }
+    }
+
+    private func stopNowPlayingTimer() {
+        nowPlayingTimer?.invalidate()
+        nowPlayingTimer = nil
+    }
+
+    private func runningMediaApp() -> String? {
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
+        if running.contains("com.spotify.client") { return "Spotify" }
+        if running.contains("com.apple.Music") { return "Music" }
+        return nil
+    }
+
+    private func pollNowPlaying() {
+        guard notchEnabled && notchExpandedState else { stopNowPlayingTimer(); return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self = self else { return }
+            let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
+            let scriptText: String
+            if running.contains("com.spotify.client") {
+                scriptText = """
+                tell application "Spotify"
+                    if player state is playing or player state is paused then
+                        set st to (player state is playing)
+                        return "Spotify||" & st & "||" & name of current track & "||" & artist of current track & "||" & (player position) & "||" & ((duration of current track) / 1000)
+                    end if
+                end tell
+                return ""
+                """
+            } else if running.contains("com.apple.Music") {
+                scriptText = """
+                tell application "Music"
+                    if player state is playing or player state is paused then
+                        set st to (player state is playing)
+                        return "Apple Music||" & st & "||" & name of current track & "||" & artist of current track & "||" & (player position) & "||" & (duration of current track)
+                    end if
+                end tell
+                return ""
+                """
+            } else {
+                DispatchQueue.main.async {
+                    self.notchWebView?.evaluateJavaScript("window.__onNowPlayingUpdate && window.__onNowPlayingUpdate(null);", completionHandler: nil)
+                }
+                return
+            }
+            var err: NSDictionary?
+            let raw = NSAppleScript(source: scriptText)?.executeAndReturnError(&err).stringValue ?? ""
+            let parts = raw.components(separatedBy: "||")
+            let posVal: Double = (parts.count > 4 ? Double(parts[4].trimmingCharacters(in: .whitespacesAndNewlines)) : nil) ?? 0.0
+            let durVal: Double = (parts.count > 5 ? Double(parts[5].trimmingCharacters(in: .whitespacesAndNewlines)) : nil) ?? 1.0
+            let payload: Any = parts.count >= 6 && !parts[2].isEmpty ? ([
+                "app": parts[0], "playing": parts[1] == "true", "title": parts[2],
+                "artist": parts[3], "pos": posVal, "dur": durVal,
+            ] as [String: Any]) : NSNull()
+            DispatchQueue.main.async {
+                let json = (payload is NSNull) ? "null" : self.jsonLiteral(payload, fallback: "null")
+                self.notchWebView?.evaluateJavaScript("window.__onNowPlayingUpdate && window.__onNowPlayingUpdate(\(json));", completionHandler: nil)
+            }
+        }
+    }
+
+    private func sendMediaControl(_ cmd: String) {
+        guard let appName = runningMediaApp() else { return }
+        let action: String
+        switch cmd {
+        case "next": action = "next track"
+        case "prev": action = "previous track"
+        default: action = "playpause"
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var err: NSDictionary?
+            NSAppleScript(source: "tell application \"\(appName)\" to \(action)")?.executeAndReturnError(&err)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { self?.pollNowPlaying() }
+        }
+    }
+
+    private func getAudioDeviceString(_ dev: AudioObjectID, selector: AudioObjectPropertySelector) -> String? {
+        var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var cfStr: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &cfStr) == noErr,
+              let str = cfStr?.takeRetainedValue() else { return nil }
+        return str as String
+    }
+
+    private func notifyOutputDeviceChanged(_ dev: AudioObjectID, isSwitch: Bool) {
+        guard let uid = getAudioDeviceString(dev, selector: kAudioDevicePropertyDeviceUID) else { return }
+        let name = getAudioDeviceString(dev, selector: kAudioObjectPropertyName) ?? uid
+        let changed = !lastOutputUID.isEmpty && lastOutputUID != uid
+        lastOutputUID = uid
+        let esc: (String) -> String = { $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'") }
+        let js = "window.__onDefaultOutputChanged && window.__onDefaultOutputChanged('\(esc(uid))', '\(esc(name))', \(isSwitch && changed ? "true" : "false"));"
+        webView?.evaluateJavaScript(js, completionHandler: nil)
+        notchWebView?.evaluateJavaScript(js, completionHandler: nil)
     }
 
     // MARK: - CoreAudio System Volume Monitor & Optional OSD Replacement
@@ -1111,6 +1424,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             }
         }
         currentVolDeviceID = dev
+        notifyOutputDeviceChanged(dev, isSwitch: true)
         let cur = readCurrentSystemVolume()
         pushVolumeToNotch(pct: Int(round(cur.scalar * 100)), muted: cur.muted, isUserChange: false)
     }
@@ -1616,6 +1930,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if webView === self.webView {
             webView.evaluateJavaScript("window.__onStripWindowVisibility && window.__onStripWindowVisibility(\(isStripMode ? "true" : "false"));", completionHandler: nil)
+            notifyOutputDeviceChanged(defaultOutputDeviceID(), isSwitch: false)
         } else if webView === notchWebView {
             let cur = readCurrentSystemVolume()
             let pct = Int(round(cur.scalar * 100))

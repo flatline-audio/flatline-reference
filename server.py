@@ -56,6 +56,7 @@ class DspUpdateRequest(BaseModel):
     loudness_mode: str = "smart"
     phase_mode: str = "natural"
     output_gain_db: float = 0.0
+    mono_check: bool = False
 
 
 class SystemStartRequest(BaseModel):
@@ -66,6 +67,7 @@ class SystemStartRequest(BaseModel):
 
 class TapStartRequest(BaseModel):
     output_uid: Optional[str] = None
+    excluded_pids: List[int] = []
 
 
 class PresetSaveRequest(BaseModel):
@@ -84,6 +86,7 @@ class PresetSaveRequest(BaseModel):
     loudness_mode: str = "smart"
     phase_mode: str = "natural"
     output_gain_db: float = 0.0
+    mono_check: bool = False
     custom_bands: List[Dict[str, Any]] = []
 
 
@@ -211,7 +214,7 @@ def stop_system_audio() -> Dict[str, Any]:
 def start_native_tap(req: TapStartRequest) -> Dict[str, Any]:
     audio_engine.stop()
     try:
-        return native_tap.start(output_uid=req.output_uid)
+        return native_tap.start(output_uid=req.output_uid, excluded_pids=req.excluded_pids)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

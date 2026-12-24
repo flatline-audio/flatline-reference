@@ -254,6 +254,7 @@ class SystemAudioEngine:
         self._sos = _EMPTY_SOS.copy()
         self._zi: Optional[np.ndarray] = None
         self._phase_mode = "natural"
+        self._mono_check = False
         self._preamp_lin, self._headroom_db = 1.0, 0.0
         # 2x oversampling 2D FIR filter states (taps-1, 2)
         self._up_zi = np.zeros((len(_HALFBAND_15) - 1, 2), dtype=np.float64)
@@ -296,6 +297,7 @@ class SystemAudioEngine:
         with self._lock:
             self._config, old_n, new_n = config, self._sos.shape[0], sos.shape[0]
             self._sos, self._phase_mode = sos, built["phase_mode"]
+            self._mono_check = bool(config.get("mono_check", False))
             self._preamp_lin, self._headroom_db = preamp_lin, built["headroom_db"]
             self._zi = None if new_n == 0 else (self._zi if self._zi is not None and old_n == new_n else np.zeros((new_n, 2, 2), dtype=np.float64))
         return _dsp_summary(built)
@@ -322,7 +324,7 @@ class SystemAudioEngine:
             x = np.repeat(indata[:, :1], 2, axis=1).astype(np.float64) if indata.shape[1] == 1 else indata[:, :2].astype(np.float64)
             in_l, in_r = float(np.max(np.abs(x[:, 0]))), float(np.max(np.abs(x[:, 1])))
             with self._lock:
-                sos, zi, preamp, pmode = self._sos, self._zi, self._preamp_lin, self._phase_mode
+                sos, zi, preamp, pmode, is_mono = self._sos, self._zi, self._preamp_lin, self._phase_mode, self._mono_check
                 if sos.shape[0] > 0:
                     if zi is None or zi.shape[0] != sos.shape[0]:
                         zi = np.zeros((sos.shape[0], 2, 2), dtype=np.float64)
@@ -340,6 +342,10 @@ class SystemAudioEngine:
                 else:
                     y = x * preamp
 
+            if is_mono:
+                m = 0.5 * (y[:, 0] + y[:, 1])
+                y[:, 0] = m
+                y[:, 1] = m
             out_l, out_r = float(np.max(np.abs(y[:, 0]))), float(np.max(np.abs(y[:, 1])))
             max_out = max(out_l, out_r)
             if max_out > 0.989:  # > -0.1 dBFS
@@ -466,6 +472,7 @@ class NativeTapEngine:
                 "sos": built["sos"].tolist() if built["sos"].shape[0] > 0 else [],
                 "fir": built["fir"].tolist() if built["fir"] is not None else [],
                 "preamp_lin": 10.0 ** (built["preamp_db"] / 20.0),
+                "mono_check": bool(config.get("mono_check", False)),
             }
             try:
                 self._proc.stdin.write(json.dumps(payload) + "\n")
@@ -479,12 +486,15 @@ class NativeTapEngine:
             self._config = config
             return self._send_dsp_locked(config)
 
-    def start(self, output_uid: Optional[str] = None) -> Dict[str, Any]:
+    def start(self, output_uid: Optional[str] = None, excluded_pids: Optional[List[int]] = None) -> Dict[str, Any]:
         bin_path = self.get_binary_path()
         if not bin_path:
             raise RuntimeError("Native macOS CoreAudio Process Tap binary not found")
         self.stop()
         cmd = [str(bin_path)] + (["--output-uid", output_uid] if output_uid else [])
+        clean_pids = [int(p) for p in (excluded_pids or []) if isinstance(p, (int, float)) and int(p) > 0]
+        if clean_pids:
+            cmd += ["--exclude-pids", ",".join(str(p) for p in clean_pids)]
         try:
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         except Exception as exc:

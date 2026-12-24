@@ -280,6 +280,7 @@ private func roundN(_ x: Double, _ scale: Double) -> Double { (x * scale).rounde
 final class RealTimeDSP: @unchecked Sendable {
     private var lock = os_unfair_lock()
     private var phaseMode: PhaseMode = .natural
+    private var monoCheck = false
     private var sections: [BiquadSection] = []
     private var z1L: [Double] = [], z2L: [Double] = [], z1R: [Double] = [], z2R: [Double] = []
     private var preampLin = 1.0
@@ -334,7 +335,7 @@ final class RealTimeDSP: @unchecked Sendable {
         rtaFreqs = (0..<32).map { pow(10.0, logMin + logSpan * Double($0) / 31.0) }
     }
 
-    func update(phaseModeStr: String, sos: [[Double]], fir: [Double], preampLin: Double) {
+    func update(phaseModeStr: String, sos: [[Double]], fir: [Double], preampLin: Double, monoCheck: Bool = false) {
         var newSec: [BiquadSection] = []
         newSec.reserveCapacity(sos.count)
         for row in sos {
@@ -350,6 +351,7 @@ final class RealTimeDSP: @unchecked Sendable {
         let modeChanged = nextMode != phaseMode
         let countChanged = newSec.count != sections.count
         phaseMode = nextMode
+        self.monoCheck = monoCheck
         sections = newSec
         self.preampLin = preampLin
         if countChanged || modeChanged {
@@ -385,7 +387,7 @@ final class RealTimeDSP: @unchecked Sendable {
                       outL: UnsafeMutablePointer<Float>, outR: UnsafeMutablePointer<Float>, strideOut: Int,
                       frames: Int) {
         os_unfair_lock_lock(&lock)
-        let mode = phaseMode, secs = sections, nSec = secs.count, targetGain = preampLin
+        let mode = phaseMode, isMono = monoCheck, secs = sections, nSec = secs.count, targetGain = preampLin
         let gainAlpha = 1.0 - exp(-1.0 / max(1.0, 0.008 * sampleRate))
         let vuAlpha = 1.0 - exp(-1.0 / max(1.0, 0.300 * sampleRate))
         let lufsAlpha = 1.0 - exp(-1.0 / max(1.0, 0.400 * sampleRate))
@@ -434,6 +436,10 @@ final class RealTimeDSP: @unchecked Sendable {
             if pk > 0.989 {
                 let ov = 20.0 * log10(pk / 0.989)
                 if ov > maxOver { maxOver = ov }
+            }
+            if isMono {
+                let m = 0.5 * (yL + yR)
+                yL = m; yR = m
             }
             if yL > 0.999 { yL = 0.999 } else if yL < -0.999 { yL = -0.999 }
             if yR > 0.999 { yR = 0.999 } else if yR < -0.999 { yR = -0.999 }
@@ -644,9 +650,17 @@ guard let outUID = targetUID, let (_, outName, sampleRate) = findDeviceByUID(out
     exit(1)
 }
 
-// Always exclude self + parent PID to prevent feedback loops
+// Always exclude self + parent PID + any user-excluded app PIDs to prevent feedback loops
 var excludedProcs: [AudioObjectID] = []
-for pid in [ProcessInfo.processInfo.processIdentifier, getppid()] {
+var excludePids: [pid_t] = [ProcessInfo.processInfo.processIdentifier, getppid()]
+if let exIdx = args.firstIndex(of: "--exclude-pids"), exIdx + 1 < args.count {
+    for tok in args[exIdx + 1].split(separator: ",") {
+        if let pid = pid_t(tok.trimmingCharacters(in: .whitespaces)), pid > 0, !excludePids.contains(pid) {
+            excludePids.append(pid)
+        }
+    }
+}
+for pid in excludePids {
     if let obj = translatePIDToProcessObject(pid) { excludedProcs.append(obj) }
 }
 
@@ -734,7 +748,8 @@ DispatchQueue.global(qos: .userInitiated).async {
                 phaseModeStr: obj["phase_mode"] as? String ?? "natural",
                 sos: obj["sos"] as? [[Double]] ?? [],
                 fir: obj["fir"] as? [Double] ?? [],
-                preampLin: obj["preamp_lin"] as? Double ?? 1.0
+                preampLin: obj["preamp_lin"] as? Double ?? 1.0,
+                monoCheck: obj["mono_check"] as? Bool ?? false
             )
         }
     }

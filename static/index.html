@@ -482,6 +482,19 @@
         </div>
       </div>
       <div class="notch-body">
+        <div id="notch-now-playing" class="notch-now-playing hidden" aria-label="Now Playing">
+          <div class="notch-np-art" id="notch-np-art"></div>
+          <div class="notch-np-meta">
+            <div id="notch-np-title" class="notch-np-title">Nothing Playing</div>
+            <div id="notch-np-sub" class="notch-np-sub mono"></div>
+            <div class="notch-np-track"><div id="notch-np-prog" class="notch-np-prog"></div></div>
+          </div>
+          <div class="notch-np-ctrls">
+            <button id="notch-np-prev" class="notch-np-btn" type="button" title="Previous Track">‹</button>
+            <button id="notch-np-play" class="notch-np-btn is-play" type="button" title="Play / Pause">▶</button>
+            <button id="notch-np-next" class="notch-np-btn" type="button" title="Next Track">›</button>
+          </div>
+        </div>
         <div class="notch-stage">
           <canvas id="notch-wave-canvas" class="notch-mod-canvas"></canvas>
           <canvas id="notch-rta-canvas" class="notch-mod-canvas hidden"></canvas>
