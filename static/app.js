@@ -110,7 +110,7 @@ function hydrateStaticDom() {
           ${rowHtml('Idle Appearance', 'Ambient Ears shows live spectral pulse &amp; minimal volume bar beside the notch; Stealth stays invisible until hovered or volume changes.', selHtml('settings-notch-idle', [['ears', 'Ambient Ears'], ['stealth', 'Stealth (Hidden)']], 'ears'), 'setting-subrow')}
           ${rowHtml('Expand Trigger', 'Choose whether hovering or clicking the camera notch opens the Dynamic Island preview.', selHtml('settings-notch-trigger', [['hover', 'Hover to Show'], ['click', 'Click to Show']], 'hover'), 'setting-subrow')}
           ${rowHtml('Default Preview Module', 'Rotate anytime inside the Island across 6 studio analyzers (no headphone name clutter).', selHtml('settings-notch-mod', [['waveform', 'HD Waveform'], ['rta', '32-Band RTA / FFT'], ['spectrogram', 'Spectrogram'], ['vu', 'Stereo Analog VU'], ['eq', 'Reference EQ Curve'], ['goniometer', 'Stereo Goniometer']], 'waveform'), 'setting-subrow')}
-          ${rowHtml('Replace macOS Volume Pop-up', 'Intercepts Mac volume keys to hide Apple’s built-in Control Center pop-up (requires Accessibility permission; live volume bar works automatically).', swHtml('settings-notch-vol-osd-switch', 'Toggle Replace macOS Volume Pop-up'), 'setting-subrow')}
+          ${rowHtml('Replace macOS Volume Pop-up <span id="settings-notch-vol-osd-status" class="mono" style="font-size:10.5px;margin-left:6px;"></span>', 'Intercepts Mac volume keys to hide Apple’s built-in Control Center pop-up (requires Accessibility permission; live volume bar works automatically).', swHtml('settings-notch-vol-osd-switch', 'Toggle Replace macOS Volume Pop-up'), 'setting-subrow')}
           <div class="notch-settings-preview-card">
             <div class="notch-prev-stage">
               <div class="notch-prev-menubar"><span> &nbsp;FlatLine</span><span class="mono" style="opacity:0.65;">Preview</span></div>
@@ -193,7 +193,7 @@ function hydrateStaticDom() {
     $('spane-about').innerHTML = `
       <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div><div class="shortcut-grid">${shortcuts}</div>
       <div class="settings-group-lbl" style="margin-top:6px;">About</div>
-      <div class="settings-inset-group">${rowHtml('FlatLine Reference <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.9</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
+      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.12</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
   }
   if ($('strip-modules-scroll') && !$('strip-modules-scroll').childElementCount) {
     const wfShapeOpts = optHtml([['bipolar_hd', 'Bipolar HD'], ['dual_hd', 'Dual-Env HD'], ['silk_hd', 'Silk Core'], ['mastering_hd', 'Mastering'], ['multiband_hd', '3-Band HD'], ['crest_hd', 'Crest Dyn'], ['ms_overlay_hd', 'M/S Width'], ['sub_iso_hd', 'Sub Iso']], 'bipolar_hd');
@@ -865,6 +865,12 @@ window.__onNotchCollapsedFromNative = () => {
   notchExpanded = false;
   $('notch-island')?.classList.remove('expanded');
 };
+window.__onVolOsdStatus = (active, trusted) => {
+  const el = $('settings-notch-vol-osd-status'); if (!el) return;
+  if (!state.notchReplaceVolOsd || !state.notchEnabled) { el.textContent = ''; return; }
+  el.textContent = active ? '● Active' : (trusted ? '● Retrying…' : '● Needs Accessibility');
+  el.style.color = active ? '#34d399' : '#fbbf24';
+};
 
 function applyNotchSettings(patch = {}, announce = false, syncNative = true) {
   const setP = (pk, sk, lk, id, fn) => {
@@ -1242,16 +1248,71 @@ function initHelpSystem() {
 
 function initLaunchIntro() {
   const el = $('launch-intro'); if (!el) return;
-  let done = false;
+  if (state.ecoMode) { el.classList.add('is-done'); return; }
+  const cvs = $('launch-intro-canvas');
+  let done = false, raf = 0;
   const dismiss = () => {
-    if (done) return; done = true; clearTimeout(timer);
+    if (done) return; done = true; clearTimeout(timer); cancelAnimationFrame(raf);
     el.classList.add('is-hiding');
     setTimeout(() => { el.classList.add('is-done'); proqCanvas?.resize(); }, 430);
     document.removeEventListener('keydown', dismiss);
   };
-  const timer = setTimeout(dismiss, 5800);
+  const timer = setTimeout(dismiss, 1450);
   el.addEventListener('click', dismiss, { once: true });
   document.addEventListener('keydown', dismiss);
+  if (!cvs) return;
+  const ctx = cvs.getContext('2d');
+  const startTs = performance.now(), sweepDur = 1020;
+  const rawY = (u, mid, amp) => mid + amp * (0.52 * Math.sin(u * Math.PI * 3.1 + 0.4) + 0.34 * Math.sin(u * Math.PI * 7.8 - 0.8) + 0.2 * Math.cos(u * Math.PI * 13.5 + 1.2) - 0.16 * Math.sin(u * Math.PI * 2));
+  const frame = (now) => {
+    if (done) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = cvs.clientWidth || 500, h = cvs.clientHeight || 120;
+    if (cvs.width !== Math.round(w * dpr) || cvs.height !== Math.round(h * dpr)) {
+      cvs.width = Math.round(w * dpr); cvs.height = Math.round(h * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const p = Math.min(1, (now - startTs) / sweepDur);
+    const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    const scanX = ease * w, mid = h * 0.5, amp = h * 0.32;
+
+    ctx.strokeStyle = 'rgba(148,163,184,0.12)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 1; i < 6; i++) { const gx = (w / 6) * i; ctx.moveTo(gx, 0); ctx.lineTo(gx, h); }
+    ctx.stroke();
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke(); ctx.setLineDash([]);
+
+    if (scanX < w) {
+      ctx.save(); ctx.beginPath(); ctx.rect(scanX, 0, w - scanX, h); ctx.clip();
+      const grad = ctx.createLinearGradient(0, mid - amp, 0, mid + amp);
+      grad.addColorStop(0, '#fb7185'); grad.addColorStop(0.5, '#fbbf24'); grad.addColorStop(1, '#38bdf8');
+      ctx.strokeStyle = grad; ctx.lineWidth = 2.2; ctx.beginPath();
+      for (let x = 0; x <= w; x += 2) { const y = rawY(x / w, mid, amp); x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+      ctx.stroke(); ctx.restore();
+    }
+
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, scanX, h); ctx.clip();
+    ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2.2; ctx.beginPath();
+    for (let x = 0; x <= scanX; x += 2) {
+      const dist = scanX - x, settle = Math.exp(-dist * 0.05) * Math.sin(dist * 0.22);
+      const y = mid + (rawY(x / w, mid, amp) - mid) * settle * 0.3;
+      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke(); ctx.restore();
+
+    if (p > 0.01 && p < 0.995) {
+      const bGrad = ctx.createLinearGradient(scanX - 30, 0, scanX + 4, 0);
+      bGrad.addColorStop(0, 'rgba(56,189,248,0)'); bGrad.addColorStop(1, 'rgba(56,189,248,0.28)');
+      ctx.fillStyle = bGrad; ctx.fillRect(scanX - 30, 0, 34, h);
+      ctx.strokeStyle = 'rgba(125,211,252,0.92)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(scanX, 0); ctx.lineTo(scanX, h); ctx.stroke();
+      ctx.fillStyle = '#e0f2fe'; ctx.beginPath(); ctx.arc(scanX, mid, 3.4, 0, Math.PI * 2); ctx.fill();
+    }
+    if (p < 1) raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
 }
 
 function bindClickToEditNumber(btnEl, opts) {
@@ -1308,7 +1369,7 @@ function saveSessionState() {
 }
 
 function syncNativeTray() {
-  const src = state.sourceProfile?.name || 'FlatLine Reference';
+  const src = state.sourceProfile?.name || 'FlatLine Pro';
   const tgt = state.targetMode === 'simulate' && state.simProfile ? ` → ${state.simProfile.name}` : state.targetMode === 'flat' ? ' → Flat' : ` → ${state.targetMode}`;
   const profileItems = [];
   if (state.presets.length) {
@@ -1817,7 +1878,13 @@ function bindAllEvents() {
   });
   bindDragResize($('strip-height-handle'), { axis: 'y', getStart: () => state.stripHeight, min: 68, max: 200, badge: $('strip-height-badge'), onUpdate: (nh) => { state.stripHeight = nh; applyStripModulesLayout(true, false); } });
   on('strip-height-handle', 'dblclick', (e) => { e.stopPropagation(); state.stripHeight = 68; applyStripModulesLayout(true, true); showToast('Strip height reset to 68 px'); });
-  if ($('strip-window') && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (state.stripMode) resizeAllStripCanvases(); }).observe($('strip-window'));
+  if ($('strip-window') && typeof ResizeObserver !== 'undefined') {
+    let stripResizeRaf = 0;
+    new ResizeObserver(() => {
+      if (!state.stripMode || stripResizeRaf) return;
+      stripResizeRaf = requestAnimationFrame(() => { stripResizeRaf = 0; resizeAllStripCanvases(); });
+    }).observe($('strip-window'));
+  }
 
   on('strip-clip-btn', 'click', () => $('clip-fix-btn')?.click());
   on('strip-ab-btn', 'click', () => $('eq-ab-btn')?.click());
@@ -2224,7 +2291,9 @@ function tickFrame(now = performance.now()) {
     telemetry = { mode: 'system', ...state.systemTelemetry };
     m = normTelem(telemetry);
     updateClipBadge(m.clipOver);
-    updateMeters(m, m.active ? (state.masterBypass ? 'BYPASSED' : { natural: '2× ANALOG', zero: 'ZERO LAT', linear: 'LIN PHASE' }[state.phaseMode] || '64-BIT') : 'STOPPED', state.phaseMode === 'natural' ? '96 kHz' : '48 kHz');
+    if (VIEW_MODE === 'main') {
+      updateMeters(m, m.active ? (state.masterBypass ? 'BYPASSED' : { natural: '2× ANALOG', zero: 'ZERO LAT', linear: 'LIN PHASE' }[state.phaseMode] || '64-BIT') : 'STOPPED', state.phaseMode === 'natural' ? '96 kHz' : '48 kHz');
+    }
   }
 
   const be = computeBandEnergiesFromRta(m.rta);

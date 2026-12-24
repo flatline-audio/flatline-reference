@@ -2,14 +2,14 @@
 set -euo pipefail
 VERSION="${1:-1.0.0}"
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_NAME="FlatLine Reference"
+APP_NAME="FlatLine Pro"
 BUNDLE_ID="com.flatlinereference.studio"
 BUILD_DIR="$ROOT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/${APP_NAME}.app"
 RELEASES_DIR="$ROOT_DIR/releases"
 PKG_ROOT="$BUILD_DIR/pkg_root"
-PKG_PATH="$RELEASES_DIR/FlatLine-Reference-v${VERSION}.pkg"
-ZIP_PATH="$RELEASES_DIR/FlatLine-Reference-v${VERSION}.zip"
+PKG_PATH="$RELEASES_DIR/FlatLine-Pro-v${VERSION}.pkg"
+ZIP_PATH="$RELEASES_DIR/FlatLine-Pro-v${VERSION}.zip"
 
 echo "==> Building ${APP_NAME} v${VERSION}"
 mkdir -p "$BUILD_DIR" "$RELEASES_DIR"
@@ -71,8 +71,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>LSMinimumSystemVersion</key><string>14.2</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAudioCaptureUsageDescription</key><string>FlatLine Reference captures macOS system audio to apply real-time headphone calibration and Pro-Q parametric EQ.</string>
-  <key>NSMicrophoneUsageDescription</key><string>FlatLine Reference uses audio input access for optional virtual loopback routing (such as BlackHole 2ch).</string>
+  <key>NSAudioCaptureUsageDescription</key><string>FlatLine Pro captures macOS system audio to apply real-time headphone calibration and Pro-Q parametric EQ.</string>
+  <key>NSMicrophoneUsageDescription</key><string>FlatLine Pro uses audio input access for optional virtual loopback routing (such as BlackHole 2ch).</string>
 </dict></plist>
 EOF
 
@@ -88,4 +88,4 @@ if rm -rf "/Applications/${APP_NAME}.app" 2>/dev/null && cp -a "$APP_BUNDLE" "/A
 else
   INSTALLED_LOC="$APP_BUNDLE (run $PKG_PATH to update /Applications)"
 fi
-echo "SUCCESS: FlatLine Reference v${VERSION} -> ${INSTALLED_LOC} | ${PKG_PATH} | ${ZIP_PATH}"
+echo "SUCCESS: FlatLine Pro v${VERSION} -> ${INSTALLED_LOC} | ${PKG_PATH} | ${ZIP_PATH}"

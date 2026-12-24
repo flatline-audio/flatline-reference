@@ -1,7 +1,7 @@
-# FlatLine Reference Studio — Industrial DSP Technical & User Manual
+# FlatLine Pro — Industrial DSP Technical & User Manual
 
 > **Document Classification:** Technical Reference, System Architecture & Operator Manual  
-> **System Under Documentation:** FlatLine Reference Studio (`com.flatlinereference.studio`)  
+> **System Under Documentation:** FlatLine Pro (`com.flatlinereference.studio`)  
 > **Release Baseline:** `v1.3.9` (Git `2cf82e3`, Tag `v1.3.9`)  
 > **Effective Date:** 2026-12-22
 
@@ -27,8 +27,8 @@
 | Field | Value |
 | --- | --- |
 | **Document ID** | `FLR-MAN-DSP-001` |
-| **Document Title** | FlatLine Reference Studio — Industrial DSP Technical & User Manual |
-| **System Name** | FlatLine Reference Studio |
+| **Document Title** | FlatLine Pro — Industrial DSP Technical & User Manual |
+| **System Name** | FlatLine Pro |
 | **Bundle Identifier** | `com.flatlinereference.studio` |
 | **Package Identifier** | `com.flatlinereference.studio.pkg` |
 | **Software Version** | `1.3.9` (`CFBundleShortVersionString` / `CFBundleVersion`) |
@@ -40,7 +40,7 @@
 
 ### 1.2 Standards & Compliance Notes
 
-FlatLine Reference Studio implements and references the following acoustic, metering, and filter-design standards directly in code:
+FlatLine Pro implements and references the following acoustic, metering, and filter-design standards directly in code:
 
 | Standard / Reference | Implementation Location | Notes / Exact Deviations |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ FlatLine Reference Studio implements and references the following acoustic, mete
 
 ### 2.1 High-Level Purpose
 
-**FlatLine Reference Studio** is an uncompressed, 64-bit floating-point headphone calibration, reference headphone simulation, parametric EQ, and real-time metering suite for macOS (Apple Silicon) and modern web browsers. It solves three primary acoustic monitoring problems:
+**FlatLine Pro** is an uncompressed, 64-bit floating-point headphone calibration, reference headphone simulation, parametric EQ, and real-time metering suite for macOS (Apple Silicon) and modern web browsers. It solves three primary acoustic monitoring problems:
 
 1. **Headphone Calibration (Flattening):** Applies AutoEq / custom EqualizerAPO correction profiles (`8,850+` indexed models plus user-imported `.txt` profiles) to neutralize transducer coloration.
 2. **Target & Reference Simulation:** Shapes the flattened response to Harman, Warm Tilt, Bright Check, or the inverse measurement curve of another headphone (e.g., Shure SE215 → Audeze LCD-2) using adjustable Dry/Wet blending (`0–100%`).
@@ -330,7 +330,7 @@ Zero-value odd taps (`h1, h3, h5`) enable polyphase zero-allocation evaluation i
 
 ### 3.4 Gain Staging, Headroom & Zero-Compression Policy
 
-**Core Principle:** FlatLine Reference imposes **zero always-on compression or limiting**. Gain staging uses static, decoupled calibration headroom plus honest clip detection.
+**Core Principle:** FlatLine Pro imposes **zero always-on compression or limiting**. Gain staging uses static, decoupled calibration headroom plus honest clip detection.
 
 #### Musical Peak Envelope (`_MUSIC_PEAK_ENV_DB`)
 
@@ -405,8 +405,8 @@ $$\text{TP} = \max\!\left(|p_1|, |p_2|, \max_{t \in \{0.25, 0.5, 0.75\}} \big|((
 
 #### Option A — Prebuilt macOS Installer (Recommended)
 1. Download `FlatLine-Reference-v1.3.9.pkg` (or `.zip`) from the GitHub Release page.
-2. Run the `.pkg` installer to deploy `FlatLine Reference.app` into `/Applications/`.
-3. Launch **FlatLine Reference** from Applications or Spotlight. Because the app is ad-hoc signed (`codesign --force --deep --sign -`), if Gatekeeper prompts on first launch, right-click → **Open** (or allow under **System Settings → Privacy & Security**).
+2. Run the `.pkg` installer to deploy `FlatLine Pro.app` into `/Applications/`.
+3. Launch **FlatLine Pro** from Applications or Spotlight. Because the app is ad-hoc signed (`codesign --force --deep --sign -`), if Gatekeeper prompts on first launch, right-click → **Open** (or allow under **System Settings → Privacy & Security**).
 
 #### Option B — Build from Source (`build_app.sh`)
 ```bash
@@ -823,4 +823,4 @@ git add -A && git commit -m "v1.3.9: ..." && git tag -a v1.3.9 -m "FlatLine Refe
 
 ---
 
-*End of Document — FlatLine Reference Studio Industrial DSP Technical & User Manual (`FLR-MAN-DSP-001`, Rev `1.3.9`)*
+*End of Document — FlatLine Pro Industrial DSP Technical & User Manual (`FLR-MAN-DSP-001`, Rev `1.3.9`)*

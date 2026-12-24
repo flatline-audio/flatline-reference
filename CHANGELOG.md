@@ -5,6 +5,20 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.12] — 2026-12-24
+
+### Rebrand, UX & Fixes — FlatLine Pro Rebrand, "Flatten the Curve" Launch Intro, 4 macOS Volume-Override Fixes & Strip Window Smoothness
+- **FlatLine Pro Rebrand (Internal IDs Preserved):** Renamed all visible app surfaces, menus, window titles, installers (`FlatLine-Pro-v1.3.12.{pkg,zip}`), README, Industrial DSP Manual PDF, and GitHub Pages site to **FlatLine Pro** as one clean unified name while keeping `CFBundleIdentifier` (`com.flatlinereference.studio`), `Application Support` data, and `localStorage` keys completely untouched.
+- **Proportionally Sized "Flatten the Curve" Launch Intro:** Replaced the old quote splash with a crisp, non-overlapping **FlatLine Pro** wordmark and live 60fps canvas animation sweeping a jagged raw curve into a razor-flat `0 dB` line (~1.0s, click/key to skip, auto-skipped in Eco Mode).
+- **4 macOS Volume-Override Fixes (`FlatLineApp.swift` + Settings):**
+  - Added live Accessibility/tap status badge (`● Active` / `● Needs Accessibility` / `● Retrying…`) beside **Replace macOS Volume Pop-up** with automatic `1.5s` polling retry after prompting.
+  - Added self-healing `CGEventTap` verification & recreation on `didBecomeActive` and macOS wake (`NSWorkspace.didWakeNotification`).
+  - Added `canControlSystemVolume()` pass-through so volume keys still go to macOS when an output device/DAC isn't CoreAudio-settable.
+  - Added `forcePeek` so explicit volume key presses still show the Notch volume peek at `0%` and `100%`.
+- **Strip Window Zero-Drop Smoothness:** Cached 32-band RTA bar colors per palette, quantized & deduplicated `WaveformCanvas` `ctx.fillStyle` changes, converted `GoniometerCanvas` heatmap/trail rendering to zero-allocation loops + O(1) ring indexing, skipped Main-only `updateMeters()` in Strip/Notch views, and `rAF`-coalesced the Strip `ResizeObserver`.
+
+---
+
 ## [v1.3.11] — 2026-12-22
 
 ### Performance & UX — Shared WebKit Pool, Eco Mode Battery Toggle, Smoother Notch Transitions, Click-Outside Collapse & Main Window Strip Toggle Ring

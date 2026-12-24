@@ -1,4 +1,4 @@
-# FlatLine Reference
+# FlatLine Pro
 
 A **cross-platform (macOS & Windows)** studio headphone calibration, reference simulation, and unlimited Parametric EQ app—built around an uncompressed 64-bit mastering DSP engine and the edge-to-edge Horizon Canvas interface.
 
@@ -21,9 +21,9 @@ A **cross-platform (macOS & Windows)** studio headphone calibration, reference s
 ## Download & Install
 
 ### macOS (Apple Silicon, macOS 14.2+)
-1. Download the latest **`FlatLine-Reference-v*.pkg`** from [flatline-audio.github.io](https://flatline-audio.github.io/) or the [Releases](https://github.com/flatline-audio/flatline-reference/releases) page.
-2. Open the `.pkg` *(right-click → Open if Gatekeeper prompts)* to install **`FlatLine Reference.app`** into `/Applications`.
-3. Launch **FlatLine Reference** from Applications or Spotlight.
+1. Download the latest **`FlatLine-Pro-v*.pkg`** from [flatline-audio.github.io](https://flatline-audio.github.io/) or the [Releases](https://github.com/flatline-audio/flatline-reference/releases) page.
+2. Open the `.pkg` *(right-click → Open if Gatekeeper prompts)* to install **`FlatLine Pro.app`** into `/Applications`.
+3. Launch **FlatLine Pro** from Applications or Spotlight.
 4. For system-wide Mac audio: switch to **System macOS → Direct Tap**, pick your headphones or DAC, click **Start DSP**, and allow **System Audio Recording** when prompted.
 
 ### Windows (Windows 10 / 11)

@@ -3,8 +3,8 @@ set -euo pipefail
 VERSION="${1:-1.0.0}"
 REPO_NAME="${2:-flatline-reference}"
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PKG_PATH="$ROOT_DIR/releases/FlatLine-Reference-v${VERSION}.pkg"
-ZIP_PATH="$ROOT_DIR/releases/FlatLine-Reference-v${VERSION}.zip"
+PKG_PATH="$ROOT_DIR/releases/FlatLine-Pro-v${VERSION}.pkg"
+ZIP_PATH="$ROOT_DIR/releases/FlatLine-Pro-v${VERSION}.zip"
 PDF_PATH="$ROOT_DIR/DSP_Industrial_Manual.pdf"
 SITE_DIR="$ROOT_DIR/../flatline-site"
 
@@ -22,12 +22,12 @@ if gh release view "v${VERSION}" >/dev/null 2>&1; then
   gh release upload "v${VERSION}" "${ASSETS[@]}" --clobber
 else
   gh release create "v${VERSION}" "${ASSETS[@]}" \
-    --title "FlatLine Reference v${VERSION}" --notes-file "$ROOT_DIR/CHANGELOG.md"
+    --title "FlatLine Pro v${VERSION}" --notes-file "$ROOT_DIR/CHANGELOG.md"
 fi
 if [ -d "$SITE_DIR" ] && [ -f "$PDF_PATH" ]; then
   cp "$PDF_PATH" "$SITE_DIR/DSP_Industrial_Manual.pdf"
   echo "Copied updated manual PDF -> $SITE_DIR/DSP_Industrial_Manual.pdf"
 fi
 REPO_URL="$(gh repo view --json url -q .url)"
-echo "LIVE ON GITHUB: ${REPO_URL}/releases/download/v${VERSION}/FlatLine-Reference-v${VERSION}.pkg"
+echo "LIVE ON GITHUB: ${REPO_URL}/releases/download/v${VERSION}/FlatLine-Pro-v${VERSION}.pkg"
 [ -f "$PDF_PATH" ] && echo "MANUAL PDF: ${REPO_URL}/releases/download/v${VERSION}/DSP_Industrial_Manual.pdf"

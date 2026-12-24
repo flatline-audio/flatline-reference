@@ -207,6 +207,8 @@ export class RtaMeterCanvas extends BaseMeterCanvas {
     this._pkNorms = new Float32Array(32);
     this._grad = null;
     this._gradKey = '';
+    this._barCols = null;
+    this._barColsKey = '';
     this._lastTs = performance.now();
   }
   resetPeaks() { this.peaks.fill(-90); }
@@ -250,10 +252,15 @@ export class RtaMeterCanvas extends BaseMeterCanvas {
       trace(norms); ctx.strokeStyle = grad; ctx.globalAlpha = 0.96; ctx.lineWidth = visualStyle === 'ribbon' ? 2.2 : 1.8; ctx.stroke();
       if (visualStyle === 'curve') { ctx.lineTo(padX + plotW, padT + plotH); ctx.lineTo(padX, padT + plotH); ctx.closePath(); ctx.fillStyle = grad; ctx.globalAlpha = 0.24; ctx.fill(); }
     } else {
+      const bcKey = `${pal.id}|${pal.low}|${pal.mid}|${pal.high}`;
+      if (pal.id !== 'thermal' && (!this._barCols || this._barColsKey !== bcKey)) {
+        this._barCols = Array.from({ length: n }, (_, i) => freqToPaletteColor(i / (n - 1), pal, 0.75));
+        this._barColsKey = bcKey;
+      }
       const cy = padT + plotH * 0.5, segStep = plotH > 80 ? 4.5 : 3.5;
       for (let i = 0; i < n; i++) {
-        const x = padX + i * (barW + gap), h = norms[i] * plotH, u = i / (n - 1);
-        ctx.fillStyle = norms[i] > 0.92 ? pal.clip : freqToPaletteColor(u, pal, norms[i]);
+        const x = padX + i * (barW + gap), h = norms[i] * plotH;
+        ctx.fillStyle = norms[i] > 0.92 ? pal.clip : (pal.id === 'thermal' ? freqToPaletteColor(i / (n - 1), pal, norms[i]) : this._barCols[i]);
         ctx.globalAlpha = visualStyle === 'led' ? 0.92 : 0.9;
         if (visualStyle === 'mirror') {
           const half = h * 0.48;
@@ -283,6 +290,7 @@ export class GoniometerCanvas extends BaseMeterCanvas {
     super(canvas, 52, 52);
     this.trail = [];
     this.heatPts = [];
+    this._heatHead = 0;
     this._agcGain = 2.6;
     this._lastSeq = -1;
   }
@@ -375,25 +383,40 @@ export class GoniometerCanvas extends BaseMeterCanvas {
     } else if (mode === 'heatmap') {
       if (hasNewSeq && latest?.pts.length) {
         const col = corr < 0 ? pal.clip : bandSliceColor(latest.be, pal, 0.95);
-        for (let i = 0; i < latest.pts.length; i += 2) { const [x, y] = proj(latest.pts[i]); this.heatPts.push({ x, y, col }); }
+        for (let i = 0; i < latest.pts.length; i += 2) {
+          const [x, y] = proj(latest.pts[i]);
+          if (this.heatPts.length < 160) this.heatPts.push({ x, y, col });
+          else {
+            const slot = this.heatPts[this._heatHead];
+            slot.x = x; slot.y = y; slot.col = col;
+            this._heatHead = (this._heatHead + 1) % 160;
+          }
+        }
       }
-      if (this.heatPts.length > 160) this.heatPts = this.heatPts.slice(this.heatPts.length - 160);
-      this.heatPts.forEach((hp, i) => {
-        const age = (i + 1) / this.heatPts.length;
+      const hLen = this.heatPts.length, radMul = s >= 90 ? 2.4 : 1.5;
+      for (let i = 0; i < hLen; i++) {
+        const hp = this.heatPts[(this._heatHead + i) % hLen], age = (i + 1) / hLen;
         ctx.fillStyle = hp.col; ctx.globalAlpha = age * 0.55;
-        ctx.beginPath(); ctx.arc(hp.x, hp.y, 1.0 + age * (s >= 90 ? 2.4 : 1.5), 0, Math.PI * 2); ctx.fill();
-      });
+        ctx.beginPath(); ctx.arc(hp.x, hp.y, 1.0 + age * radMul, 0, Math.PI * 2); ctx.fill();
+      }
     } else {
+      const dotR = s >= 90 ? 1.8 : 1.35;
       for (let f = 0; f < this.trail.length; f++) {
-        const frame = this.trail[f], isLatest = f === this.trail.length - 1;
+        const frame = this.trail[f], isLatest = f === this.trail.length - 1, fpts = frame.pts;
         const col = corr < 0 ? pal.clip : bandSliceColor(frame.be, pal, 0.9);
         ctx.strokeStyle = col; ctx.globalAlpha = ((f + 1) / this.trail.length) * (isLatest ? 0.95 : 0.48); ctx.lineWidth = isLatest ? 1.85 : 1.1;
         ctx.beginPath();
-        const pts = frame.pts.map((pt, i) => { const xy = proj(pt); i === 0 ? ctx.moveTo(xy[0], xy[1]) : ctx.lineTo(xy[0], xy[1]); return xy; });
+        for (let i = 0; i < fpts.length; i++) {
+          const [px, py] = proj(fpts[i]);
+          i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
         ctx.stroke();
         if (isLatest) {
           ctx.fillStyle = col; ctx.globalAlpha = 0.9;
-          for (let i = 0; i < pts.length; i += 2) { ctx.beginPath(); ctx.arc(pts[i][0], pts[i][1], s >= 90 ? 1.8 : 1.35, 0, Math.PI * 2); ctx.fill(); }
+          for (let i = 0; i < fpts.length; i += 2) {
+            const [px, py] = proj(fpts[i]);
+            ctx.beginPath(); ctx.arc(px, py, dotR, 0, Math.PI * 2); ctx.fill();
+          }
         }
       }
     }
@@ -451,7 +474,7 @@ export class WaveformCanvas extends BaseMeterCanvas {
     const nS = this.slices.length;
     if (nS - this._head >= 2) {
       const msPerPx = winMs / Math.max(1, w);
-      let ptr = this._head;
+      let ptr = this._head, lastFill = '';
       while (ptr < nS - 1 && this.slices[ptr].ts < tStart) ptr++;
       for (let x = 0; x < w; x++) {
         const t0 = tStart + x * msPerPx, t1 = t0 + msPerPx;
@@ -469,10 +492,10 @@ export class WaveformCanvas extends BaseMeterCanvas {
           ({ minL, maxL, rmsL, minR, maxR, rmsR, r: rS, g: gS, b: bS, lo: loS, md: mdS, hi: hiS } = s);
           cnt = 1;
         }
-        const r = Math.round(rS / cnt), g = Math.round(gS / cnt), b = Math.round(bS / cnt);
+        const r = Math.round(rS / cnt) & ~3, g = Math.round(gS / cnt) & ~3, b = Math.round(bS / cnt) & ~3;
         const lo = loS / cnt, md = mdS / cnt, hi = hiS / cnt;
         const aRmsL = Math.min(1, (rmsL / cnt) * 1.45 * trimMul), aRmsR = Math.min(1, (rmsR / cnt) * 1.45 * trimMul);
-        const drawBand = (col, y0, hh) => { ctx.fillStyle = col; ctx.fillRect(x, y0, 1.15, Math.max(1, hh)); };
+        const drawBand = (col, y0, hh) => { if (col !== lastFill) { ctx.fillStyle = col; lastFill = col; } ctx.fillRect(x, y0, 1.15, Math.max(1, hh)); };
         const drawCol = (cy, maxH, mn, mx, rms, sidePk = 0) => {
           const top = Math.min(1, Math.max(-1, mx * trimMul)), bot = Math.min(1, Math.max(-1, mn * trimMul));
           const absPk = Math.max(Math.abs(top), Math.abs(bot));

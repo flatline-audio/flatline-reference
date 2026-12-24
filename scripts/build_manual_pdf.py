@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Auto-updating Industrial DSP Manual PDF generator for FlatLine Reference Studio.
+"""Auto-updating Industrial DSP Manual PDF generator for FlatLine Pro.
 
 Stamps the release version, effective date, git commit hash, and live CHANGELOG.md
 Revision History into DSP_Industrial_Manual.md, caches Mermaid diagrams by SHA-256
@@ -334,7 +334,7 @@ def build_html(version: str, commit: str, iso_date: str, pretty_date: str) -> st
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>FlatLine Reference Studio — Industrial DSP Technical &amp; User Manual (v{html_lib.escape(version)})</title>
+<title>FlatLine Pro — Industrial DSP Technical &amp; User Manual (v{html_lib.escape(version)})</title>
 <style>
   @page {{
     size: A4;
@@ -478,7 +478,7 @@ def build_html(version: str, commit: str, iso_date: str, pretty_date: str) -> st
             <circle cx="80" cy="22" r="6" fill="#0b1120" stroke="#38bdf8" stroke-width="2.8"/>
           </svg>
         </div>
-        <h1 class="cover-title">FlatLine Reference<br/>Studio</h1>
+        <h1 class="cover-title">FlatLine Pro</h1>
         <p class="cover-subtitle">Industrial Digital Signal Processing<br/>Technical Reference &amp; Operator Manual</p>
         <div class="cover-rule"></div>
         <p class="cover-desc">Uncompressed 64-bit headphone calibration, reference headphone simulation, zero-cramping Vicanek/RBJ parametric equalization, Linear-Phase FIR convolution, and 60&nbsp;fps real-time acoustic metering for macOS (Apple Silicon) and Web Audio.</p>
@@ -518,7 +518,7 @@ def _stash(store: dict[str, str], prefix: str, html_val: str, *, block: bool) ->
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build FlatLine Reference DSP Industrial Manual PDF")
+    parser = argparse.ArgumentParser(description="Build FlatLine Pro DSP Industrial Manual PDF")
     parser.add_argument("--version", default=None, help="Release version string (e.g. 1.3.9)")
     parser.add_argument("--out", default=str(REPO_ROOT / "DSP_Industrial_Manual.pdf"), help="Output PDF path")
     args = parser.parse_args()

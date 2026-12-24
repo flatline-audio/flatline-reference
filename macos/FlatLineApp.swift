@@ -80,9 +80,11 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var preMuteVolume: Float32 = 0.5
     private var volKeyTap: CFMachPort?
     private var volKeyRunLoopSource: CFRunLoopSource?
+    private var volOsdRetryTimer: Timer?
+    private var volOsdRetryCount = 0
     private var serverProcess: Process?
     private var port = 8765
-    private var appVersion = "1.3.11"
+    private var appVersion = "1.3.12"
     private var darkIcon: NSImage?
     private var lightIcon: NSImage?
     private var autoHideTopChrome = false
@@ -211,7 +213,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         setupWindow()
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(handleAppResignActive), name: NSApplication.didResignActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleAppBecomeActive), name: NSApplication.didBecomeActiveNotification, object: nil)
         nc.addObserver(self, selector: #selector(handleScreenChange), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(handleSystemWake), name: NSWorkspace.didWakeNotification, object: nil)
         startSystemVolumeMonitor()
         startBackendAndLoad()
     }
@@ -221,6 +225,17 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func handleAppResignActive() { closeCustomStripMenuPanel() }
+
+    @objc private func handleAppBecomeActive() {
+        if notchEnabled && notchReplaceVolOsd { updateVolumeKeyTap(promptIfNeeded: false) }
+    }
+
+    @objc private func handleSystemWake() {
+        if notchEnabled && notchReplaceVolOsd {
+            stopVolumeKeyTap()
+            updateVolumeKeyTap(promptIfNeeded: false)
+        }
+    }
 
     private func setupDynamicDockIcon() {
         if let p = Bundle.main.path(forResource: "AppIcon", ofType: "icns") { darkIcon = NSImage(contentsOfFile: p) }
@@ -327,10 +342,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func setupStatusTrayItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = makeTrayIcon()
-        item.button?.toolTip = "FlatLine Reference"
+        item.button?.toolTip = "FlatLine Pro"
 
         let menu = NSMenu()
-        let statusEntry = makeMenuItem("FlatLine Reference · Ready", enabled: false)
+        let statusEntry = makeMenuItem("FlatLine Pro · Ready", enabled: false)
         let bypassEntry = makeMenuItem("Calibration Active", action: #selector(toggleBypassFromTray), state: .on)
         let mainWinEntry = makeMenuItem("Main Studio Window", action: #selector(toggleMainWindowFromNative), key: "1", mods: .command, state: .on)
         let stripEntry = makeMenuItem("Toggle Strip Metering Module", action: #selector(toggleStripFromNative), key: "M", mods: [.command, .shift], state: .off)
@@ -352,7 +367,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             profItem, phaseItem, .separator(),
             makeMenuItem("Settings…", action: #selector(openSettingsFromTray), key: ","),
             .separator(),
-            makeMenuItem("Quit FlatLine Reference", action: #selector(quitAppFromTray), key: "q"),
+            makeMenuItem("Quit FlatLine Pro", action: #selector(quitAppFromTray), key: "q"),
         ] { menu.addItem(entry) }
 
         item.menu = menu
@@ -380,13 +395,13 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let mainMenu = NSMenu()
         let sections: [(String, [NSMenuItem])] = [
             ("", [
-                makeMenuItem("About FlatLine Reference", action: #selector(showAbout)),
+                makeMenuItem("About FlatLine Pro", action: #selector(showAbout)),
                 .separator(),
                 makeMenuItem("Settings…", action: #selector(toggleSettings), key: ",", mods: .command),
                 .separator(),
-                makeMenuItem("Hide FlatLine Reference", action: #selector(NSApplication.hide(_:)), key: "h"),
+                makeMenuItem("Hide FlatLine Pro", action: #selector(NSApplication.hide(_:)), key: "h"),
                 .separator(),
-                makeMenuItem("Quit FlatLine Reference", action: #selector(NSApplication.terminate(_:)), key: "q"),
+                makeMenuItem("Quit FlatLine Pro", action: #selector(NSApplication.terminate(_:)), key: "q"),
             ]),
             ("Edit", [
                 makeMenuItem("Undo", action: #selector(performSmartUndo), key: "z"),
@@ -409,7 +424,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 makeMenuItem("Zoom", action: #selector(NSWindow.performZoom(_:))),
             ]),
             ("Help", [
-                makeMenuItem("FlatLine Reference Manual (PDF)", action: #selector(openManualPDF)),
+                makeMenuItem("FlatLine Pro Manual (PDF)", action: #selector(openManualPDF)),
             ]),
         ]
         for (title, items) in sections {
@@ -449,7 +464,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         topTrackingView = rootView
         let (win, ev, wv) = makeGlassWindow(
             frame: frame,
-            title: "FlatLine Reference",
+            title: "FlatLine Pro",
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             minSize: NSSize(width: 780, height: 560),
             appearance: NSAppearance(named: .darkAqua),
@@ -627,7 +642,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
             case "syncTray":
                 let bypassed = (body["bypassed"] as? Bool) ?? false
-                self.trayStatusMenuItem?.title = (body["label"] as? String) ?? "FlatLine Reference"
+                self.trayStatusMenuItem?.title = (body["label"] as? String) ?? "FlatLine Pro"
                 self.trayBypassMenuItem?.title = bypassed ? "Calibration Bypassed" : "Calibration Active"
                 self.trayBypassMenuItem?.state = bypassed ? .off : .on
                 self.trayStripMenuItem?.state = ((body["stripMode"] as? Bool) ?? self.isStripMode) ? .on : .off
@@ -761,7 +776,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         <!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;
         background:#0e1015;color:#fb7185;font-family:-apple-system,'SF Pro Text',sans-serif;padding:24px;">
         <div style="max-width:460px;text-align:center;">
-          <h3 style="color:#f1f5f9;">FlatLine Reference Startup Error</h3><p>\(msg)</p>
+          <h3 style="color:#f1f5f9;">FlatLine Pro Startup Error</h3><p>\(msg)</p>
         </div></body></html>
         """
         webView.loadHTMLString(html, baseURL: nil)
@@ -952,6 +967,38 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         return (max(0, min(1, vol)), muteRaw != 0)
     }
 
+    private func canControlSystemVolume() -> Bool {
+        let dev = defaultOutputDeviceID()
+        guard dev != kAudioObjectUnknown else { return false }
+        let checks: [(AudioObjectPropertySelector, AudioObjectPropertyElement)] = [
+            (kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyElementMain),
+            (kAudioDevicePropertyVolumeScalar, 0),
+            (kAudioDevicePropertyVolumeScalar, 1),
+            (kAudioDevicePropertyVolumeScalar, 2),
+            (kAudioDevicePropertyMute, 0),
+            (kAudioDevicePropertyMute, 1),
+            (kAudioDevicePropertyMute, 2),
+        ]
+        for (sel, el) in checks {
+            var addr = AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioDevicePropertyScopeOutput, mElement: el)
+            var settable: DarwinBoolean = false
+            if AudioObjectHasProperty(dev, &addr),
+               AudioObjectIsPropertySettable(dev, &addr, &settable) == noErr,
+               settable.boolValue {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func notifyVolOsdStatus() {
+        let active = (volKeyTap != nil) && (volKeyTap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false)
+        let trusted = AXIsProcessTrusted()
+        let js = "window.__onVolOsdStatus && window.__onVolOsdStatus(\(active ? "true" : "false"), \(trusted ? "true" : "false"));"
+        settingsWebView?.evaluateJavaScript(js, completionHandler: nil)
+        webView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
     private func setSystemVolumeScalar(_ scalar: Float32, unmuteIfPositive: Bool = true) {
         let dev = defaultOutputDeviceID()
         guard dev != kAudioObjectUnknown else { return }
@@ -972,7 +1019,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 muted = false
             }
         }
-        pushVolumeToNotch(pct: Int(round(clamped * 100)), muted: muted || clamped <= 0.001, isUserChange: true)
+        pushVolumeToNotch(pct: Int(round(clamped * 100)), muted: muted || clamped <= 0.001, isUserChange: true, forcePeek: true)
     }
 
     private func adjustSystemVolume(delta: Float32) {
@@ -993,7 +1040,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             handled = m1 || m2
         }
         if handled {
-            pushVolumeToNotch(pct: Int(round(cur.scalar * 100)), muted: nextMute == 1, isUserChange: true)
+            pushVolumeToNotch(pct: Int(round(cur.scalar * 100)), muted: nextMute == 1, isUserChange: true, forcePeek: true)
         } else {
             if cur.scalar > 0.001 {
                 preMuteVolume = cur.scalar
@@ -1004,9 +1051,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
-    private func pushVolumeToNotch(pct: Int, muted: Bool, isUserChange: Bool) {
+    private func pushVolumeToNotch(pct: Int, muted: Bool, isUserChange: Bool, forcePeek: Bool = false) {
         let clampedPct = max(0, min(100, pct))
-        if isUserChange && clampedPct == lastReportedVolPct && muted == lastReportedMuted { return }
+        if isUserChange && !forcePeek && clampedPct == lastReportedVolPct && muted == lastReportedMuted { return }
         lastReportedVolPct = clampedPct
         lastReportedMuted = muted
         let js = "window.__onSystemVolumeChange && window.__onSystemVolumeChange(\(clampedPct), \(muted ? "true" : "false"), \(isUserChange ? "true" : "false"));"
@@ -1098,6 +1145,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func stopVolumeKeyTap() {
+        volOsdRetryTimer?.invalidate()
+        volOsdRetryTimer = nil
+        volOsdRetryCount = 0
         if let src = volKeyRunLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
             volKeyRunLoopSource = nil
@@ -1107,6 +1157,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             CFMachPortInvalidate(tap)
             volKeyTap = nil
         }
+        notifyVolOsdStatus()
     }
 
     private func updateVolumeKeyTap(promptIfNeeded: Bool) {
@@ -1114,7 +1165,18 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             stopVolumeKeyTap()
             return
         }
-        if volKeyTap != nil { return }
+        if let existing = volKeyTap {
+            if CGEvent.tapIsEnabled(tap: existing) {
+                notifyVolOsdStatus()
+                return
+            }
+            CGEvent.tapEnable(tap: existing, enable: true)
+            if CGEvent.tapIsEnabled(tap: existing) {
+                notifyVolOsdStatus()
+                return
+            }
+            stopVolumeKeyTap()
+        }
         let trusted: Bool
         if promptIfNeeded {
             let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
@@ -1122,7 +1184,29 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         } else {
             trusted = AXIsProcessTrusted()
         }
-        guard trusted else { return }
+        guard trusted else {
+            notifyVolOsdStatus()
+            if promptIfNeeded && volOsdRetryTimer == nil {
+                volOsdRetryCount = 0
+                volOsdRetryTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] t in
+                    guard let self = self else { t.invalidate(); return }
+                    self.volOsdRetryCount += 1
+                    if !self.notchEnabled || !self.notchReplaceVolOsd { t.invalidate(); self.volOsdRetryTimer = nil; return }
+                    if AXIsProcessTrusted() {
+                        t.invalidate()
+                        self.volOsdRetryTimer = nil
+                        self.updateVolumeKeyTap(promptIfNeeded: false)
+                    } else if self.volOsdRetryCount >= 10 {
+                        t.invalidate()
+                        self.volOsdRetryTimer = nil
+                        self.notifyVolOsdStatus()
+                    }
+                }
+            }
+            return
+        }
+        volOsdRetryTimer?.invalidate()
+        volOsdRetryTimer = nil
         let mask = CGEventMask(1 << 14) // NX_SYSDEFINED
         let callback: CGEventTapCallBack = { _, type, event, refcon in
             guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
@@ -1138,6 +1222,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             let keyCode = (data1 & 0xFFFF0000) >> 16
             let keyState = (data1 & 0x0000FF00) >> 8
             guard keyCode == 0 || keyCode == 1 || keyCode == 7 else {
+                return Unmanaged.passUnretained(event)
+            }
+            guard me.canControlSystemVolume() else {
                 return Unmanaged.passUnretained(event)
             }
             if keyState == 0x0A {
@@ -1159,12 +1246,16 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             eventsOfInterest: mask,
             callback: callback,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else { return }
+        ) else {
+            notifyVolOsdStatus()
+            return
+        }
         let src = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         volKeyTap = tap
         volKeyRunLoopSource = src
         CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        notifyVolOsdStatus()
     }
 
     // MARK: - Strip & Settings Windows
@@ -1222,7 +1313,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if settingsWindow == nil {
             let (sw, ev, wv) = makeGlassWindow(
                 frame: NSRect(x: 0, y: 0, width: 780, height: 580),
-                title: "FlatLine Reference Settings",
+                title: "FlatLine Pro Settings",
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 minSize: NSSize(width: 640, height: 460),
                 maxSize: NSSize(width: 1040, height: 820),
@@ -1514,7 +1605,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     @objc private func showAbout() {
         let alert = NSAlert()
-        alert.messageText = "FlatLine Reference v\(appVersion)"
+        alert.messageText = "FlatLine Pro v\(appVersion)"
         alert.informativeText = "Flatten any headphone, simulate any reference, and sculpt every frequency with uncompressed studio precision.\n\nby DHI"
         alert.addButton(withTitle: "OK")
         alert.runModal()
