@@ -117,8 +117,10 @@ function hydrateStaticDom() {
       <details id="notch-settings-accordion" class="settings-accordion" open>
         <summary class="settings-accordion-head"><div class="setting-info"><span class="setting-name">Dynamic Studio Island <span class="accordion-caret">▾</span></span><span class="setting-desc">Blends into the MacBook Air/Pro camera notch with rotatable live meters (auto-hides on non-notch displays).</span></div>${swHtml('settings-notch-enable-switch', 'Toggle Dynamic Studio Island')}</summary>
         <div id="notch-settings-body" class="settings-accordion-body">
-          ${rowHtml('Idle Appearance', 'Ambient Ears shows live spectral pulse &amp; minimal volume bar beside the notch; Stealth stays invisible until hovered or volume changes.', selHtml('settings-notch-idle', [['ears', 'Ambient Ears'], ['stealth', 'Stealth (Hidden)']], 'ears'), 'setting-subrow')}
+          ${rowHtml('Idle Appearance', 'Ambient Ears shows live spectral pulse &amp; right-ear idle indicator beside the notch; Stealth stays invisible until hovered or volume changes.', selHtml('settings-notch-idle', [['ears', 'Ambient Ears'], ['stealth', 'Stealth (Hidden)']], 'ears'), 'setting-subrow')}
+          ${rowHtml('Right Ear Idle Display', 'Volume bar auto-vanishes when idle and appears smoothly on volume/mute change. Choose what fills the right ear at rest.', selHtml('settings-notch-right-idle', [['status_dot', 'Status Dot + Clip Flash'], ['engine_chip', 'Sample Rate / Engine Chip'], ['stealth', 'Pure Empty Stealth']], 'status_dot'), 'setting-subrow')}
           ${rowHtml('Expand Trigger', 'Choose whether hovering or clicking the camera notch opens the Dynamic Island preview.', selHtml('settings-notch-trigger', [['hover', 'Hover to Show'], ['click', 'Click to Show']], 'hover'), 'setting-subrow')}
+          ${rowHtml('Expanded Content Mode', 'Choose what appears inside the expanded Dynamic Studio Island.', selHtml('settings-notch-content-mode', [['both', 'Both (Now Playing + Meter)'], ['now_playing', 'Now Playing Only'], ['metering', 'Metering Module Only']], 'both'), 'setting-subrow')}
           ${rowHtml('Default Preview Module', 'Rotate anytime inside the Island across 6 studio analyzers (no headphone name clutter).', selHtml('settings-notch-mod', [['waveform', 'HD Waveform'], ['rta', '32-Band RTA / FFT'], ['spectrogram', 'Spectrogram'], ['vu', 'Stereo Analog VU'], ['eq', 'Reference EQ Curve'], ['goniometer', 'Stereo Goniometer']], 'waveform'), 'setting-subrow')}
           ${rowHtml('Replace macOS Volume Pop-up <span id="settings-notch-vol-osd-status" class="mono" style="font-size:10.5px;margin-left:6px;"></span>', 'Intercepts Mac volume keys to hide Apple’s built-in Control Center pop-up (requires Accessibility permission; live volume bar works automatically).', swHtml('settings-notch-vol-osd-switch', 'Toggle Replace macOS Volume Pop-up'), 'setting-subrow')}
           <div class="notch-settings-preview-card">
@@ -126,14 +128,15 @@ function hydrateStaticDom() {
               <div class="notch-prev-menubar"><span> &nbsp;FlatLine</span><span class="mono" style="opacity:0.65;">Preview</span></div>
               <div class="notch-prev-wrap">
                 <svg class="notch-shoulder" viewBox="0 0 12 12"><path d="M0 0 H12 V12 C12 5.4 6.6 0 0 0 Z" fill="#000000"/></svg>
-                <div id="settings-notch-prev-box" class="notch-prev-box"><div class="notch-prev-cam"></div><div class="notch-prev-ears"><span id="settings-notch-prev-tag" class="mono">WAVE</span><span style="display:inline-flex;align-items:center;gap:4px;"><span style="width:24px;height:3px;border-radius:99px;background:rgba(255,255,255,0.22);overflow:hidden;display:inline-block;"><span style="width:64%;height:100%;background:#f8fafc;display:block;border-radius:99px;"></span></span><span class="mono" style="color:#f8fafc;">64%</span></span></div><div class="notch-prev-body"><div class="notch-prev-meter">Live Studio Preview</div><div class="notch-prev-ctrls"><span>‹ WAVE ›</span><span>ON · EQ · ⊞ · ⚙</span></div></div></div>
+                <div id="settings-notch-prev-box" class="notch-prev-box"><div class="notch-prev-cam"></div><div class="notch-prev-ears"><span style="display:inline-flex;align-items:flex-end;gap:2px;height:10px;"><span style="width:2.5px;height:4px;background:#ff4d5a;border-radius:1px;"></span><span style="width:2.5px;height:7px;background:#fbbf24;border-radius:1px;"></span><span style="width:2.5px;height:10px;background:#4ade80;border-radius:1px;"></span><span style="width:2.5px;height:6px;background:#38bdf8;border-radius:1px;"></span><span style="width:2.5px;height:3px;background:#e879f9;border-radius:1px;"></span></span><span id="settings-notch-prev-right" style="display:inline-flex;align-items:center;gap:4px;"><span style="width:6px;height:6px;border-radius:50%;background:#34d399;box-shadow:0 0 5px rgba(52,211,153,0.7);display:inline-block;"></span></span></div><div class="notch-prev-body"><div id="settings-notch-prev-np" class="mono" style="font-size:8px;padding:3px 6px;border-radius:6px;background:rgba(255,255,255,0.08);color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">♫ Now Playing · Album Art</div><div id="settings-notch-prev-meter" class="notch-prev-meter">Live Studio Preview</div><div id="settings-notch-prev-ctrls" class="notch-prev-ctrls"><span id="settings-notch-prev-tag">‹ WAVE ›</span><span>ON · EQ · ⊞ · ⚙</span></div></div></div>
                 <svg class="notch-shoulder" viewBox="0 0 12 12"><path d="M0 0 H12 C5.4 0 0 5.4 0 12 V0 Z" fill="#000000"/></svg>
               </div>
             </div>
             <div class="notch-prev-toggle-row"><button id="settings-notch-prev-idle-btn" class="btn btn-sm" type="button">Preview Idle Ears</button><button id="settings-notch-prev-exp-btn" class="btn btn-sm active" type="button">Preview Expanded</button></div>
           </div>
           ${sliderRow('Idle Ambient Ears Width', 'Resize how far the left/right Ambient Ears extend around the camera cutout (270–440 px).', 'settings-notch-idle-w', 270, 440, 4, 348, '348px')}
-          ${sliderRow('Expanded Island Width', 'Resize the expanded Dynamic Studio Island width for wider Waveform &amp; RTA inspection (380–620 px).', 'settings-notch-exp-w', 380, 620, 4, 484, '484px')}
+          ${sliderRow('Expanded Island Width', 'Resize the expanded Dynamic Studio Island width — or drag either bottom corner live on the Notch (360–680 px).', 'settings-notch-exp-w', 360, 680, 4, 484, '484px')}
+          ${sliderRow('Expanded Island Height', 'Resize the expanded Dynamic Studio Island height — or drag the bottom edge live on the Notch (136–340 px).', 'settings-notch-exp-h', 136, 340, 4, 208, '208px')}
         </div>
       </details>`;
   }
@@ -304,7 +307,9 @@ const PREFS = {
   rtaStyle: 'flatline_strip_rta_style_v1', notchEnabled: 'flatline_notch_enabled_v1',
   notchIdle: 'flatline_notch_idle_v1', notchTrigger: 'flatline_notch_trigger_v1',
   notchMod: 'flatline_notch_mod_v1', notchIdleW: 'flatline_notch_idle_w_v1',
-  notchExpW: 'flatline_notch_exp_w_v1', notchReplaceVolOsd: 'flatline_notch_replace_vol_osd_v1',
+  notchExpW: 'flatline_notch_exp_w_v1', notchExpH: 'flatline_notch_exp_h_v1',
+  notchContentMode: 'flatline_notch_content_mode_v1', notchRightIdle: 'flatline_notch_right_idle_v1',
+  notchReplaceVolOsd: 'flatline_notch_replace_vol_osd_v1',
   ecoMode: 'flatline_eco_mode_v1',
   autoSwitchDevice: 'flatline_auto_switch_device_v1', deviceBindings: 'flatline_device_bindings_v1',
   excludedApps: 'flatline_excluded_apps_v1', stripOrder: 'flatline_strip_order_v1',
@@ -361,6 +366,9 @@ const state = {
   notchModule: lsGet(PREFS.notchMod, 'waveform'),
   notchIdleWidth: lsNum(PREFS.notchIdleW, 348),
   notchExpWidth: lsNum(PREFS.notchExpW, 484),
+  notchExpHeight: lsNum(PREFS.notchExpH, 208),
+  notchContentMode: lsGet(PREFS.notchContentMode, 'both'),
+  notchRightIdle: lsGet(PREFS.notchRightIdle, 'status_dot'),
   notchReplaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false),
   ecoMode: lsBool(PREFS.ecoMode, false),
   autoSwitchDevice: lsBool(PREFS.autoSwitchDevice, true),
@@ -784,44 +792,84 @@ function syncParentDependencies() {
   $('notch-settings-body')?.classList.toggle('is-disabled', !nOn);
   const osdSw = $('settings-notch-vol-osd-switch');
   if (osdSw) { osdSw.classList.toggle('on', !!state.notchReplaceVolOsd); osdSw.disabled = !nOn; }
-  ['settings-notch-idle', 'settings-notch-trigger', 'settings-notch-mod', 'settings-notch-idle-w', 'settings-notch-exp-w'].forEach((id) => { if ($(id)) $(id).disabled = !nOn; });
+  ['settings-notch-idle', 'settings-notch-right-idle', 'settings-notch-trigger', 'settings-notch-content-mode', 'settings-notch-mod', 'settings-notch-idle-w', 'settings-notch-exp-w', 'settings-notch-exp-h'].forEach((id) => { if ($(id)) $(id).disabled = !nOn; });
 }
 
 function updateSettingsNotchPreview() {
   const box = $('settings-notch-prev-box'); if (!box) return;
   const def = NOTCH_MOD_ORDER.find((m) => m.id === state.notchModule) || NOTCH_MOD_ORDER[0];
-  if ($('settings-notch-prev-tag')) $('settings-notch-prev-tag').textContent = def.short;
+  if ($('settings-notch-prev-tag')) $('settings-notch-prev-tag').textContent = `‹ ${def.short} ›`;
   box.classList.toggle('is-idle', !settingsNotchPrevExpanded);
   box.classList.toggle('is-stealth', state.notchIdleMode === 'stealth');
   const rawW = settingsNotchPrevExpanded ? state.notchExpWidth : (state.notchIdleMode === 'stealth' ? 184 : state.notchIdleWidth);
   box.style.width = `${Math.round(rawW * 0.64)}px`;
+  box.style.height = settingsNotchPrevExpanded ? `${Math.round(Math.max(82, Math.min(148, state.notchExpHeight * 0.56)))}px` : '24px';
+  const npPrev = $('settings-notch-prev-np'), mtPrev = $('settings-notch-prev-meter'), tagPrev = $('settings-notch-prev-tag');
+  if (npPrev) npPrev.style.display = state.notchContentMode === 'metering' ? 'none' : 'block';
+  if (mtPrev) mtPrev.style.display = state.notchContentMode === 'now_playing' ? 'none' : 'grid';
+  if (tagPrev) tagPrev.style.visibility = state.notchContentMode === 'now_playing' ? 'hidden' : 'visible';
+  const rtPrev = $('settings-notch-prev-right');
+  if (rtPrev) {
+    if (state.notchRightIdle === 'stealth') rtPrev.innerHTML = '';
+    else if (state.notchRightIdle === 'engine_chip') rtPrev.innerHTML = '<span class="mono" style="font-size:8px;padding:1px 4px;border-radius:4px;background:rgba(255,255,255,0.12);color:#e2e8f0;">96k · 2×</span>';
+    else rtPrev.innerHTML = '<span style="width:6px;height:6px;border-radius:50%;background:#34d399;box-shadow:0 0 5px rgba(52,211,153,0.7);display:inline-block;"></span>';
+  }
   $('settings-notch-prev-idle-btn')?.classList.toggle('active', !settingsNotchPrevExpanded);
   $('settings-notch-prev-exp-btn')?.classList.toggle('active', settingsNotchPrevExpanded);
   if ($('settings-notch-idle-w')) $('settings-notch-idle-w').value = String(state.notchIdleWidth);
   if ($('settings-notch-idle-w-val')) $('settings-notch-idle-w-val').textContent = `${state.notchIdleWidth}px`;
   if ($('settings-notch-exp-w')) $('settings-notch-exp-w').value = String(state.notchExpWidth);
   if ($('settings-notch-exp-w-val')) $('settings-notch-exp-w-val').textContent = `${state.notchExpWidth}px`;
+  if ($('settings-notch-exp-h')) $('settings-notch-exp-h').value = String(state.notchExpHeight);
+  if ($('settings-notch-exp-h-val')) $('settings-notch-exp-h-val').textContent = `${state.notchExpHeight}px`;
+  if ($('settings-notch-right-idle')) $('settings-notch-right-idle').value = state.notchRightIdle;
+  if ($('settings-notch-content-mode')) $('settings-notch-content-mode').value = state.notchContentMode;
+}
+
+function sizeNotchGoniometer() {
+  const gEl = $('notch-gonio-canvas'), stage = gEl?.closest('.notch-stage');
+  if (!gEl || !stage || gEl.classList.contains('hidden')) return;
+  const r = stage.getBoundingClientRect();
+  if (r.width < 20 || r.height < 20) return;
+  const side = Math.max(52, Math.floor(Math.min(r.width - 18, r.height - 14)));
+  gEl.style.width = `${side}px`;
+  gEl.style.height = `${side}px`;
 }
 
 function syncNotchModuleUI() {
   const def = NOTCH_MOD_ORDER.find((m) => m.id === state.notchModule) || NOTCH_MOD_ORDER[0];
-  if ($('notch-ear-mod-tag')) $('notch-ear-mod-tag').textContent = def.short;
   if ($('notch-mod-cycle')) $('notch-mod-cycle').textContent = def.short;
   if ($('notch-stage-tag')) $('notch-stage-tag').textContent = def.title;
   const map = { waveform: 'notch-wave-canvas', rta: 'notch-rta-canvas', spectrogram: 'notch-spec-canvas', vu: 'notch-vu-canvas', eq: 'notch-eq-canvas', goniometer: 'notch-gonio-canvas' };
   Object.entries(map).forEach(([k, cid]) => $(cid)?.classList.toggle('hidden', k !== def.id));
   const isl = $('notch-island');
-  if (isl) { isl.classList.toggle('ears', state.notchIdleMode === 'ears'); isl.classList.toggle('stealth', state.notchIdleMode === 'stealth'); isl.classList.toggle('expanded', notchExpanded); }
-  if (notchCanvases) requestAnimationFrame(() => Object.values(notchCanvases).forEach((c) => c?.resize?.()));
+  if (isl) {
+    isl.classList.toggle('ears', state.notchIdleMode === 'ears');
+    isl.classList.toggle('stealth', state.notchIdleMode === 'stealth');
+    isl.classList.toggle('expanded', notchExpanded);
+    isl.dataset.contentMode = state.notchContentMode || 'both';
+    isl.dataset.rightIdle = state.notchRightIdle || 'status_dot';
+  }
+  $('notch-idle-dot')?.classList.toggle('hidden', state.notchRightIdle !== 'status_dot');
+  $('notch-idle-chip')?.classList.toggle('hidden', state.notchRightIdle !== 'engine_chip');
+  const npRow = $('notch-now-playing');
+  if (npRow && state.notchContentMode === 'now_playing') npRow.classList.remove('hidden');
+  else if (npRow && state.notchContentMode === 'metering') npRow.classList.add('hidden');
+  if (notchCanvases) requestAnimationFrame(() => { sizeNotchGoniometer(); Object.values(notchCanvases).forEach((c) => c?.resize?.()); });
 }
 
 function setNotchExpandedUI(expanded) {
-  notchExpanded = !!expanded;
+  const next = !!expanded;
+  notchExpanded = next;
   $('notch-island')?.classList.toggle('expanded', notchExpanded);
-  postNativeWindow({ action: 'setNotchExpanded', expanded: notchExpanded, idleMode: state.notchIdleMode, idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth });
+  postNativeWindow({
+    action: 'setNotchExpanded', expanded: notchExpanded, idleMode: state.notchIdleMode,
+    trigger: state.notchTrigger, contentMode: state.notchContentMode,
+    idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, expHeight: state.notchExpHeight,
+  });
   if (notchExpanded && notchCanvases) {
-    requestAnimationFrame(() => Object.values(notchCanvases).forEach((c) => c?.resize?.()));
-    setTimeout(() => Object.values(notchCanvases).forEach((c) => c?.resize?.()), 160);
+    requestAnimationFrame(() => { sizeNotchGoniometer(); Object.values(notchCanvases).forEach((c) => c?.resize?.()); });
+    setTimeout(() => { sizeNotchGoniometer(); Object.values(notchCanvases).forEach((c) => c?.resize?.()); }, 160);
   }
 }
 
@@ -880,11 +928,16 @@ window.__onStripWindowVisibility = (visible) => {
   $('notch-strip-win-btn')?.classList.toggle('active-blue', on);
   $('strip-mode-btn')?.classList.toggle('strip-active-ring', on);
 };
-window.__onNotchCollapsedFromNative = () => {
+window.__onNotchExpandedFromNative = (expanded) => {
   clearTimeout(notchLeaveTimer);
-  notchExpanded = false;
-  $('notch-island')?.classList.remove('expanded');
+  notchExpanded = !!expanded;
+  $('notch-island')?.classList.toggle('expanded', notchExpanded);
+  if (notchExpanded) {
+    requestAnimationFrame(() => { sizeNotchGoniometer(); Object.values(notchCanvases || {}).forEach((c) => c?.resize?.()); });
+    setTimeout(() => { sizeNotchGoniometer(); Object.values(notchCanvases || {}).forEach((c) => c?.resize?.()); }, 180);
+  }
 };
+window.__onNotchCollapsedFromNative = () => window.__onNotchExpandedFromNative(false);
 function saveCurrentDeviceBinding() {
   if (!sessionReady || !state.activeOutputUid || !state.sourceProfile?.id) return;
   state.deviceBindings[state.activeOutputUid] = {
@@ -970,12 +1023,43 @@ window.__onDefaultOutputChanged = async (uid, name, isSwitch) => {
 window.__onRunningApps = (apps) => renderExcludedAppsList(apps);
 window.__onNowPlayingUpdate = (info) => {
   const row = $('notch-now-playing'); if (!row) return;
-  if (!info || !info.title) { row.classList.add('hidden'); return; }
+  const cm = state.notchContentMode || 'both';
+  if (cm === 'metering') { row.classList.add('hidden'); return; }
+  if (!info || !info.title) {
+    if (cm === 'now_playing') row.classList.remove('hidden');
+    else row.classList.add('hidden');
+    return;
+  }
   row.classList.remove('hidden');
   if ($('notch-np-title')) $('notch-np-title').textContent = info.title;
-  if ($('notch-np-sub')) $('notch-np-sub').textContent = `${info.artist || ''}${info.app ? ` · ${info.app}` : ''}`;
+  const srcLabel = info.source || info.app || '';
+  const srcEl = $('notch-np-source');
+  if (srcEl) {
+    srcEl.textContent = srcLabel;
+    srcEl.classList.toggle('hidden', !srcLabel);
+  }
+  if ($('notch-np-sub')) $('notch-np-sub').textContent = info.artist || srcLabel || '';
   if ($('notch-np-play')) $('notch-np-play').textContent = info.playing ? '❚❚' : '▶';
   if ($('notch-np-prog')) $('notch-np-prog').style.width = `${Math.max(0, Math.min(100, ((info.pos || 0) / Math.max(1, info.dur || 1)) * 100)).toFixed(1)}%`;
+  const artImg = $('notch-np-art-img'), artGlyph = $('notch-np-art-glyph'), artBox = $('notch-np-art');
+  if (artImg && artGlyph) {
+    if (info.art && typeof info.art === 'string' && info.art.startsWith('data:image/')) {
+      if (artImg.getAttribute('src') !== info.art) artImg.src = info.art;
+      artImg.classList.remove('hidden');
+      artGlyph.classList.add('hidden');
+    } else {
+      artImg.removeAttribute('src');
+      artImg.classList.add('hidden');
+      artGlyph.classList.remove('hidden');
+      if (artBox) {
+        const s = srcLabel.toLowerCase();
+        artBox.style.background = s.includes('spotify') ? 'linear-gradient(135deg,#1db954,#0f766e)' :
+          s.includes('apple music') ? 'linear-gradient(135deg,#fb7185,#e11d48)' :
+          s.includes('youtube') ? 'linear-gradient(135deg,#ef4444,#991b1b)' :
+          'linear-gradient(135deg,#38bdf8,#818cf8,#fb7185)';
+      }
+    }
+  }
 };
 window.__toggleMonoFromNative = toggleMonoCheck;
 window.__toggleABFromNative = () => $('eq-ab-btn')?.click();
@@ -1007,16 +1091,21 @@ function applyNotchSettings(patch = {}, announce = false, syncNative = true) {
   };
   setP('enabled', 'notchEnabled', PREFS.notchEnabled, null, Boolean);
   setP('idleMode', 'notchIdleMode', PREFS.notchIdle, 'settings-notch-idle');
+  setP('rightIdle', 'notchRightIdle', PREFS.notchRightIdle, 'settings-notch-right-idle');
   setP('trigger', 'notchTrigger', PREFS.notchTrigger, 'settings-notch-trigger');
+  setP('contentMode', 'notchContentMode', PREFS.notchContentMode, 'settings-notch-content-mode');
   setP('module', 'notchModule', PREFS.notchMod, 'settings-notch-mod');
   setP('idleWidth', 'notchIdleWidth', PREFS.notchIdleW, null, (v) => Math.max(270, Math.min(440, Math.round(Number(v) || 348))));
-  setP('expWidth', 'notchExpWidth', PREFS.notchExpW, null, (v) => Math.max(380, Math.min(620, Math.round(Number(v) || 484))));
+  setP('expWidth', 'notchExpWidth', PREFS.notchExpW, null, (v) => Math.max(360, Math.min(680, Math.round(Number(v) || 484))));
+  setP('expHeight', 'notchExpHeight', PREFS.notchExpH, null, (v) => Math.max(136, Math.min(340, Math.round(Number(v) || 208))));
   setP('replaceVolOsd', 'notchReplaceVolOsd', PREFS.notchReplaceVolOsd, null, Boolean);
   syncParentDependencies(); syncNotchModuleUI(); updateSettingsNotchPreview();
   if (syncNative) {
     postNativeWindow({
       action: 'setNotchIsland', enabled: state.notchEnabled, idleMode: state.notchIdleMode,
-      idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, replaceVolOsd: state.notchReplaceVolOsd,
+      trigger: state.notchTrigger, contentMode: state.notchContentMode,
+      idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, expHeight: state.notchExpHeight,
+      replaceVolOsd: state.notchReplaceVolOsd,
     });
   }
   if (announce) showToast(state.notchEnabled ? `Dynamic Studio Island ON (${state.notchIdleMode} · ${state.notchTrigger})` : 'Dynamic Studio Island OFF');
@@ -2151,17 +2240,84 @@ function bindAllEvents() {
   on('settings-eco-mode-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyEcoMode(!state.ecoMode, true); });
   on('settings-notch-vol-osd-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyNotchSettings({ replaceVolOsd: !state.notchReplaceVolOsd }, true); });
   on('settings-notch-idle', 'change', (e) => applyNotchSettings({ idleMode: e.target.value }, true));
+  on('settings-notch-right-idle', 'change', (e) => applyNotchSettings({ rightIdle: e.target.value }, true));
   on('settings-notch-trigger', 'change', (e) => applyNotchSettings({ trigger: e.target.value }, true));
+  on('settings-notch-content-mode', 'change', (e) => applyNotchSettings({ contentMode: e.target.value }, true));
   on('settings-notch-mod', 'change', (e) => applyNotchSettings({ module: e.target.value }, true));
   on('settings-notch-idle-w', 'input', (e) => { settingsNotchPrevExpanded = false; applyNotchSettings({ idleWidth: Number(e.target.value) }, false); });
   on('settings-notch-exp-w', 'input', (e) => { settingsNotchPrevExpanded = true; applyNotchSettings({ expWidth: Number(e.target.value) }, false); });
+  on('settings-notch-exp-h', 'input', (e) => { settingsNotchPrevExpanded = true; applyNotchSettings({ expHeight: Number(e.target.value) }, false); });
   on('settings-notch-prev-idle-btn', 'click', () => { settingsNotchPrevExpanded = false; updateSettingsNotchPreview(); });
   on('settings-notch-prev-exp-btn', 'click', () => { settingsNotchPrevExpanded = true; updateSettingsNotchPreview(); });
   const notchEl = $('notch-island');
   if (notchEl) {
-    notchEl.addEventListener('mouseenter', () => { clearTimeout(notchLeaveTimer); if (state.notchTrigger === 'hover' && !notchExpanded) setNotchExpandedUI(true); });
-    notchEl.addEventListener('mouseleave', () => { if (state.notchTrigger === 'hover' && notchExpanded) notchLeaveTimer = setTimeout(() => setNotchExpandedUI(false), 220); });
-    notchEl.addEventListener('click', (e) => { if (!e.target.closest('button') && state.notchTrigger === 'click') setNotchExpandedUI(!notchExpanded); });
+    let notchResizeDrag = null, notchResizeRaf = 0;
+    notchEl.addEventListener('mouseenter', () => { clearTimeout(notchLeaveTimer); if (!notchResizeDrag && state.notchTrigger === 'hover' && !notchExpanded) setNotchExpandedUI(true); });
+    notchEl.addEventListener('mouseleave', () => { if (!notchResizeDrag && state.notchTrigger === 'hover' && notchExpanded && !window.__FLATLINE_NATIVE_MACOS__) notchLeaveTimer = setTimeout(() => setNotchExpandedUI(false), 220); });
+    notchEl.addEventListener('click', (e) => { if (!e.target.closest('button, .notch-resize-handle') && state.notchTrigger === 'click') setNotchExpandedUI(!notchExpanded); });
+    const stageEl = notchEl.querySelector('.notch-stage');
+    if (stageEl && typeof ResizeObserver !== 'undefined') {
+      let nStageRaf = 0;
+      new ResizeObserver(() => {
+        if (nStageRaf) return;
+        nStageRaf = requestAnimationFrame(() => {
+          nStageRaf = 0;
+          if (!notchExpanded || state.notchContentMode === 'now_playing') return;
+          sizeNotchGoniometer();
+          ensureNotchCanvas(state.notchModule || 'waveform')?.resize?.();
+        });
+      }).observe(stageEl);
+    }
+    const sizeBadge = $('notch-size-badge');
+    const bindNotchResize = (id, mode) => {
+      const h = $(id); if (!h) return;
+      h.addEventListener('dblclick', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        applyNotchSettings({ expWidth: 484, expHeight: 208 }, false, true);
+        if (sizeBadge) { sizeBadge.textContent = '484 × 208'; sizeBadge.classList.add('show'); setTimeout(() => sizeBadge.classList.remove('show'), 700); }
+      });
+      h.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || !notchExpanded) return;
+        e.preventDefault(); e.stopPropagation();
+        h.setPointerCapture?.(e.pointerId);
+        notchResizeDrag = { mode, sx: e.screenX, sy: e.screenY, w0: state.notchExpWidth, h0: state.notchExpHeight, w: state.notchExpWidth, h: state.notchExpHeight };
+        postNativeWindow({ action: 'resizeNotchLive', expWidth: state.notchExpWidth, expHeight: state.notchExpHeight, resizing: true });
+        if (sizeBadge) { sizeBadge.textContent = `${state.notchExpWidth} × ${state.notchExpHeight}`; sizeBadge.classList.add('show'); }
+      });
+      h.addEventListener('pointermove', (e) => {
+        if (!notchResizeDrag) return;
+        const dx = e.screenX - notchResizeDrag.sx, dy = e.screenY - notchResizeDrag.sy;
+        let nw = notchResizeDrag.w0, nh = notchResizeDrag.h0;
+        if (notchResizeDrag.mode === 'br') nw = Math.round(notchResizeDrag.w0 + dx * 2);
+        else if (notchResizeDrag.mode === 'bl') nw = Math.round(notchResizeDrag.w0 - dx * 2);
+        nh = Math.round(notchResizeDrag.h0 + dy);
+        nw = Math.max(360, Math.min(680, nw));
+        nh = Math.max(136, Math.min(340, nh));
+        notchResizeDrag.w = nw; notchResizeDrag.h = nh;
+        if (sizeBadge) sizeBadge.textContent = `${nw} × ${nh}`;
+        if (!notchResizeRaf) {
+          notchResizeRaf = requestAnimationFrame(() => {
+            notchResizeRaf = 0;
+            if (!notchResizeDrag) return;
+            postNativeWindow({ action: 'resizeNotchLive', expWidth: notchResizeDrag.w, expHeight: notchResizeDrag.h, resizing: true });
+          });
+        }
+      });
+      const finishResize = () => {
+        if (!notchResizeDrag) return;
+        const fw = notchResizeDrag.w, fh = notchResizeDrag.h;
+        notchResizeDrag = null;
+        if (notchResizeRaf) { cancelAnimationFrame(notchResizeRaf); notchResizeRaf = 0; }
+        postNativeWindow({ action: 'resizeNotchLive', expWidth: fw, expHeight: fh, resizing: false });
+        applyNotchSettings({ expWidth: fw, expHeight: fh }, false, false);
+        setTimeout(() => sizeBadge?.classList.remove('show'), 450);
+      };
+      h.addEventListener('pointerup', finishResize);
+      h.addEventListener('pointercancel', finishResize);
+    };
+    bindNotchResize('notch-resize-bottom', 'bottom');
+    bindNotchResize('notch-resize-br', 'br');
+    bindNotchResize('notch-resize-bl', 'bl');
     const rot = (dir) => applyNotchSettings({ module: NOTCH_MOD_ORDER[(NOTCH_MOD_ORDER.findIndex((m) => m.id === state.notchModule) + dir + NOTCH_MOD_ORDER.length) % NOTCH_MOD_ORDER.length].id }, false);
     [['notch-prev-mod', () => rot(-1)], ['notch-next-mod', () => rot(1)], ['notch-mod-cycle', () => rot(1)], ['notch-cal-btn', toggleBypass],
      ['notch-vol-mute-btn', () => postNativeWindow({ action: 'toggleSystemMute' })],
@@ -2519,9 +2675,18 @@ function tickFrame(now = performance.now()) {
         ctx.fillStyle = cols[i]; ctx.fillRect(i * 4.6 + 0.5, 14 - bh, 3.0, bh);
       }
     }
+    const idleDot = $('notch-idle-dot'), idleChip = $('notch-idle-chip');
+    if (idleDot && state.notchRightIdle === 'status_dot') {
+      idleDot.classList.toggle('is-bypassed', !!state.masterBypass);
+      idleDot.classList.toggle('is-clip', !state.masterBypass && m.active && m.maxTp > -0.1);
+    }
+    if (shouldUpdateText && idleChip && state.notchRightIdle === 'engine_chip') {
+      const chipTxt = state.masterBypass ? 'BYP' : `${Math.round((m.sampleRate || 48000) / 1000)}k · ${{ natural: '2×', zero: '0ms', linear: 'LIN' }[state.phaseMode] || '64b'}`;
+      _setTextIf('nIdleChip', idleChip, chipTxt);
+    }
     if (shouldUpdateText && $('notch-stage-tp')) $('notch-stage-tp').textContent = m.active && m.maxTp > -60 ? `${m.maxTp.toFixed(1)} dBTP` : '-∞ dBTP';
     if ($('notch-cal-btn')) { $('notch-cal-btn').textContent = state.masterBypass ? 'OFF' : 'ON'; $('notch-cal-btn').classList.toggle('active-green', !state.masterBypass); }
-    if (notchExpanded) {
+    if (notchExpanded && state.notchContentMode !== 'now_playing') {
       const nMod = state.notchModule || 'waveform';
       renderSharedMeter(nMod, ensureNotchCanvas(nMod), m, telemetry, be, 'mono');
     }
@@ -2616,7 +2781,7 @@ async function init() {
       else if (ev.key === PREFS.rtaSpeed) { state.stripRtaSpeed = lsGet(PREFS.rtaSpeed, 'normal'); syncStripInlineChips(); }
       else if (ev.key === PREFS.phaseOverlay) applyPhaseOverlay(lsBool(PREFS.phaseOverlay, false), false);
       else if (ev.key === PREFS.tonalSlope || ev.key === PREFS.tonalSlopeVal) applyTonalSlope(lsBool(PREFS.tonalSlope, false), lsNum(PREFS.tonalSlopeVal, -4.5), false);
-      else if (ev.key.startsWith('flatline_notch_')) applyNotchSettings({ enabled: lsBool(PREFS.notchEnabled, false), idleMode: lsGet(PREFS.notchIdle, 'ears'), trigger: lsGet(PREFS.notchTrigger, 'hover'), module: lsGet(PREFS.notchMod, 'waveform'), idleWidth: lsNum(PREFS.notchIdleW, 348), expWidth: lsNum(PREFS.notchExpW, 484), replaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false) }, false, false);
+      else if (ev.key.startsWith('flatline_notch_')) applyNotchSettings({ enabled: lsBool(PREFS.notchEnabled, false), idleMode: lsGet(PREFS.notchIdle, 'ears'), rightIdle: lsGet(PREFS.notchRightIdle, 'status_dot'), trigger: lsGet(PREFS.notchTrigger, 'hover'), contentMode: lsGet(PREFS.notchContentMode, 'both'), module: lsGet(PREFS.notchMod, 'waveform'), idleWidth: lsNum(PREFS.notchIdleW, 348), expWidth: lsNum(PREFS.notchExpW, 484), expHeight: lsNum(PREFS.notchExpH, 208), replaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false) }, false, false);
       else if (ev.key === PREFS.gonioMode) { state.stripGonioMode = lsGet(PREFS.gonioMode, 'classic'); syncStripInlineChips(); }
     } catch {}
     _suppressSyncBroadcast = false;
@@ -2643,7 +2808,7 @@ async function init() {
   applyLufsBaseline(state.lufsBaseline, false); applyDbtpCeiling(state.dbtpCeiling, false);
   applyWaveformSettings({ channels: state.wfChannels, zoomSec: state.wfZoomSec, trimDb: state.wfTrimDb, shape: state.wfShape, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast }, false);
   if ($('settings-fft-style')) $('settings-fft-style').value = state.stripRtaStyle;
-  applyNotchSettings({ enabled: state.notchEnabled, idleMode: state.notchIdleMode, trigger: state.notchTrigger, module: state.notchModule, idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, replaceVolOsd: state.notchReplaceVolOsd }, false, VIEW_MODE === 'main');
+  applyNotchSettings({ enabled: state.notchEnabled, idleMode: state.notchIdleMode, rightIdle: state.notchRightIdle, trigger: state.notchTrigger, contentMode: state.notchContentMode, module: state.notchModule, idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, expHeight: state.notchExpHeight, replaceVolOsd: state.notchReplaceVolOsd }, false, VIEW_MODE === 'main');
   syncStripInlineChips(); syncParentDependencies(); renderSettingsStripModules(); applyStripModuleOrder(); applyStripModulesLayout(false, false);
   $('settings-autoswitch-switch')?.classList.toggle('on', state.autoSwitchDevice);
   updateDeviceBindingsSummary();

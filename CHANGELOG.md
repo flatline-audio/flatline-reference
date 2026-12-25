@@ -5,6 +5,19 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.16] — 2026-12-25
+
+### Dynamic Studio Island Overhaul (Part 2 of 3) — Hover Trigger, Expanded Content Modes, Live Resizing, Real Artwork & Smooth Auto-Vanishing Volume Ear
+- **Reliable "Hover to Show" Trigger (`NotchHoverContainerView`):** Wrapped the Notch WebView in an always-active AppKit `NSTrackingArea(.activeAlways)` container so hovering the camera notch expands the Island reliably even when Settings or another app has focus.
+- **Expanded Content Mode Setting:** Added **Both (Now Playing + Meter)**, **Now Playing Only**, and **Metering Module Only** in `Settings → Appearance → Dynamic Studio Island`, synced instantly across Settings, Notch, and native panel height constraints.
+- **On-the-Spot Live Notch Resizing:** Added drag handles on the bottom edge and both bottom corners (`360–680 × 136–340 px`, double-click to reset) with a live size pill and `ResizeObserver`-scaled Goniometer/canvases across all content modes.
+- **Cleaner Left Ear (Icon-Only FFT Pulse):** Removed the module text tag beside the left-ear mini spectral bars so only the 5-bar pulse is shown.
+- **Real Now Playing Artwork & Accurate Media Sources:** Added cached `96×96` album artwork fetching for Spotify (HTTPS artwork URL) and Apple Music (raw AppleScript artwork bytes), locale-safe decimal parsing, and smart browser tab media detection across Chrome, Arc, Safari, and Brave (YouTube, YouTube Music, Spotify Web, SoundCloud, Tidal, Bandcamp, Twitch, Vimeo, Netflix).
+- **Auto-Vanishing Right-Ear Volume Bar + Idle Display Options:** Volume bar & `%` now smoothly appear only when adjusting volume/mute or expanded, and fade away at rest to reveal the user-selectable **Right Ear Idle Display**: **Status Dot + Clip Flash**, **Sample Rate / Engine Chip**, or **Pure Empty Stealth**.
+- **Butter-Smooth Volume Peek Animation:** Fixed snappy/jittery `NSWindow.animator()` frame fighting CSS transitions by keeping the Ambient Ears `NSPanel` fixed-width during volume peeks and using a delayed non-animated shrink in Stealth mode so animations run 100% on GPU CSS.
+
+---
+
 ## [v1.3.15] — 2026-12-25
 
 ### Performance & Engine (Part 1 of 3) — Lock-Free Real-Time Audio Pipeline, Silence Throttle, Double-Blur Removal, Typed-Array Waveform Ring & Core Fixes

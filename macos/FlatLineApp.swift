@@ -50,6 +50,35 @@ final class TopEdgeTrackingView: NSView {
     }
 }
 
+// Always-active tracking container so Notch Hover-to-Show works even when Settings or another app has focus
+final class NotchHoverContainerView: NSView {
+    var onHoverChanged: ((Bool) -> Void)?
+    private var trackingArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let ta = trackingArea { removeTrackingArea(ta) }
+        let ta = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(ta)
+        trackingArea = ta
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverChanged?(true)
+        super.mouseEntered(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHoverChanged?(false)
+        super.mouseExited(with: event)
+    }
+}
+
 final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
     private var topTrackingView: TopEdgeTrackingView?
@@ -66,14 +95,22 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private var notchEnabled = false
     private var notchIdleMode = "ears"
+    private var notchTrigger = "hover"
+    private var notchContentMode = "both"
     private var notchIdleWidth: CGFloat = 348
     private var notchExpWidth: CGFloat = 484
+    private var notchExpHeight: CGFloat = 208
     private var notchExpandedState = false
+    private var notchIsResizing = false
+    private var notchHoverCollapseWork: DispatchWorkItem?
+    private var notchStealthShrinkWork: DispatchWorkItem?
     private var notchVolPeeking = false
     private var notchVolPeekWork: DispatchWorkItem?
     private var notchReplaceVolOsd = false
     private var notchOutsideLocalMonitor: Any?
     private var notchOutsideGlobalMonitor: Any?
+    private var cachedArtworkKey = ""
+    private var cachedArtworkDataURI = ""
     private var currentVolDeviceID: AudioObjectID = kAudioObjectUnknown
     private var defaultDeviceListenerBlock: AudioObjectPropertyListenerBlock?
     private var deviceVolListenerBlock: AudioObjectPropertyListenerBlock?
@@ -86,7 +123,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var volOsdRetryCount = 0
     private var serverProcess: Process?
     private var port = 8765
-    private var appVersion = "1.3.15"
+    private var appVersion = "1.3.16"
     private var stripExplicitlyClosed = false
     private var lastTrayCloseTs: CFAbsoluteTime = 0
     private var trayPopoverPanel: NSPanel?
@@ -313,6 +350,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func applicationWillTerminate(_ notification: Notification) {
         stopNowPlayingTimer()
+        notchHoverCollapseWork?.cancel()
+        notchStealthShrinkWork?.cancel()
         closeTrayPopover()
         teardownGlobalHotkeys()
         removeNotchOutsideClickMonitors()
@@ -844,17 +883,28 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 let expanded = (body["expanded"] as? Bool) ?? false
                 self.applyNotchWidths(body)
                 self.notchIdleMode = idle
+                self.notchHoverCollapseWork?.cancel()
                 self.notchExpandedState = expanded
                 if expanded {
                     self.notchVolPeeking = false
                     self.notchVolPeekWork?.cancel()
+                    self.notchStealthShrinkWork?.cancel()
                     self.installNotchOutsideClickMonitors()
-                    self.startNowPlayingTimer()
+                    if self.notchContentMode != "metering" { self.startNowPlayingTimer() }
+                    else { self.stopNowPlayingTimer() }
                 } else {
                     self.removeNotchOutsideClickMonitors()
                     self.stopNowPlayingTimer()
                 }
                 self.updateNotchFrame(expanded: expanded, idleMode: idle, animated: true)
+
+            case "resizeNotchLive":
+                let resizing = (body["resizing"] as? Bool) ?? false
+                self.notchIsResizing = resizing
+                self.applyNotchWidths(body)
+                if self.notchExpandedState {
+                    self.updateNotchFrame(expanded: true, idleMode: self.notchIdleMode, animated: false)
+                }
 
             case "mediaControl":
                 self.sendMediaControl((body["cmd"] as? String) ?? "playpause")
@@ -1046,7 +1096,22 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func applyNotchWidths(_ body: [String: Any]) {
         if let iw = body["idleWidth"] as? Double { notchIdleWidth = CGFloat(max(270, min(440, iw))) }
-        if let ew = body["expWidth"] as? Double { notchExpWidth = CGFloat(max(380, min(620, ew))) }
+        if let ew = body["expWidth"] as? Double { notchExpWidth = CGFloat(max(360, min(680, ew))) }
+        if let eh = body["expHeight"] as? Double { notchExpHeight = CGFloat(max(136, min(340, eh))) }
+        if let t = body["trigger"] as? String { notchTrigger = t }
+        if let cm = body["contentMode"] as? String {
+            notchContentMode = cm
+            if cm == "metering" { stopNowPlayingTimer() }
+            else if notchEnabled && notchExpandedState && nowPlayingTimer == nil { startNowPlayingTimer() }
+        }
+    }
+
+    private func effectiveExpandedHeight() -> CGFloat {
+        switch notchContentMode {
+        case "now_playing": return max(128, min(220, notchExpHeight))
+        case "metering": return max(140, min(320, notchExpHeight))
+        default: return max(168, min(340, notchExpHeight))
+        }
     }
 
     private func findNotchedScreen() -> NSScreen? {
@@ -1072,19 +1137,19 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         // +24px accounts for left & right 12px concave Apple top-shoulder curves
         if expanded {
             let w = notchExpWidth + 24
-            return NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - 196, width: w, height: 196)
+            let h = effectiveExpandedHeight()
+            return NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - h, width: w, height: h)
         }
         if idleMode == "stealth" {
-            let rightExt: CGFloat = volPeeking ? 124 : 0
+            let rightExt: CGFloat = volPeeking ? 128 : 0
             let w = camW + rightExt + 24
             // Keep left edge anchored flush against the physical camera cutout; only right side peeks
             return NSRect(x: screen.frame.midX - (camW * 0.5 + 12), y: screen.frame.maxY - notchH, width: w, height: notchH)
         }
-        let half = max(84, (notchIdleWidth - camW) * 0.5)
-        let leftExt = half
-        let rightExt = volPeeking ? max(half + 38, 124) : half
-        let w = camW + leftExt + rightExt + 24
-        return NSRect(x: screen.frame.midX - (camW * 0.5 + leftExt + 12), y: screen.frame.maxY - notchH, width: w, height: notchH)
+        // Ambient Ears keeps a fixed symmetric panel width during volume peeks so CSS animates with zero frame jitter
+        let half = max(92, (notchIdleWidth - camW) * 0.5)
+        let w = camW + half * 2 + 24
+        return NSRect(x: screen.frame.midX - w * 0.5, y: screen.frame.maxY - notchH, width: w, height: notchH)
     }
 
     private func setNotchIsland(enabled: Bool, idleMode: String, replaceVolOsd: Bool? = nil) {
@@ -1094,7 +1159,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if let r = replaceVolOsd { notchReplaceVolOsd = r }
         updateVolumeKeyTap(promptIfNeeded: (replaceVolOsd == true) && !prevReplace)
         guard enabled, let screen = findNotchedScreen() else {
+            notchHoverCollapseWork?.cancel()
+            notchStealthShrinkWork?.cancel()
             removeNotchOutsideClickMonitors()
+            stopNowPlayingTimer()
             notchWindow?.orderOut(nil)
             return
         }
@@ -1104,19 +1172,68 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
+            panel.acceptsMouseMovedEvents = true
             panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            let wv = makeConfiguredWebView(frame: NSRect(origin: .zero, size: rect.size))
+            let container = NotchHoverContainerView(frame: NSRect(origin: .zero, size: rect.size))
+            container.wantsLayer = true
+            container.layer?.backgroundColor = NSColor.clear.cgColor
+            container.onHoverChanged = { [weak self] entering in
+                guard let self = self, self.notchEnabled, self.notchTrigger == "hover" else { return }
+                if entering {
+                    self.notchHoverCollapseWork?.cancel()
+                    if !self.notchExpandedState {
+                        self.setNotchExpandedFromNative(true)
+                    }
+                } else {
+                    self.notchHoverCollapseWork?.cancel()
+                    guard self.notchExpandedState && !self.notchIsResizing else { return }
+                    let work = DispatchWorkItem { [weak self] in
+                        guard let self = self, self.notchEnabled, self.notchTrigger == "hover",
+                              self.notchExpandedState, !self.notchIsResizing, let p = self.notchWindow else { return }
+                        if !p.frame.contains(NSEvent.mouseLocation) {
+                            self.setNotchExpandedFromNative(false)
+                        }
+                    }
+                    self.notchHoverCollapseWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.24, execute: work)
+                }
+            }
+            let wv = makeConfiguredWebView(frame: container.bounds)
+            wv.autoresizingMask = [.width, .height]
             wv.wantsLayer = true
             wv.layer?.backgroundColor = NSColor.clear.cgColor
-            panel.contentView = wv
+            container.addSubview(wv)
+            panel.contentView = container
             notchWindow = panel
             notchWebView = wv
             if let url = URL(string: "http://127.0.0.1:\(port)/?view=notch") { wv.load(URLRequest(url: url)) }
         } else {
-            updateNotchFrame(expanded: notchExpandedState, idleMode: idleMode, animated: true)
+            updateNotchFrame(expanded: notchExpandedState, idleMode: idleMode, animated: !notchIsResizing)
         }
         notchWindow?.orderFrontRegardless()
+    }
+
+    private func setNotchExpandedFromNative(_ expanded: Bool) {
+        guard notchEnabled else { return }
+        notchHoverCollapseWork?.cancel()
+        notchExpandedState = expanded
+        if expanded {
+            notchVolPeeking = false
+            notchVolPeekWork?.cancel()
+            notchStealthShrinkWork?.cancel()
+            installNotchOutsideClickMonitors()
+            if notchContentMode != "metering" { startNowPlayingTimer() }
+            else { stopNowPlayingTimer() }
+        } else {
+            removeNotchOutsideClickMonitors()
+            stopNowPlayingTimer()
+        }
+        updateNotchFrame(expanded: expanded, idleMode: notchIdleMode, animated: true)
+        notchWebView?.evaluateJavaScript(
+            "window.__onNotchExpandedFromNative ? window.__onNotchExpandedFromNative(\(expanded ? "true" : "false")) : (\(expanded ? "false" : "true") && window.__onNotchCollapsedFromNative && window.__onNotchCollapsedFromNative());",
+            completionHandler: nil
+        )
     }
 
     private func updateNotchFrame(expanded: Bool, idleMode: String, animated: Bool = true) {
@@ -1139,12 +1256,12 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func installNotchOutsideClickMonitors() {
         removeNotchOutsideClickMonitors()
         notchOutsideLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] evt in
-            guard let self = self, self.notchExpandedState, let panel = self.notchWindow else { return evt }
+            guard let self = self, self.notchExpandedState, !self.notchIsResizing, let panel = self.notchWindow else { return evt }
             if evt.window !== panel { self.collapseNotchFromOutsideClick() }
             return evt
         }
         notchOutsideGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            guard let self = self, self.notchExpandedState, let panel = self.notchWindow else { return }
+            guard let self = self, self.notchExpandedState, !self.notchIsResizing, let panel = self.notchWindow else { return }
             if !panel.frame.contains(NSEvent.mouseLocation) {
                 DispatchQueue.main.async { self.collapseNotchFromOutsideClick() }
             }
@@ -1157,17 +1274,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func collapseNotchFromOutsideClick() {
-        guard notchExpandedState else { return }
-        notchExpandedState = false
-        removeNotchOutsideClickMonitors()
-        stopNowPlayingTimer()
-        updateNotchFrame(expanded: false, idleMode: notchIdleMode, animated: true)
-        notchWebView?.evaluateJavaScript("window.__onNotchCollapsedFromNative && window.__onNotchCollapsedFromNative();", completionHandler: nil)
+        guard notchExpandedState && !notchIsResizing else { return }
+        setNotchExpandedFromNative(false)
     }
 
-    // MARK: - Notch Now Playing (Apple Music & Spotify, Zero Idle CPU)
+    // MARK: - Notch Now Playing (Apple Music, Spotify & Browsers, Zero Idle CPU)
 
     private func startNowPlayingTimer() {
+        guard notchContentMode != "metering" else { stopNowPlayingTimer(); return }
         stopNowPlayingTimer()
         pollNowPlaying()
         nowPlayingTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
@@ -1187,34 +1301,218 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         return nil
     }
 
+    private func resizedArtworkDataURI(from image: NSImage) -> String {
+        let target = NSSize(width: 96, height: 96)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(target.width), pixelsHigh: Int(target.height),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return "" }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        let src = image.size
+        if src.width > 0 && src.height > 0 {
+            let scale = max(target.width / src.width, target.height / src.height)
+            let drawW = src.width * scale
+            let drawH = src.height * scale
+            image.draw(in: NSRect(x: (target.width - drawW) * 0.5, y: (target.height - drawH) * 0.5, width: drawW, height: drawH),
+                       from: NSRect(origin: .zero, size: src), operation: .copy, fraction: 1.0)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.78]) else { return "" }
+        return "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
+    }
+
+    private func resolveArtworkDataURI(app: String, title: String, artist: String, artHint: String) -> String {
+        let key = "\(app)|\(title)|\(artist)|\(artHint)"
+        if key == cachedArtworkKey { return cachedArtworkDataURI }
+        var uri = ""
+        if artHint.hasPrefix("http"), let url = URL(string: artHint) {
+            let sem = DispatchSemaphore(value: 0)
+            var fetched: Data?
+            var req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 2.5)
+            req.httpMethod = "GET"
+            URLSession.shared.dataTask(with: req) { data, _, _ in
+                fetched = data
+                sem.signal()
+            }.resume()
+            _ = sem.wait(timeout: .now() + 2.6)
+            if let data = fetched, let img = NSImage(data: data) {
+                uri = resizedArtworkDataURI(from: img)
+            }
+        } else if artHint == "music_art" {
+            var err: NSDictionary?
+            let script = "tell application \"Music\" to if (count of artworks of current track) > 0 then return raw data of artwork 1 of current track"
+            if let desc = NSAppleScript(source: script)?.executeAndReturnError(&err),
+               let img = NSImage(data: desc.data) {
+                uri = resizedArtworkDataURI(from: img)
+            }
+        }
+        cachedArtworkKey = key
+        cachedArtworkDataURI = uri
+        return uri
+    }
+
+    private func detectBrowserMediaSource(url: String, title: String, browser: String) -> (String, Bool) {
+        let u = url.lowercased()
+        let t = title.lowercased()
+        let rules: [(String, String)] = [
+            ("music.youtube.com", "YouTube Music"),
+            ("youtube.com", "YouTube"),
+            ("youtu.be", "YouTube"),
+            ("open.spotify.com", "Spotify Web"),
+            ("music.apple.com", "Apple Music Web"),
+            ("soundcloud.com", "SoundCloud"),
+            ("tidal.com", "Tidal"),
+            ("bandcamp.com", "Bandcamp"),
+            ("twitch.tv", "Twitch"),
+            ("vimeo.com", "Vimeo"),
+            ("netflix.com", "Netflix"),
+        ]
+        for (needle, label) in rules {
+            if u.contains(needle) {
+                return ("\(label) · \(browser)", true)
+            }
+        }
+        if t.contains("youtube") { return ("YouTube · \(browser)", true) }
+        if t.contains("spotify") { return ("Spotify Web · \(browser)", true) }
+        if t.contains("soundcloud") { return ("SoundCloud · \(browser)", true) }
+        return (browser, false)
+    }
+
+    private func browserScript(appName: String, label: String, isSafari: Bool) -> String {
+        if isSafari {
+            return """
+            tell application "\(appName)"
+              if (count of windows) > 0 then
+                set fallbackTitle to ""
+                set fallbackURL to ""
+                repeat with w in windows
+                  repeat with tb in tabs of w
+                    try
+                      set tu to URL of tb
+                      set tt to name of tb
+                      if fallbackTitle is "" then
+                        set fallbackTitle to tt
+                        set fallbackURL to tu
+                      end if
+                      if tu contains "youtube.com" or tu contains "music.youtube" or tu contains "open.spotify" or tu contains "music.apple" or tu contains "soundcloud.com" or tu contains "tidal.com" or tu contains "bandcamp.com" or tu contains "twitch.tv" or tu contains "vimeo.com" or tu contains "netflix.com" then
+                        return "\(label)||true||" & tt & "||" & tu & "||0||1||"
+                      end if
+                    end try
+                  end repeat
+                end repeat
+                if fallbackTitle is not "" then
+                  return "\(label)||true||" & fallbackTitle & "||" & fallbackURL & "||0||1||"
+                end if
+              end if
+            end tell
+            return ""
+            """
+        }
+        return """
+        tell application "\(appName)"
+          if (count of windows) > 0 then
+            set fallbackTitle to ""
+            set fallbackURL to ""
+            repeat with w in windows
+              repeat with tb in tabs of w
+                try
+                  set tu to URL of tb
+                  set tt to title of tb
+                  if fallbackTitle is "" then
+                    set fallbackTitle to tt
+                    set fallbackURL to tu
+                  end if
+                  if tu contains "youtube.com" or tu contains "music.youtube" or tu contains "open.spotify" or tu contains "music.apple" or tu contains "soundcloud.com" or tu contains "tidal.com" or tu contains "bandcamp.com" or tu contains "twitch.tv" or tu contains "vimeo.com" or tu contains "netflix.com" then
+                    return "\(label)||true||" & tt & "||" & tu & "||0||1||"
+                  end if
+                end try
+              end repeat
+            end repeat
+            if fallbackTitle is not "" then
+              return "\(label)||true||" & fallbackTitle & "||" & fallbackURL & "||0||1||"
+            end if
+          end if
+        end tell
+        return ""
+        """
+    }
+
     private func pollNowPlaying() {
-        guard notchEnabled && notchExpandedState else { stopNowPlayingTimer(); return }
+        guard notchEnabled && notchExpandedState && notchContentMode != "metering" else {
+            stopNowPlayingTimer()
+            return
+        }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self = self else { return }
             let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
-            let candidates: [(String, String)] = [
-                ("com.spotify.client", "tell application \"Spotify\"\nif player state is playing or player state is paused then\nset st to (player state is playing)\nreturn \"Spotify||\" & st & \"||\" & name of current track & \"||\" & artist of current track & \"||\" & (player position) & \"||\" & ((duration of current track) / 1000)\nend if\nend tell\nreturn \"\""),
-                ("com.apple.Music", "tell application \"Music\"\nif player state is playing or player state is paused then\nset st to (player state is playing)\nreturn \"Apple Music||\" & st & \"||\" & name of current track & \"||\" & artist of current track & \"||\" & (player position) & \"||\" & (duration of current track)\nend if\nend tell\nreturn \"\""),
-                ("com.google.Chrome", "tell application \"Google Chrome\"\nif (count of windows) > 0 then\nset t to title of active tab of front window\nreturn \"Chrome||true||\" & t & \"||Browser Audio||0||1\"\nend if\nend tell\nreturn \"\""),
-                ("com.apple.Safari", "tell application \"Safari\"\nif (count of documents) > 0 then\nset t to name of front document\nreturn \"Safari||true||\" & t & \"||Browser Audio||0||1\"\nend if\nend tell\nreturn \"\""),
-                ("company.thebrowser.Browser", "tell application \"Arc\"\nif (count of windows) > 0 then\nset t to title of active tab of front window\nreturn \"Arc||true||\" & t & \"||Browser Audio||0||1\"\nend if\nend tell\nreturn \"\""),
+            let candidates: [(String, String, Bool)] = [
+                ("com.spotify.client", """
+                tell application "Spotify"
+                  if player state is playing or player state is paused then
+                    set st to (player state is playing)
+                    set artUrl to ""
+                    try
+                      set artUrl to artwork url of current track
+                    end try
+                    return "Spotify||" & st & "||" & name of current track & "||" & artist of current track & "||" & (player position) & "||" & ((duration of current track) / 1000) & "||" & artUrl
+                  end if
+                end tell
+                return ""
+                """, false),
+                ("com.apple.Music", """
+                tell application "Music"
+                  if player state is playing or player state is paused then
+                    set st to (player state is playing)
+                    return "Apple Music||" & st & "||" & name of current track & "||" & artist of current track & "||" & (player position) & "||" & (duration of current track) & "||music_art"
+                  end if
+                end tell
+                return ""
+                """, false),
+                ("com.google.Chrome", self.browserScript(appName: "Google Chrome", label: "Chrome", isSafari: false), true),
+                ("company.thebrowser.Browser", self.browserScript(appName: "Arc", label: "Arc", isSafari: false), true),
+                ("com.apple.Safari", self.browserScript(appName: "Safari", label: "Safari", isSafari: true), true),
+                ("com.brave.Browser", self.browserScript(appName: "Brave Browser", label: "Brave", isSafari: false), true),
             ]
             var raw = ""
-            for (bid, scriptText) in candidates where running.contains(bid) {
+            var isBrowser = false
+            for (bid, scriptText, browserFlag) in candidates where running.contains(bid) {
                 var err: NSDictionary?
                 let out = NSAppleScript(source: scriptText)?.executeAndReturnError(&err).stringValue ?? ""
-                if !out.isEmpty { raw = out; break }
+                if !out.isEmpty { raw = out; isBrowser = browserFlag; break }
             }
             let parts = raw.components(separatedBy: "||")
-            let posVal: Double = (parts.count > 4 ? Double(parts[4].trimmingCharacters(in: .whitespacesAndNewlines)) : nil) ?? 0.0
-            let durVal: Double = (parts.count > 5 ? Double(parts[5].trimmingCharacters(in: .whitespacesAndNewlines)) : nil) ?? 1.0
-            let payload: Any = parts.count >= 6 && !parts[2].isEmpty ? ([
-                "app": parts[0], "playing": parts[1] == "true", "title": parts[2],
-                "artist": parts[3], "pos": posVal, "dur": durVal,
-            ] as [String: Any]) : ([
-                "app": "System Media", "playing": true, "title": "Now Playing",
-                "artist": "Use controls or grant Automation", "pos": 0.0, "dur": 1.0,
-            ] as [String: Any])
+            let numParse: (String) -> Double? = { s in
+                Double(s.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: "."))
+            }
+            let posVal: Double = (parts.count > 4 ? numParse(parts[4]) : nil) ?? 0.0
+            let durVal: Double = max(1.0, (parts.count > 5 ? numParse(parts[5]) : nil) ?? 1.0)
+            let artHint = parts.count > 6 ? parts[6].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            var payload: [String: Any]
+            if parts.count >= 6 && !parts[2].isEmpty {
+                let appName = parts[0]
+                let title = parts[2]
+                var artist = parts[3]
+                var sourceLabel = appName
+                if isBrowser {
+                    let det = self.detectBrowserMediaSource(url: parts[3], title: title, browser: appName)
+                    sourceLabel = det.0
+                    artist = det.1 ? "Browser Media" : "Browser Audio"
+                }
+                let artURI = isBrowser ? "" : self.resolveArtworkDataURI(app: appName, title: title, artist: artist, artHint: artHint)
+                payload = [
+                    "app": appName, "source": sourceLabel, "playing": parts[1] == "true",
+                    "title": title, "artist": artist, "pos": posVal, "dur": durVal, "art": artURI,
+                ]
+            } else {
+                payload = [
+                    "app": "System Media", "source": "System Media", "playing": false,
+                    "title": "Nothing Playing", "artist": "Play music in Apple Music, Spotify, or a browser",
+                    "pos": 0.0, "dur": 1.0, "art": "",
+                ]
+            }
             DispatchQueue.main.async {
                 let json = self.jsonLiteral(payload, fallback: "null")
                 self.notchWebView?.evaluateJavaScript("window.__onNowPlayingUpdate && window.__onNowPlayingUpdate(\(json));", completionHandler: nil)
@@ -1421,14 +1719,22 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         lastReportedMuted = muted
         let js = "window.__onSystemVolumeChange && window.__onSystemVolumeChange(\(clampedPct), \(muted ? "true" : "false"), \(isUserChange ? "true" : "false"));"
         notchWebView?.evaluateJavaScript(js, completionHandler: nil)
-        if isUserChange && notchEnabled && !notchExpandedState {
-            notchVolPeeking = true
-            updateNotchFrame(expanded: false, idleMode: notchIdleMode, animated: true)
+        if isUserChange && notchEnabled && !notchExpandedState && notchIdleMode == "stealth" {
+            notchStealthShrinkWork?.cancel()
+            if !notchVolPeeking {
+                notchVolPeeking = true
+                updateNotchFrame(expanded: false, idleMode: "stealth", animated: false)
+            }
             notchVolPeekWork?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self = self else { return }
                 self.notchVolPeeking = false
-                self.updateNotchFrame(expanded: self.notchExpandedState, idleMode: self.notchIdleMode, animated: true)
+                let shrink = DispatchWorkItem { [weak self] in
+                    guard let self = self, !self.notchVolPeeking, !self.notchExpandedState, self.notchIdleMode == "stealth" else { return }
+                    self.updateNotchFrame(expanded: false, idleMode: "stealth", animated: false)
+                }
+                self.notchStealthShrinkWork = shrink
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: shrink)
             }
             notchVolPeekWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
