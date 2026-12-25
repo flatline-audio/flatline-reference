@@ -39,6 +39,12 @@ export const FFT_VISUAL_STYLES = [
   ['mirror', 'Mirrored Dual-Axis'], ['ribbon', 'Line + Peak Ghost Ribbon'],
 ].map(([id, name]) => ({ id, name }));
 
+export const SPEC_VISUAL_STYLES = [
+  ['hd_crisp', 'HD Crisp (1px Bins)'], ['soft_blur', 'Soft Blur (Thermal Glow)'],
+  ['contour', 'Contour / Ridge'], ['peak_heat', 'Peak Heatmap'],
+  ['tiled', 'Tiled Block Matrix'],
+].map(([id, name]) => ({ id, name }));
+
 export const GONIOMETER_MODES = [
   ['classic', 'Phos', '1. Classic Phosphor Lissajous'], ['rings3', '3-Bnd', '2. 3-Band Polar Rings (Sub / Mid / Air)'],
   ['polar_fan', 'Fan', '3. Spectral Polar Fan'], ['half_radar', 'Radar', '4. Half-Circle Mastering Radar (180°)'],
@@ -298,8 +304,8 @@ export class GoniometerCanvas extends BaseMeterCanvas {
     this._lastArgs = [vecPairs, corr, active, pal, bandEnergies, opts];
     const p = pal.base, s = Math.min(this.width, this.height), cx = this.width * 0.5;
     const mode = opts.mode || 'classic', isHalf = mode === 'half_radar';
-    const cy = isHalf ? this.height * 0.84 : this.height * 0.5;
-    const rad = isHalf ? Math.min(this.width * 0.46, this.height * 0.74) : s * 0.45;
+    const cy = isHalf ? this.height * 0.86 : this.height * 0.5;
+    const rad = isHalf ? Math.min(this.width * 0.48, this.height * 0.80) : s * 0.47;
     const be = bandEnergies || { lowE: 0.3, midE: 0.3, highE: 0.3, centroid: 0.5 };
     const autoGain = opts.autoGain !== false, lufsBaseline = Number(opts.lufsBaseline ?? -14);
     const hasNewSeq = opts.seq == null || opts.seq !== this._lastSeq;
@@ -343,7 +349,7 @@ export class GoniometerCanvas extends BaseMeterCanvas {
     }
     ctx.stroke();
 
-    ctx.fillStyle = p.muted; ctx.font = `700 ${s >= 90 ? 9 : 7}px -apple-system, sans-serif`; ctx.globalAlpha = 0.68;
+    ctx.fillStyle = p.muted; ctx.font = `700 ${Math.max(7, Math.min(12, Math.round(s * 0.08)))}px -apple-system, sans-serif`; ctx.globalAlpha = 0.68;
     ctx.textAlign = 'left'; ctx.fillText('L', 4, s >= 90 ? 12 : 9);
     ctx.textAlign = 'right'; ctx.fillText('R', this.width - 4, s >= 90 ? 12 : 9);
 
@@ -494,6 +500,10 @@ export class WaveformCanvas extends BaseMeterCanvas {
     ctx.beginPath(); ctx.moveTo(0, Math.round(h * 0.5) + 0.5); ctx.lineTo(w, Math.round(h * 0.5) + 0.5); ctx.stroke();
 
     const nS = this._count;
+    const useCustomPal = pal && pal.id && pal.id !== 'spectral_pro';
+    const pLow = useCustomPal ? hexToRgb(pal.low || '#ef4444') : null;
+    const pMid = useCustomPal ? hexToRgb(pal.mid || '#22c55e') : null;
+    const pHi = useCustomPal ? hexToRgb(pal.high || '#38bdf8') : null;
     if (nS >= 2) {
       const msPerPx = winMs / Math.max(1, w);
       let pos = 0, lastFill = '';
@@ -520,8 +530,17 @@ export class WaveformCanvas extends BaseMeterCanvas {
           loS = this._lo[ri]; mdS = this._md[ri]; hiS = this._hi[ri];
           cnt = 1;
         }
-        const r = Math.round(rS / cnt) & ~3, g = Math.round(gS / cnt) & ~3, b = Math.round(bS / cnt) & ~3;
         const lo = loS / cnt, md = mdS / cnt, hi = hiS / cnt;
+        let r, g, b;
+        if (useCustomPal) {
+          const sumW = lo + md + hi + 1e-6;
+          const wl = lo / sumW, wm = md / sumW, wh = hi / sumW;
+          r = Math.round(pLow[0] * wl + pMid[0] * wm + pHi[0] * wh) & ~3;
+          g = Math.round(pLow[1] * wl + pMid[1] * wm + pHi[1] * wh) & ~3;
+          b = Math.round(pLow[2] * wl + pMid[2] * wm + pHi[2] * wh) & ~3;
+        } else {
+          r = Math.round(rS / cnt) & ~3; g = Math.round(gS / cnt) & ~3; b = Math.round(bS / cnt) & ~3;
+        }
         const aRmsL = Math.min(1, (rmsL / cnt) * 1.45 * trimMul), aRmsR = Math.min(1, (rmsR / cnt) * 1.45 * trimMul);
         const drawBand = (col, y0, hh) => { if (col !== lastFill) { ctx.fillStyle = col; lastFill = col; } ctx.fillRect(x, y0, 1.15, Math.max(1, hh)); };
         const drawCol = (cy, maxH, mn, mx, rms, sidePk = 0) => {
@@ -659,64 +678,141 @@ export class StereoVuCanvas extends BaseMeterCanvas {
   }
 }
 
+const SPEC_CAP = 1024, SPEC_MASK = SPEC_CAP - 1;
+
 export class SpectrogramCanvas extends BaseMeterCanvas {
   constructor(canvas) {
     super(canvas, 180, 50);
+    this._bins = new Float32Array(SPEC_CAP * 32).fill(-96);
+    this._ts = new Float64Array(SPEC_CAP);
+    this._head = 0;
+    this._count = 0;
+    this._lastSeq = -1;
     this._off = null;
     this._offCtx = null;
-    this._lastSeq = -1;
     this._lut = null;
     this._lutKey = '';
   }
-  _ensureOff(maxCols) {
-    if (!this._off) {
-      this._off = document.createElement('canvas');
-      this._off.width = maxCols; this._off.height = 32;
-      this._offCtx = this._off.getContext('2d');
-      return;
-    }
-    if (this._off.width !== maxCols) {
-      const next = document.createElement('canvas');
-      next.width = maxCols; next.height = 32;
-      const nctx = next.getContext('2d');
-      const copyW = Math.min(this._off.width, maxCols);
-      nctx.drawImage(this._off, this._off.width - copyW, 0, copyW, 32, maxCols - copyW, 0, copyW, 32);
-      this._off = next; this._offCtx = nctx;
-    }
-  }
-  ingest(rtaBins, active, pal, floorDb = -74, seq = null) {
-    const maxCols = Math.max(40, Math.floor(this.width / 2.2));
-    this._ensureOff(maxCols);
+  ingest(rtaBins, active, palOrFloor = -74, maybeFloor = null, maybeSeq = null) {
+    const seq = typeof palOrFloor === 'object' ? maybeSeq : maybeFloor;
     if (seq != null && seq === this._lastSeq) return;
-    this._lastSeq = seq ?? -1;
+    if (seq != null) this._lastSeq = seq;
+    const now = performance.now();
+    const idx = (this._head + this._count) & SPEC_MASK;
+    this._ts[idx] = now;
+    const base = idx * 32;
+    if (active && rtaBins?.length >= 32) {
+      for (let r = 0; r < 32; r++) this._bins[base + r] = isFinite(rtaBins[r]) ? rtaBins[r] : -96;
+    } else {
+      this._bins.fill(-96, base, base + 32);
+    }
+    if (this._count < SPEC_CAP) this._count++;
+    else this._head = (this._head + 1) & SPEC_MASK;
+  }
+  render(rtaBins, active, pal, floorOrOpts = -74, seq = null) {
+    const opts = (floorOrOpts && typeof floorOrOpts === 'object') ? floorOrOpts : { floorDb: floorOrOpts, seq };
+    const floorDb = Number(opts.floorDb ?? -74), style = opts.style || 'hd_crisp';
+    const useSeq = opts.seq ?? seq;
+    this._lastArgs = [rtaBins, active, pal, opts, useSeq];
+    this.ingest(rtaBins, active, floorDb, useSeq);
+
     const lKey = `${pal.id}|${pal.low}|${pal.mid}|${pal.high}`;
     if (!this._lut || this._lutKey !== lKey) {
       this._lut = Array.from({ length: 32 }, (_, r) => freqToPaletteColor(r / 31, pal, 0.78));
       this._lutKey = lKey;
     }
-    const octx = this._offCtx, span = Math.max(30, Math.abs(floorDb));
-    octx.globalAlpha = 1;
-    octx.globalCompositeOperation = 'copy';
-    octx.drawImage(this._off, -1, 0);
-    octx.globalCompositeOperation = 'source-over';
-    octx.clearRect(maxCols - 1, 0, 1, 32);
-    if (active && rtaBins?.length >= 32) {
-      const isThermal = pal.id === 'thermal';
-      for (let r = 0; r < 32; r++) {
-        const v = isFinite(rtaBins[r]) ? clamp01((rtaBins[r] - floorDb) / span) : 0;
-        if (v < 0.05) continue;
-        octx.fillStyle = isThermal ? freqToPaletteColor(r / 31, pal, v) : this._lut[r];
-        octx.globalAlpha = Math.pow(v, 1.25);
-        octx.fillRect(maxCols - 1, 31 - r, 1, 1);
+    const span = Math.max(24, Math.abs(floorDb));
+    const winMs = opts.linkWfSpeed
+      ? Math.max(1000, Number(opts.wfZoomSec || 3) * 1000)
+      : ({ fast: 4000, normal: 10000, slow: 24000 }[opts.speed] || 10000);
+    const now = performance.now(), tStart = now - winMs;
+    const w = this.width, h = this.height, nS = this._count;
+    const isThermal = pal.id === 'thermal';
+
+    const ctx = this._begin(false, '#000000');
+    if (nS < 1) { ctx.restore(); return; }
+
+    if (style === 'soft_blur') {
+      const cols = Math.max(48, Math.min(240, Math.floor(w / 2)));
+      if (!this._off || this._off.width !== cols) {
+        this._off = document.createElement('canvas');
+        this._off.width = cols; this._off.height = 32;
+        this._offCtx = this._off.getContext('2d');
+      }
+      const octx = this._offCtx;
+      octx.clearRect(0, 0, cols, 32);
+      const msPerCol = winMs / cols;
+      let pos = 0;
+      for (let cx = 0; cx < cols; cx++) {
+        const t = tStart + cx * msPerCol;
+        while (pos < nS - 1 && this._ts[(this._head + pos) & SPEC_MASK] < t) pos++;
+        const ri = (this._head + pos) & SPEC_MASK;
+        if (Math.abs(this._ts[ri] - t) > 250) continue;
+        const base = ri * 32;
+        for (let r = 0; r < 32; r++) {
+          const v = clamp01((this._bins[base + r] - floorDb) / span);
+          if (v < 0.04) continue;
+          octx.fillStyle = isThermal ? freqToPaletteColor(r / 31, pal, v) : this._lut[r];
+          octx.globalAlpha = Math.pow(v, 1.15);
+          octx.fillRect(cx, 31 - r, 1, 1);
+        }
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(this._off, 0, 0, w, h);
+    } else if (style === 'tiled') {
+      const cols = Math.max(18, Math.min(72, Math.floor(w / 6)));
+      const rows = Math.max(8, Math.min(18, Math.floor(h / 5)));
+      const cw = w / cols, ch = h / rows, msPerCol = winMs / cols;
+      let pos = 0;
+      for (let cx = 0; cx < cols; cx++) {
+        const t = tStart + cx * msPerCol;
+        while (pos < nS - 1 && this._ts[(this._head + pos) & SPEC_MASK] < t) pos++;
+        const ri = (this._head + pos) & SPEC_MASK;
+        if (Math.abs(this._ts[ri] - t) > 300) continue;
+        const base = ri * 32;
+        for (let ry = 0; ry < rows; ry++) {
+          const r = Math.min(31, Math.round((ry / Math.max(1, rows - 1)) * 31));
+          const v = clamp01((this._bins[base + r] - floorDb) / span);
+          if (v < 0.06) continue;
+          ctx.fillStyle = isThermal ? freqToPaletteColor(r / 31, pal, v) : this._lut[r];
+          ctx.globalAlpha = Math.pow(v, 1.15);
+          ctx.fillRect(cx * cw + 0.5, (rows - 1 - ry) * ch + 0.5, Math.max(1, cw - 1), Math.max(1, ch - 1));
+        }
+      }
+    } else {
+      const colStep = style === 'hd_crisp' ? Math.max(1, Math.floor(w / 220)) : Math.max(2, Math.floor(w / 140));
+      const msPerPx = winMs / Math.max(1, w), rowH = h / 32;
+      let pos = 0;
+      for (let x = 0; x < w; x += colStep) {
+        const t = tStart + x * msPerPx;
+        while (pos < nS - 1 && this._ts[(this._head + pos) & SPEC_MASK] < t) pos++;
+        const ri = (this._head + pos) & SPEC_MASK;
+        if (Math.abs(this._ts[ri] - t) > 250) continue;
+        const base = ri * 32;
+        for (let r = 0; r < 32; r++) {
+          const db = this._bins[base + r];
+          const v = clamp01((db - floorDb) / span);
+          if (v < 0.05) continue;
+          const y = h - (r + 1) * rowH;
+          if (style === 'contour') {
+            const prev = r > 0 ? this._bins[base + r - 1] : -96;
+            const next = r < 31 ? this._bins[base + r + 1] : -96;
+            const isRidge = db > prev + 1.4 && db >= next + 0.6;
+            const isIso = Math.abs(((db - floorDb) % 12)) < 2.2;
+            ctx.fillStyle = isRidge ? (pal.peak || '#ffffff') : this._lut[r];
+            ctx.globalAlpha = isRidge ? Math.min(1, v * 1.1) : (isIso ? v * 0.72 : v * 0.24);
+          } else if (style === 'peak_heat') {
+            ctx.fillStyle = v > 0.84 ? '#ffffff' : v > 0.66 ? (pal.peak || '#fde047') : (isThermal ? freqToPaletteColor(r / 31, pal, v) : this._lut[r]);
+            ctx.globalAlpha = Math.pow(v, 0.92);
+          } else {
+            ctx.fillStyle = isThermal ? freqToPaletteColor(r / 31, pal, v) : this._lut[r];
+            ctx.globalAlpha = Math.pow(v, 1.2);
+          }
+          ctx.fillRect(x, y, colStep + 0.3, rowH + 0.3);
+        }
       }
     }
-  }
-  render(rtaBins, active, pal, floorDb = -74, seq = null) {
-    this._lastArgs = [rtaBins, active, pal, floorDb, seq];
-    this.ingest(rtaBins, active, pal, floorDb, seq);
-    const ctx = this._begin();
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this._off, 0, 0, this.width, this.height);
     ctx.restore();
   }
 }
@@ -804,6 +900,138 @@ export class DspHudCanvas extends BaseMeterCanvas {
       i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
     });
     ctx.strokeStyle = loadPct > 70 ? pal.clip : pal.high; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+const MACRO_CAP = 256, MACRO_MASK = MACRO_CAP - 1;
+export class MacroDynamicsCanvas extends BaseMeterCanvas {
+  constructor(canvas) {
+    super(canvas, 220, 62);
+    this._lufs = new Float32Array(MACRO_CAP).fill(-60);
+    this._tp = new Float32Array(MACRO_CAP).fill(-60);
+    this._head = 0;
+    this._count = 0;
+    this._lastSampleTs = 0;
+    this._stLufs = -60;
+    this.lastPsr = null;
+    this.lastLra = 0;
+  }
+  render(lufs, maxTp, active, pal, targetLufs = -14) {
+    this._lastArgs = [lufs, maxTp, active, pal, targetLufs];
+    const now = performance.now();
+    if (now - this._lastSampleTs >= 180) {
+      this._lastSampleTs = now;
+      const curL = active && isFinite(lufs) && lufs > -60 ? lufs : -60;
+      const curT = active && isFinite(maxTp) && maxTp > -60 ? maxTp : -60;
+      this._stLufs = curL > -59 ? (this._stLufs < -59 ? curL : this._stLufs + (curL - this._stLufs) * 0.25) : -60;
+      const idx = (this._head + this._count) & MACRO_MASK;
+      this._lufs[idx] = this._stLufs;
+      this._tp[idx] = curT;
+      if (this._count < MACRO_CAP) this._count++;
+      else this._head = (this._head + 1) & MACRO_MASK;
+      const vals = [];
+      for (let i = 0; i < this._count; i++) {
+        const v = this._lufs[(this._head + i) & MACRO_MASK];
+        if (v > -50) vals.push(v);
+      }
+      if (vals.length >= 6) {
+        vals.sort((a, b) => a - b);
+        this.lastLra = Math.max(0, vals[Math.floor(vals.length * 0.92)] - vals[Math.floor(vals.length * 0.1)]);
+      } else this.lastLra = 0;
+      this.lastPsr = active && curT > -58 && this._stLufs > -58 ? Math.max(0, curT - this._stLufs) : null;
+    }
+
+    const ctx = this._begin(), p = pal.base, w = this.width, h = this.height;
+    const minDb = -36, maxDb = 0, yOf = (db) => 4 + ((maxDb - Math.max(minDb, Math.min(maxDb, db))) / (maxDb - minDb)) * Math.max(10, h - 18);
+    // Target baseline
+    const ty = Math.round(yOf(targetLufs)) + 0.5;
+    ctx.strokeStyle = 'rgba(251,191,36,0.45)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(0, ty); ctx.lineTo(w, ty); ctx.stroke(); ctx.setLineDash([]);
+
+    if (this._count >= 2) {
+      const step = w / MACRO_CAP, xOff = w - this._count * step;
+      for (let i = 0; i < this._count; i++) {
+        const ri = (this._head + i) & MACRO_MASK;
+        const lv = this._lufs[ri], tv = this._tp[ri];
+        if (lv <= -55) continue;
+        const psr = tv > -55 ? Math.max(0, tv - lv) : 0;
+        const x = xOff + i * step, yL = yOf(lv), yT = yOf(tv);
+        ctx.fillStyle = tv > -0.3 ? '#fb7185' : psr < 6 ? '#fbbf24' : '#34d399';
+        ctx.globalAlpha = 0.28;
+        ctx.fillRect(x, Math.min(yT, yL), Math.max(1, step + 0.4), Math.max(1, Math.abs(yL - yT)));
+      }
+      ctx.globalAlpha = 0.96; ctx.strokeStyle = pal.high || '#38bdf8'; ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < this._count; i++) {
+        const lv = this._lufs[(this._head + i) & MACRO_MASK];
+        if (lv <= -55) { started = false; continue; }
+        const x = xOff + i * step, y = yOf(lv);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = p.muted; ctx.globalAlpha = 0.85; ctx.font = `600 8.5px ${MONO_FONT}`;
+    ctx.textAlign = 'left'; ctx.fillText(`PSR ${this.lastPsr !== null ? this.lastPsr.toFixed(1) : '--'}`, 5, h - 4);
+    ctx.textAlign = 'right'; ctx.fillText(`LRA ${this.lastLra.toFixed(1)} LU`, w - 5, h - 4);
+    ctx.restore();
+  }
+}
+
+export class StereoWidthRadarCanvas extends BaseMeterCanvas {
+  constructor(canvas) {
+    super(canvas, 176, 56);
+    this._w = [0.2, 0.4, 0.5];
+    this._c = [1, 1, 1];
+    this.subWarn = false;
+  }
+  render(rtaBins, corr, vecPairs, active, pal) {
+    this._lastArgs = [rtaBins, corr, vecPairs, active, pal];
+    const baseCorr = isFinite(corr) ? Math.max(-1, Math.min(1, corr)) : 1;
+    const avgE = (a, b) => {
+      if (!active || !rtaBins?.length) return -90;
+      let s = 0; for (let i = a; i <= b; i++) s += isFinite(rtaBins[i]) ? rtaBins[i] : -90;
+      return s / (b - a + 1);
+    };
+    const eSub = avgE(0, 7), eMid = avgE(8, 21), eAir = avgE(22, 31);
+    const totalW = active ? clamp01((1 - baseCorr) * 0.72 + 0.08) : 0.04;
+    let vecWidth = totalW;
+    if (active && vecPairs?.length) {
+      let sAbs = 0, mAbs = 0;
+      for (const pair of vecPairs) { const l = pair[0] || 0, r = pair[1] || 0; sAbs += Math.abs(l - r); mAbs += Math.abs(l + r); }
+      vecWidth = clamp01((sAbs / Math.max(1e-5, mAbs + sAbs)) * 1.65);
+    }
+    const tgtW = [clamp01(totalW * 0.65 + (eSub > -40 ? 0.04 : 0)), clamp01(totalW * 0.85 + vecWidth * 0.25), clamp01(vecWidth * 0.9 + totalW * 0.25)];
+    const tgtC = [Math.max(-1, Math.min(1, baseCorr + 0.08)), baseCorr, Math.max(-1, Math.min(1, baseCorr - 0.06))];
+    for (let i = 0; i < 3; i++) {
+      this._w[i] += (tgtW[i] - this._w[i]) * 0.18;
+      this._c[i] += (tgtC[i] - this._c[i]) * 0.18;
+    }
+    this.subWarn = active && eSub > -36 && this._c[0] < 0.18;
+
+    const ctx = this._begin(), p = pal.base, w = this.width, h = this.height;
+    const rows = [
+      ['SUB', this._w[0], this._c[0], this.subWarn ? '#fb7185' : pal.low || '#ff3b52'],
+      ['MID', this._w[1], this._c[1], pal.mid || '#4ade80'],
+      ['AIR', this._w[2], this._c[2], pal.high || '#38bdf8'],
+    ];
+    const padT = h >= 88 ? 16 : 6, padB = this.subWarn ? 15 : 6;
+    const step = (h - padT - padB) / 3, barL = 32, barR = w - 34, barW = Math.max(30, barR - barL), cx = barL + barW * 0.5;
+    rows.forEach(([lbl, wd, cr, col], i) => {
+      const y = padT + i * step + step * 0.5;
+      ctx.fillStyle = p.muted; ctx.font = `700 8.5px ${MONO_FONT}`; ctx.textAlign = 'left'; ctx.fillText(lbl, 5, y + 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.roundRect(barL, y - 3.5, barW, 7, 3.5); ctx.fill();
+      const hw = Math.max(3, wd * barW * 0.5);
+      ctx.fillStyle = col; ctx.globalAlpha = 0.88; ctx.beginPath(); ctx.roundRect(cx - hw, y - 3.5, hw * 2, 7, 3.5); ctx.fill();
+      ctx.globalAlpha = 0.5; ctx.fillStyle = '#ffffff'; ctx.fillRect(cx - 0.5, y - 5, 1, 10); ctx.globalAlpha = 1;
+      ctx.fillStyle = cr < 0.15 ? '#fb7185' : p.muted; ctx.textAlign = 'right';
+      ctx.fillText(`${cr >= 0 ? '+' : ''}${cr.toFixed(1)}`, w - 4, y + 3);
+    });
+    if (this.subWarn) {
+      ctx.fillStyle = '#fb7185'; ctx.font = `700 8px ${MONO_FONT}`; ctx.textAlign = 'center';
+      ctx.fillText('⚠ SUB PHASE RISK — CHECK MONO', w * 0.5, h - 4);
+    }
     ctx.restore();
   }
 }

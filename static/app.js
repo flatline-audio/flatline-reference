@@ -2,9 +2,10 @@ import { WebAudioEngine, computeAllCurves } from './dsp-web.js';
 import { BAND_COLORS, ProQCanvas, formatFreq } from './proq-canvas.js';
 import {
   STRIP_COLOR_MODES, LUFS_BASELINES, DBTP_CEILINGS, WAVEFORM_ZOOMS, WAVEFORM_HD_MODES,
-  FFT_VISUAL_STYLES, GONIOMETER_MODES, resolveStripPalette, invalidateStripPaletteCache, computeBandEnergiesFromRta,
+  FFT_VISUAL_STYLES, SPEC_VISUAL_STYLES, GONIOMETER_MODES, resolveStripPalette, invalidateStripPaletteCache, computeBandEnergiesFromRta,
   RtaMeterCanvas, GoniometerCanvas, WaveformCanvas, StereoVuCanvas, VerticalMeterCanvas,
   SpectrogramCanvas, StereoPanFieldCanvas, ImpulseResponseCanvas, DspHudCanvas,
+  MacroDynamicsCanvas, StereoWidthRadarCanvas,
 } from './strip-meters.js';
 
 const $ = (id) => document.getElementById(id);
@@ -110,7 +111,7 @@ function hydrateStaticDom() {
       <div class="settings-group-lbl">Window Behavior</div>
       <div class="settings-inset-group">
         ${rowHtml('Auto-Hide Top Bar &amp; Traffic Lights', 'Hides the top glass bar and window buttons; hover the top edge to reveal them.', swHtml('toggle-autohide-top-btn', 'Toggle Auto-Hide Top Bar'))}
-        ${rowHtml('Minimize to Strip Metering Module', 'Clicking the yellow minimize button hides the Main Window and opens the floating Strip Window.', swHtml('toggle-min-strip-btn', 'Toggle Minimize to Strip Window', true))}
+        ${rowHtml('Minimize to Metering Window', 'Clicking the yellow minimize button hides the Main Window and opens the floating Metering Window.', swHtml('toggle-min-strip-btn', 'Toggle Minimize to Metering Window', true))}
         ${rowHtml('Low-Power / Eco Mode', 'Caps live analyzers at 30 fps (15 Hz idle notch) and disables heavy glass blur to save MacBook battery without affecting 64-bit audio DSP.', swHtml('settings-eco-mode-switch', 'Toggle Low-Power Eco Mode'))}
       </div>
       <div class="settings-group-lbl">MacBook Camera Notch (Dynamic Studio Island)</div>
@@ -179,11 +180,13 @@ function hydrateStaticDom() {
           ${sliderRow('Color Contrast', 'Sharpens separation between Sub Red, Mid Green, High Cyan, and Air Violet.', 'settings-wf-contrast', 0.6, 2.4, 0.05, 1.45, '1.45')}
         </div>
       </details>
-      <div class="settings-group-lbl">Strip Modules &amp; Per-Module Colors</div>
+      <div class="settings-group-lbl">Metering Window Modules &amp; Per-Module Colors</div>
       <details id="strip-mods-accordion" class="settings-accordion">
-        <summary class="settings-accordion-head"><div class="setting-info"><span class="setting-name">Configure Strip Modules (14 Modules) <span class="accordion-caret">▾</span></span><span class="setting-desc">Toggle modules &amp; per-module colors (also accessible via ⊞ directly on the Strip).</span></div></summary>
+        <summary class="settings-accordion-head"><div class="setting-info"><span class="setting-name">Configure Metering Modules (17 Modules) <span class="accordion-caret">▾</span></span><span class="setting-desc">Toggle modules &amp; instant full-history colors (also accessible via ⊞ on the Metering Window).</span></div></summary>
         <div class="settings-accordion-body">
-          <div class="setting-subrow"><div class="setting-info"><span class="setting-name">Global Color Preset (Non-Waveform)</span><span id="settings-strip-color-desc" class="setting-desc">Apply one palette across RTA, Spectrogram, Goniometer &amp; Meters at once.</span></div>${selHtml('settings-strip-color-select', STRIP_COLOR_MODES.map((m) => [m.id, m.name]), 'spectral_pro')}</div>
+          <div class="setting-subrow"><div class="setting-info"><span class="setting-name">Global Color Preset</span><span id="settings-strip-color-desc" class="setting-desc">Apply one palette across Waveform, RTA, Spectrogram, Goniometer &amp; Meters at once.</span></div>${selHtml('settings-strip-color-select', STRIP_COLOR_MODES.map((m) => [m.id, m.name]), 'spectral_pro')}</div>
+          <div class="setting-subrow"><div class="setting-info"><span class="setting-name">Spectrogram Visual Style</span><span class="setting-desc">Choose how historical FFT slices render (all styles recolor instantly with zero split seam).</span></div>${selHtml('settings-spec-style-select', SPEC_VISUAL_STYLES.map((m) => [m.id, m.name]), 'hd_crisp')}</div>
+          <div class="setting-subrow"><div class="setting-info"><span class="setting-name">Link Spectrogram Speed to Waveform</span><span class="setting-desc">Locks Spectrogram time window directly to the Waveform zoom duration (or detach for independent scroll speed).</span></div>${swHtml('settings-spec-link-wf-switch', 'Toggle Link Spectrogram Speed to Waveform', false)}</div>
           <div id="settings-strip-custom-colors" class="strip-custom-colors-row hidden">${pickers}</div>
           <div id="settings-strip-modules-list" class="strip-modules-settings-list"></div>
         </div>
@@ -200,13 +203,13 @@ function hydrateStaticDom() {
   }
   if ($('spane-about') && !$('spane-about').childElementCount) {
     const shortcuts = [
-      ['Toggle Strip Metering', '⌘ ⇧ M'], ['Master Active / Bypass', 'B'], ['Open Settings', '⌘ ,'], ['Spotlight Library', '⌘ K'],
+      ['Toggle Metering Window', '⌘ ⇧ M'], ['Master Active / Bypass', 'B'], ['Open Settings', '⌘ ,'], ['Spotlight Library', '⌘ K'],
       ['Play / Stop Standalone', 'Space'], ['Add EQ Band', 'Double-Click Graph'], ['Reset Any Control', 'Double-Click'], ['Waveform Live Trim', '⌥ + Scroll'],
     ].map(([l, k]) => `<div class="shortcut-item"><span>${l}</span><span class="kbd">${k}</span></div>`).join('');
     $('spane-about').innerHTML = `
       <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div><div class="shortcut-grid">${shortcuts}</div>
       <div class="settings-group-lbl" style="margin-top:6px;">About</div>
-      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.12</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
+      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.17</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
   }
   if ($('strip-modules-scroll') && !$('strip-modules-scroll').childElementCount) {
     const wfShapeOpts = optHtml([['bipolar_hd', 'Bipolar HD'], ['dual_hd', 'Dual-Env HD'], ['silk_hd', 'Silk Core'], ['mastering_hd', 'Mastering'], ['multiband_hd', '3-Band HD'], ['crest_hd', 'Crest Dyn'], ['ms_overlay_hd', 'M/S Width'], ['sub_iso_hd', 'Sub Iso']], 'bipolar_hd');
@@ -214,7 +217,10 @@ function hydrateStaticDom() {
     $('strip-modules-scroll').innerHTML = [
       modBox('eq', 'strip-graph-box', 'Reference EQ Preview (Final Result magnitude only)', inner('strip-eq-canvas', 'EQ', '<button id="strip-eq-scale-chip" class="strip-chip" type="button" title="Cycle EQ dB scale (±12 / ±18 / ±24 dB)">±18</button>'), 'Drag to resize EQ Preview'),
       modBox('rta', 'strip-rta-box', '32-Band IEC 61260 1/3-Octave Hann-Windowed FFT RTA · Double-click to clear peaks', inner('strip-rta-canvas', 'RTA', '<button id="strip-rta-style-chip" class="strip-chip" type="button" title="Cycle FFT visual style">Bars</button><button id="strip-rta-speed-chip" class="strip-chip" type="button" title="Cycle RTA history speed">Norm</button>'), 'Drag to resize 32-Band RTA'),
-      modBox('spectrogram', 'strip-spec-box hidden', 'Live Scrolling Spectrogram · Scroll to adjust Contrast Floor (-60..-90 dB)', inner('strip-spectrogram-canvas', 'SPEC', '<button id="strip-spec-color-chip" class="strip-chip" type="button" title="Cycle Spectrogram palette">Therm</button>'), 'Drag to resize Spectrogram'),
+      modBox('spectrogram', 'strip-spec-box hidden', 'Live Scrolling Spectrogram · Alt+Scroll Contrast Floor · Instant Full-History Recolor', inner('strip-spectrogram-canvas', 'SPEC', '<button id="strip-spec-style-chip" class="strip-chip" type="button" title="Cycle 5 Spectrogram styles">HD</button><button id="strip-spec-link-chip" class="strip-chip" type="button" title="Link / Detach scroll speed to Waveform">Free</button><button id="strip-spec-color-chip" class="strip-chip" type="button" title="Cycle Spectrogram palette">Therm</button>'), 'Drag to resize Spectrogram'),
+      modBox('macro_lufs', 'strip-macro-box hidden', 'Macro-Dynamics Short-Term LUFS + PSR Timeline & LRA (~45s)', inner('strip-macro-lufs-canvas', 'LUFS/PSR'), 'Drag to resize LUFS + PSR Timeline'),
+      modBox('stereo_radar', 'strip-radar-box hidden', '3-Band Stereo Width & Sub-Phase Safety Radar', inner('strip-stereo-radar-canvas', '3-BAND', '<button id="strip-radar-mono-btn" class="strip-mono-mini-btn" type="button" title="Toggle Mono Check (⌃⌥M)">MONO</button>'), 'Drag to resize 3-Band Width Radar'),
+      modBox('translation', 'strip-translation-mod hidden', '1-Click Active DSP Translation Check Matrix', '<div class="strip-trans-grid"><button class="strip-trans-btn active" data-trans="flat" type="button">Flat</button><button class="strip-trans-btn" data-trans="ns10" type="button">NS-10</button><button class="strip-trans-btn" data-trans="car" type="button">Car</button><button class="strip-trans-btn" data-trans="phone" type="button">Phone</button><button class="strip-trans-btn" data-trans="club" type="button">Club</button><button class="strip-trans-btn" data-trans="airpods" type="button">AirPods</button></div>'),
       modBox('goniometer', 'strip-gonio-box hidden', '5-Mode Stereo Goniometer · Scroll to trim zoom · Double-click to reset', inner('strip-goniometer-canvas', '', '<button id="strip-gonio-mode-chip" class="strip-chip" type="button" title="Cycle 5 Goniometer modes">Phos</button><button id="strip-gonio-agc-chip" class="strip-chip active" type="button" title="Toggle LUFS-calibrated Auto-Gain">AGC</button>'), 'Drag to resize Stereo Goniometer'),
       modBox('pan_field', 'strip-pan-box hidden', 'Stereo Pan & Driver-Balance Field · Double-click to clear drift hold', inner('strip-pan-canvas', 'PAN', '<button id="strip-pan-hold-chip" class="strip-chip active" type="button" title="Toggle peak-drift hold line">Hold</button>'), 'Drag to resize Stereo Pan Field'),
       modBox('waveform', 'strip-wave-box hidden', 'Dual-Envelope & Spectral RGB Waveform · Alt+Scroll Visual Trim · Double-click reset', inner('strip-waveform-canvas', 'WAVE', `<select id="strip-wf-shape-sel" class="strip-chip strip-chip-select" title="Switch HD Waveform Mode">${wfShapeOpts}</select><button id="strip-wf-trim-dec" class="strip-chip" type="button">−</button><button id="strip-wf-trim-val" class="strip-chip" type="button">0dB</button><button id="strip-wf-trim-inc" class="strip-chip" type="button">+</button><button id="strip-wf-zoom-chip" class="strip-chip" type="button">3s</button><button id="strip-wf-ch-chip" class="strip-chip" type="button">L·R</button>`), 'Drag to resize Waveform'),
@@ -238,7 +244,10 @@ hydrateStaticDom();
 const STRIP_MODULE_DEFS = [
   { id: 'eq', cat: 'analyzers', name: 'Reference EQ Preview', algo: '64-bit Vicanek / Linear-Phase FIR final magnitude curve (FFT separated)', defaultOn: true, stretch: true, minW: 132, idealW: 162, maxW: 280 },
   { id: 'rta', cat: 'analyzers', name: '32-Band Live RTA / FFT', algo: 'IEC 61260 1/3-octave Hann-windowed FFT with RMS band integration & peak caps', defaultOn: true, stretch: true, minW: 136, idealW: 170, maxW: 320 },
-  { id: 'spectrogram', cat: 'analyzers', name: 'Live Scrolling Spectrogram', algo: '20 Hz–20 kHz waterfall heat-map exposing resonances, hum & Bluetooth codec cutoffs', defaultOn: false, stretch: true, minW: 130, idealW: 180, maxW: 520 },
+  { id: 'spectrogram', cat: 'analyzers', name: 'Live Scrolling Spectrogram', algo: '20 Hz–20 kHz waterfall with 5 render styles, Waveform speed link & instant full-history recolor', defaultOn: false, stretch: true, minW: 130, idealW: 180, maxW: 520 },
+  { id: 'macro_lufs', cat: 'metering', name: 'Macro-Dynamics LUFS + PSR', algo: '45s scrolling Short-Term LUFS, PSR crest-compression flags & LRA readout', defaultOn: false, stretch: true, minW: 160, idealW: 220, maxW: 640 },
+  { id: 'stereo_radar', cat: 'stereo', name: '3-Band Stereo Width & Sub-Phase', algo: 'Sub/Mid/Air width bars with automatic sub-bass phase cancellation warning & Mono Check', defaultOn: false, stretch: true, minW: 150, idealW: 186, maxW: 480 },
+  { id: 'translation', cat: 'controls', name: 'Translation Check Matrix', algo: '1-click live output voicing: Flat, NS-10, Car, Phone, Club PA & AirPods Pro', defaultOn: false, stretch: false, minW: 156, idealW: 164, maxW: 164 },
   { id: 'goniometer', cat: 'stereo', name: 'Stereo Goniometer', algo: '45° M/S Lissajous vectorscope ((L−R)/√2, (L+R)/√2) with phosphor decay', defaultOn: false, stretch: true, minW: 72, idealW: 110, maxW: 360 },
   { id: 'pan_field', cat: 'stereo', name: 'Stereo Pan & Driver Field', algo: 'Per-frequency L↔R balance & stereo width field to verify mono bass & driver matching', defaultOn: false, stretch: true, minW: 120, idealW: 160, maxW: 360 },
   { id: 'waveform', cat: 'analyzers', name: 'Scrolling Live Waveform', algo: 'Dual-envelope Peak + RMS + True Additive RGB time-domain trace with clip ticks', defaultOn: false, stretch: true, minW: 130, idealW: 220, maxW: 760 },
@@ -253,9 +262,24 @@ const STRIP_MODULE_DEFS = [
 ];
 const STRIP_RESIZE_LIMITS = {
   eq: { min: 100, def: 162, max: 640 }, rta: { min: 110, def: 170, max: 720 },
-  spectrogram: { min: 120, def: 180, max: 760 }, goniometer: { min: 72, def: 110, max: 360 },
+  spectrogram: { min: 120, def: 180, max: 760 }, goniometer: { min: 72, def: 110, max: 460 },
   pan_field: { min: 110, def: 160, max: 520 }, waveform: { min: 140, def: 260, max: 1600 },
   impulse: { min: 110, def: 160, max: 520 }, meter: { min: 148, def: 176, max: 320 },
+  macro_lufs: { min: 160, def: 220, max: 760 }, stereo_radar: { min: 150, def: 186, max: 520 },
+};
+const TRANSLATION_PROFILES = {
+  flat: { name: 'Flat 0 dB', filters: [] },
+  ns10: { name: 'Yamaha NS-10', filters: [{ type: 'low_cut', freq: 72, gain: 0, q: 0.71, slope: 12 }, { type: 'bell', freq: 1800, gain: 3.5, q: 1.1 }, { type: 'high_shelf', freq: 10000, gain: -2.0, q: 0.71 }] },
+  car: { name: 'Car Stereo', filters: [{ type: 'low_shelf', freq: 95, gain: 5.0, q: 0.71 }, { type: 'bell', freq: 280, gain: -2.5, q: 1.4 }, { type: 'high_shelf', freq: 9000, gain: 2.5, q: 0.71 }] },
+  phone: { name: 'Phone Speaker', filters: [{ type: 'low_cut', freq: 340, gain: 0, q: 0.71, slope: 24 }, { type: 'high_cut', freq: 6800, gain: 0, q: 0.71, slope: 12 }, { type: 'bell', freq: 2100, gain: 4.0, q: 1.0 }] },
+  club: { name: 'Club PA', filters: [{ type: 'low_shelf', freq: 85, gain: 6.5, q: 0.71 }, { type: 'bell', freq: 2200, gain: -1.5, q: 1.0 }, { type: 'high_shelf', freq: 8500, gain: 3.0, q: 0.71 }] },
+  airpods: { name: 'AirPods Pro', filters: [{ type: 'low_shelf', freq: 75, gain: 2.2, q: 0.71 }, { type: 'bell', freq: 3000, gain: 1.8, q: 1.2 }, { type: 'high_shelf', freq: 11000, gain: -1.5, q: 0.71 }] },
+};
+const METERING_PRESETS = {
+  strip: { name: 'Compact Strip', height: 84, modules: { eq: true, rta: true, meter: true, corr: true } },
+  mastering: { name: 'Mastering Workstation', height: 348, modules: { waveform: true, spectrogram: true, macro_lufs: true, goniometer: true, stereo_radar: true, meter: true, loudness: true, corr: true, translation: true } },
+  mixing: { name: 'Mixing Workstation', height: 332, modules: { eq: true, rta: true, pan_field: true, stereo_radar: true, goniometer: true, meter: true, corr: true, controls: true, translation: true } },
+  transient: { name: 'Transient Lab', height: 304, modules: { waveform: true, spectrogram: true, impulse: true, rta: true, meter: true, dsp_hud: true } },
 };
 const TYPE_LABELS = { bell: 'Bell', low_shelf: 'Low Shelf', high_shelf: 'High Shelf', low_cut: 'Low Cut', high_cut: 'High Cut', notch: 'Notch', band_pass: 'Band Pass', tilt: 'Tilt' };
 const TARGET_NAMES = { flat: 'Flat Reference (0 dB)', harman: 'Harman Target', warm: 'Warm Tilt (-1 dB/oct)', bright: 'Bright Check (+1 dB/oct)' };
@@ -273,7 +297,7 @@ const CUSTOM_VAR_NAMES = [
   '--spectrum-pre', '--spectrum-post',
 ];
 const POPOVER_IDS = ['phase-popover', 'layers-popover', 'fft-popover', 'scale-popover'];
-const SETTINGS_TITLES = { audio: 'Audio & DSP', appearance: 'Appearance', graph: 'EQ & Graph', strip: 'Metering & Strip', general: 'General & Data', about: 'Shortcuts & About' };
+const SETTINGS_TITLES = { audio: 'Audio & DSP', appearance: 'Appearance', graph: 'EQ & Graph', strip: 'Metering Window', general: 'General & Data', about: 'Shortcuts & About' };
 const METER_META = {
   vu_tp: { tag: 'VU+TP', desc: 'Analog VU needle meter (300 ms ballistics · 0 VU = -18 dBFS) paired with 4× oversampled True Peak clip protection.' },
   true_peak: { tag: 'dBTP', desc: 'ITU-R BS.1770-4 4× oversampled True Peak horizontal bars — catches real inter-sample DAC clipping (Apple Music / Spotify mastering standard).' },
@@ -285,8 +309,8 @@ const lsBool = (k, d = false) => { const v = localStorage.getItem(k); return v =
 const lsNum = (k, d) => Number(localStorage.getItem(k) ?? d);
 const lsJson = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const DEF_MOD_ON = Object.fromEntries(STRIP_MODULE_DEFS.map((m) => [m.id, m.defaultOn]));
-const DEF_MOD_COLS = { eq: 'spectral_pro', rta: 'spectral_pro', waveform: 'spectral_pro', spectrogram: 'thermal', goniometer: 'spectral_pro', pan_field: 'spectral_pro', meter: 'spectral_pro', loudness: 'spectral_pro', impulse: 'spectral_pro', corr: 'spectral_pro', dsp_hud: 'spectral_pro' };
-const DEF_WIDTHS = { eq: 162, rta: 170, spectrogram: 180, goniometer: 110, pan_field: 160, waveform: 220, impulse: 160, meter: 204 };
+const DEF_MOD_COLS = { eq: 'spectral_pro', rta: 'spectral_pro', waveform: 'spectral_pro', spectrogram: 'thermal', goniometer: 'spectral_pro', pan_field: 'spectral_pro', meter: 'spectral_pro', loudness: 'spectral_pro', impulse: 'spectral_pro', corr: 'spectral_pro', dsp_hud: 'spectral_pro', macro_lufs: 'spectral_pro', stereo_radar: 'spectral_pro' };
+const DEF_WIDTHS = { eq: 162, rta: 170, spectrogram: 180, goniometer: 110, pan_field: 160, waveform: 220, impulse: 160, meter: 204, macro_lufs: 220, stereo_radar: 186 };
 const DEF_CUST_COLS = { low: '#f43f5e', mid: '#a855f7', high: '#38bdf8', peak: '#fde047' };
 
 // Declarative registry documenting all 45 localStorage keys
@@ -314,7 +338,10 @@ const PREFS = {
   autoSwitchDevice: 'flatline_auto_switch_device_v1', deviceBindings: 'flatline_device_bindings_v1',
   excludedApps: 'flatline_excluded_apps_v1', stripOrder: 'flatline_strip_order_v1',
   monoCheck: 'flatline_mono_check_v1',
-  specFloor: 'flatline_strip_spec_floor_v1',
+  specFloor: 'flatline_strip_spec_floor_v1', specStyle: 'flatline_strip_spec_style_v1',
+  specLinkWf: 'flatline_strip_spec_link_wf_v1', specSpeed: 'flatline_strip_spec_speed_v1',
+  translationMode: 'flatline_translation_mode_v1', deltaTargetMode: 'flatline_delta_target_v1',
+  meteringPreset: 'flatline_metering_preset_v1',
   gonioAgc: 'flatline_strip_gonio_agc_v1', gonioGain: 'flatline_strip_gonio_gain_v1',
   gonioMode: 'flatline_strip_gonio_mode_v1', panHold: 'flatline_strip_pan_hold_v1',
   phaseMode: 'flatline_phase_mode', fftOn: 'flatline_fft_on',
@@ -324,7 +351,7 @@ const PREFS = {
 
 const loadStripLayout = () => {
   const s = lsJson(PREFS.stripLayout, { widths: DEF_WIDTHS, height: 68 });
-  return { widths: { ...DEF_WIDTHS, ...(s.widths || {}) }, height: typeof s.height === 'number' ? Math.max(68, Math.min(200, s.height)) : 68 };
+  return { widths: { ...DEF_WIDTHS, ...(s.widths || {}) }, height: typeof s.height === 'number' ? Math.max(68, Math.min(640, s.height)) : 68 };
 };
 const initialLayout = loadStripLayout();
 
@@ -378,6 +405,13 @@ const state = {
   monoCheck: lsBool(PREFS.monoCheck, false),
   activeOutputUid: '', activeOutputName: '',
   stripSpecFloorDb: lsNum(PREFS.specFloor, -75),
+  stripSpecStyle: lsGet(PREFS.specStyle, 'hd_crisp'),
+  stripSpecLinkWf: lsBool(PREFS.specLinkWf, false),
+  stripSpecSpeed: lsGet(PREFS.specSpeed, 'normal'),
+  translationMode: lsGet(PREFS.translationMode, 'flat'),
+  translationFilters: [],
+  deltaTargetMode: lsGet(PREFS.deltaTargetMode, 'off'),
+  meteringPreset: lsGet(PREFS.meteringPreset, 'strip'),
   stripGonioAutoGain: lsBool(PREFS.gonioAgc, true),
   stripGonioGainDb: lsNum(PREFS.gonioGain, 0),
   stripGonioMode: lsGet(PREFS.gonioMode, 'classic'),
@@ -399,6 +433,7 @@ const webAudio = new WebAudioEngine();
 let proqCanvas = null, stripCanvas = null, stripRtaCanvas = null, stripGonioCanvas = null;
 let stripWaveCanvas = null, stripVuCanvas = null, stripVertMeterCanvas = null;
 let stripSpecCanvas = null, stripPanCanvas = null, stripImpulseCanvas = null, stripHudCanvas = null;
+let stripMacroCanvas = null, stripRadarCanvas = null;
 let notchCanvases = null, notchExpanded = false, notchLeaveTimer = null, notchVolTimer = null;
 let _lastFrameTs = 0, _lastNotchEarTs = 0, _lastNumTextTs = 0;
 let webAudioRafId = null, dspSyncTimer = null, toastTimer = null, topBarHideTimer = null;
@@ -651,7 +686,7 @@ function applyPhaseMode(mode, announce = false) {
 // ============================================================
 // Strip Window, Metering, Waveform & Notch Controls
 // ============================================================
-const resizeAllStripCanvases = () => [stripCanvas, stripRtaCanvas, stripGonioCanvas, stripWaveCanvas, stripVuCanvas, stripVertMeterCanvas, stripSpecCanvas, stripPanCanvas, stripImpulseCanvas, stripHudCanvas].forEach((c) => c?.resize());
+const resizeAllStripCanvases = () => [stripCanvas, stripRtaCanvas, stripGonioCanvas, stripWaveCanvas, stripVuCanvas, stripVertMeterCanvas, stripSpecCanvas, stripPanCanvas, stripImpulseCanvas, stripHudCanvas, stripMacroCanvas, stripRadarCanvas].forEach((c) => c?.resize());
 const saveStripLayout = () => { try { localStorage.setItem(PREFS.stripLayout, JSON.stringify({ widths: state.stripWidths, height: state.stripHeight })); } catch {} };
 const getModulePalette = (modId) => resolveStripPalette(state.stripModuleColors[modId] || state.stripColorMode || 'spectral_pro', state.stripCustomColors);
 
@@ -707,6 +742,14 @@ function syncStripInlineChips() {
   setTxt('strip-rta-speed-chip', { fast: 'Fast', normal: 'Norm', slow: 'Slow' }[state.stripRtaSpeed] || 'Norm');
   setTxt('strip-rta-style-chip', { bars: 'Bars', curve: 'Curv', led: 'LED', mirror: 'Mirr', ribbon: 'Ribn' }[state.stripRtaStyle] || 'Bars');
   setTxt('strip-spec-color-chip', { thermal: 'Therm', spectral_pro: 'Spec', greyscale: 'Grey', dj_3band: '3-Bnd', studio_green: 'Green', custom: 'Cust' }[state.stripModuleColors?.spectrogram || 'thermal'] || 'Therm');
+  setTxt('strip-spec-style-chip', { hd_crisp: 'HD', soft_blur: 'Blur', contour: 'Ridge', peak_heat: 'Heat', tiled: 'Tile' }[state.stripSpecStyle] || 'HD');
+  if ($('strip-spec-link-chip')) { $('strip-spec-link-chip').textContent = state.stripSpecLinkWf ? 'LinkWF' : 'Free'; $('strip-spec-link-chip').classList.toggle('active', !!state.stripSpecLinkWf); }
+  if ($('settings-spec-style-select')) $('settings-spec-style-select').value = state.stripSpecStyle;
+  $('settings-spec-link-wf-switch')?.classList.toggle('on', !!state.stripSpecLinkWf);
+  if ($('strip-preset-sel')) $('strip-preset-sel').value = state.meteringPreset;
+  if ($('delta-target-select')) $('delta-target-select').value = state.deltaTargetMode;
+  $('strip-radar-mono-btn')?.classList.toggle('active', !!state.monoCheck);
+  document.querySelectorAll('.strip-trans-btn').forEach((b) => b.classList.toggle('active', b.dataset.trans === state.translationMode));
   if ($('strip-gonio-agc-chip')) {
     $('strip-gonio-agc-chip').classList.toggle('active', state.stripGonioAutoGain);
     $('strip-gonio-agc-chip').textContent = state.stripGonioAutoGain ? 'AGC' : `${state.stripGonioGainDb >= 0 ? '+' : ''}${state.stripGonioGainDb}dB`;
@@ -1118,7 +1161,35 @@ window.__onMainWindowVisibility = (visible) => {
   if (visible && VIEW_MODE === 'main') resumeRenderLoop();
 };
 
+function applyTranslationMode(mode, announce = false) {
+  const key = TRANSLATION_PROFILES[mode] ? mode : 'flat';
+  state.translationMode = key;
+  state.translationFilters = TRANSLATION_PROFILES[key].filters.map((f, idx) => ({ ...f, id: `trans_${idx}`, enabled: true }));
+  localStorage.setItem(PREFS.translationMode, key);
+  syncStripInlineChips();
+  syncDspAll();
+  if (announce) showToast(`Translation Check: ${TRANSLATION_PROFILES[key].name}`);
+}
+
+function applyMeteringPreset(presetId, announce = true) {
+  const preset = METERING_PRESETS[presetId]; if (!preset) return;
+  state.meteringPreset = presetId;
+  localStorage.setItem(PREFS.meteringPreset, presetId);
+  Object.keys(state.stripModules).forEach((k) => { state.stripModules[k] = !!preset.modules[k]; });
+  state.stripHeight = preset.height;
+  applyStripModulesLayout(true, true);
+  syncStripInlineChips();
+  if (announce) showToast(`Metering Preset: ${preset.name}`);
+}
+
+function updateWorkstationMorphClass() {
+  const sw = $('strip-window'); if (!sw) return;
+  const isWorkstation = (VIEW_MODE === 'strip' && window.innerHeight > 180) || state.stripHeight > 180;
+  sw.classList.toggle('is-workstation', isWorkstation);
+}
+
 function applyStripModulesLayout(resizeWindow = false, animate = false) {
+  updateWorkstationMorphClass();
   for (const m of STRIP_MODULE_DEFS) {
     const on = !!state.stripModules[m.id];
     const el = document.querySelector(`.strip-mod[data-strip-mod="${m.id}"]`);
@@ -1155,7 +1226,7 @@ function renderSettingsStripModules() {
     const info = document.createElement('div'); info.className = 'setting-info';
     info.innerHTML = `<span class="setting-name">${m.name}${m.stretch ? ' · Elastic' : ''}</span><span class="strip-mod-setting-algo">${m.algo}</span>`;
     const right = document.createElement('div'); right.className = 'strip-mod-row-right';
-    if (m.id in state.stripModuleColors && m.id !== 'waveform') {
+    if (m.id in state.stripModuleColors) {
       const sel = document.createElement('select'); sel.className = 'select-clean strip-mod-color-sel'; sel.dataset.colorMod = m.id;
       sel.innerHTML = STRIP_COLOR_MODES.map((cm) => `<option value="${cm.id}"${(state.stripModuleColors[m.id] || state.stripColorMode) === cm.id ? ' selected' : ''}>${cm.name}</option>`).join('');
       sel.addEventListener('change', (e) => setModuleColorMode(m.id, e.target.value, true));
@@ -1564,7 +1635,8 @@ async function apiReq(url, body = null) {
 }
 const apiGet = (u) => apiReq(u), apiPost = (u, b) => apiReq(u, b);
 const buildDspPayload = () => ({
-  source_filters: state.sourceFilters, sim_filters: state.simFilters, custom_bands: state.customBands,
+  source_filters: state.sourceFilters, sim_filters: state.simFilters,
+  custom_bands: !state.masterBypass && state.translationFilters?.length ? [...state.customBands, ...state.translationFilters] : state.customBands,
   target_mode: state.targetMode, dry_wet: state.dryWet / 100, calibration_enabled: state.calibrationEnabled,
   custom_eq_enabled: state.customEqEnabled, master_bypass: state.masterBypass, safe_headroom: state.safeHeadroom,
   loudness_mode: state.loudnessMode, phase_mode: state.phaseMode, output_gain_db: state.outputGainDb,
@@ -2064,7 +2136,10 @@ function bindAllEvents() {
     ['strip-eq-scale-chip', () => { if (!stripCanvas) return; const s = [12, 18, 24]; stripCanvas.dbRange = s[(s.indexOf(stripCanvas.dbRange) + 1) % 3]; syncStripInlineChips(); showToast(`Strip EQ Scale: ±${stripCanvas.dbRange} dB`); }],
     ['strip-rta-speed-chip', () => { const o = ['fast', 'normal', 'slow']; state.stripRtaSpeed = o[(o.indexOf(state.stripRtaSpeed) + 1) % 3]; localStorage.setItem(PREFS.rtaSpeed, state.stripRtaSpeed); syncStripInlineChips(); showToast(`FFT History Speed: ${state.stripRtaSpeed}`); }],
     ['strip-rta-style-chip', () => { const o = ['bars', 'curve', 'led', 'mirror', 'ribbon']; state.stripRtaStyle = o[(o.indexOf(state.stripRtaStyle) + 1) % 5]; localStorage.setItem(PREFS.rtaStyle, state.stripRtaStyle); if ($('settings-fft-style')) $('settings-fft-style').value = state.stripRtaStyle; syncStripInlineChips(); showToast(`FFT Visual Style: ${state.stripRtaStyle}`); }],
+    ['strip-spec-style-chip', () => { const o = SPEC_VISUAL_STYLES.map((x) => x.id); state.stripSpecStyle = o[(o.indexOf(state.stripSpecStyle) + 1) % o.length]; localStorage.setItem(PREFS.specStyle, state.stripSpecStyle); syncStripInlineChips(); showToast(`Spectrogram Style: ${(SPEC_VISUAL_STYLES.find((x) => x.id === state.stripSpecStyle) || {}).name || state.stripSpecStyle}`); }],
+    ['strip-spec-link-chip', () => { state.stripSpecLinkWf = !state.stripSpecLinkWf; localStorage.setItem(PREFS.specLinkWf, String(state.stripSpecLinkWf)); syncStripInlineChips(); showToast(state.stripSpecLinkWf ? 'Spectrogram speed linked to Waveform' : 'Spectrogram speed detached'); }],
     ['strip-spec-color-chip', () => { const o = ['thermal', 'spectral_pro', 'greyscale']; setModuleColorMode('spectrogram', o[(o.indexOf(state.stripModuleColors?.spectrogram || 'thermal') + 1) % 3], true); syncStripInlineChips(); }],
+    ['strip-radar-mono-btn', () => { toggleMonoCheck(); syncStripInlineChips(); }],
     ['strip-gonio-mode-chip', () => { const n = GONIOMETER_MODES[(GONIOMETER_MODES.findIndex((g) => g.id === state.stripGonioMode) + 1) % GONIOMETER_MODES.length]; state.stripGonioMode = n.id; localStorage.setItem(PREFS.gonioMode, n.id); syncStripInlineChips(); showToast(`Goniometer: ${n.name}`); }],
     ['strip-gonio-agc-chip', () => { state.stripGonioAutoGain = !state.stripGonioAutoGain; localStorage.setItem(PREFS.gonioAgc, String(state.stripGonioAutoGain)); syncStripInlineChips(); showToast(state.stripGonioAutoGain ? 'Goniometer: LUFS Auto-Gain ON' : `Goniometer: Fixed (${state.stripGonioGainDb >= 0 ? '+' : ''}${state.stripGonioGainDb} dB)`); }],
     ['strip-pan-hold-chip', () => { state.stripPanHold = !state.stripPanHold; localStorage.setItem(PREFS.panHold, String(state.stripPanHold)); syncStripInlineChips(); showToast(`Stereo Pan Drift Hold ${state.stripPanHold ? 'ON' : 'OFF'}`); }],
@@ -2163,13 +2238,18 @@ function bindAllEvents() {
     bindDragResize(h, { axis: 'x', getStart: () => state.stripWidths[modId] || lim.def, min: lim.min, max: lim.max, badge: h.querySelector('.strip-size-badge'), onUpdate: (w) => { state.stripWidths[modId] = w; applyStripModulesLayout(false, false); } });
     h.addEventListener('dblclick', (e) => { e.stopPropagation(); state.stripWidths[modId] = lim.def; applyStripModulesLayout(false, false); showToast(`Reset ${modId.toUpperCase()} width to ${lim.def} px`); });
   });
-  bindDragResize($('strip-height-handle'), { axis: 'y', getStart: () => state.stripHeight, min: 68, max: 200, badge: $('strip-height-badge'), onUpdate: (nh) => { state.stripHeight = nh; applyStripModulesLayout(true, false); } });
-  on('strip-height-handle', 'dblclick', (e) => { e.stopPropagation(); state.stripHeight = 68; applyStripModulesLayout(true, true); showToast('Strip height reset to 68 px'); });
+  bindDragResize($('strip-height-handle'), { axis: 'y', getStart: () => state.stripHeight, min: 68, max: 640, badge: $('strip-height-badge'), onUpdate: (nh) => { state.stripHeight = nh; applyStripModulesLayout(true, false); } });
+  on('strip-height-handle', 'dblclick', (e) => { e.stopPropagation(); state.stripHeight = state.stripHeight > 180 ? 84 : 340; applyStripModulesLayout(true, true); showToast(state.stripHeight > 180 ? 'Morphed to Metering Workstation' : 'Morphed to Compact Strip'); });
+  on('strip-preset-sel', 'change', (e) => applyMeteringPreset(e.target.value, true));
+  on('delta-target-select', 'change', (e) => { state.deltaTargetMode = e.target.value; localStorage.setItem(PREFS.deltaTargetMode, state.deltaTargetMode); showToast(state.deltaTargetMode === 'off' ? 'Delta EQ Target OFF' : `Delta EQ Target: ${state.deltaTargetMode.replace('_', ' ')}`); });
+  on('settings-spec-style-select', 'change', (e) => { state.stripSpecStyle = e.target.value; localStorage.setItem(PREFS.specStyle, state.stripSpecStyle); syncStripInlineChips(); showToast(`Spectrogram Style: ${e.target.value}`); });
+  on('settings-spec-link-wf-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); state.stripSpecLinkWf = !state.stripSpecLinkWf; localStorage.setItem(PREFS.specLinkWf, String(state.stripSpecLinkWf)); syncStripInlineChips(); showToast(state.stripSpecLinkWf ? 'Spectrogram linked to Waveform speed' : 'Spectrogram speed detached'); });
+  document.querySelectorAll('.strip-trans-btn').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); applyTranslationMode(b.dataset.trans, true); }));
   if ($('strip-window') && typeof ResizeObserver !== 'undefined') {
     let stripResizeRaf = 0;
     new ResizeObserver(() => {
       if (!state.stripMode || stripResizeRaf) return;
-      stripResizeRaf = requestAnimationFrame(() => { stripResizeRaf = 0; resizeAllStripCanvases(); });
+      stripResizeRaf = requestAnimationFrame(() => { stripResizeRaf = 0; updateWorkstationMorphClass(); resizeAllStripCanvases(); });
     }).observe($('strip-window'));
   }
 
@@ -2609,7 +2689,7 @@ function renderSharedMeter(mod, target, m, telem, bandEnergies, wfChannels) {
   if (!target) return;
   if (mod === 'waveform') target.render({ outL: m.outL, outR: m.outR, rmsL: m.rmsL, rmsR: m.rmsR, corr: m.corr, isClip: m.clipOver > 0.05 || m.maxTp > -0.1, wfSlices: m.wfSlices, seq: m.seq }, m.active, getModulePalette('waveform'), bandEnergies, { channels: wfChannels, zoomSec: state.wfZoomSec, trimDb: state.wfTrimDb, shape: state.wfShape, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast, rtaBins: m.rta });
   else if (mod === 'rta') target.render(m.rta, m.active, getModulePalette('rta'), state.stripRtaSpeed, state.stripRtaStyle);
-  else if (mod === 'spectrogram') target.render(m.rta, m.active, getModulePalette('spectrogram'), state.stripSpecFloorDb, m.seq);
+  else if (mod === 'spectrogram') target.render(m.rta, m.active, getModulePalette('spectrogram'), { floorDb: state.stripSpecFloorDb, seq: m.seq, style: state.stripSpecStyle, linkWfSpeed: state.stripSpecLinkWf, wfZoomSec: state.wfZoomSec, speed: state.stripSpecSpeed });
   else if (mod === 'vu') target.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline);
   else if (mod === 'eq') target.render(state, { ...(telem || {}), stripPalette: getModulePalette('eq') });
   else if (mod === 'goniometer') target.render(m.vec, m.corr, m.active, getModulePalette('goniometer'), bandEnergies, { autoGain: state.stripGonioAutoGain, gainDb: state.stripGonioGainDb, lufsBaseline: state.lufsBaseline, mode: state.stripGonioMode, seq: m.seq });
@@ -2694,6 +2774,8 @@ function tickFrame(now = performance.now()) {
     [['eq', stripCanvas], ['rta', stripRtaCanvas], ['spectrogram', stripSpecCanvas], ['goniometer', stripGonioCanvas], ['waveform', stripWaveCanvas]]
       .forEach(([mod, cv]) => state.stripModules[mod] && renderSharedMeter(mod, cv, m, telemetry, be, state.wfChannels));
     if (state.stripModules.pan_field && stripPanCanvas) stripPanCanvas.render(m.outL, m.outR, m.corr, m.rta, m.active, getModulePalette('pan_field'), state.stripPanHold);
+    if (state.stripModules.macro_lufs && stripMacroCanvas) stripMacroCanvas.render(m.lufs, m.maxTp, m.active, getModulePalette('macro_lufs'), state.lufsBaseline);
+    if (state.stripModules.stereo_radar && stripRadarCanvas) stripRadarCanvas.render(m.rta, m.corr, m.vec, m.active, getModulePalette('stereo_radar'));
     if (state.stripModules.impulse && stripImpulseCanvas) stripImpulseCanvas.render(state.phaseMode, state.masterBypass, getModulePalette('impulse'));
     if (state.stripModules.dsp_hud) {
       const hp = getModulePalette('dsp_hud'), bMs = (m.bufFrames / Math.max(1, m.sampleRate)) * 1000;
@@ -2779,6 +2861,10 @@ async function init() {
       else if (ev.key.startsWith('flatline_wf_')) applyWaveformSettings({ channels: lsGet(PREFS.wfChannels, 'stereo'), zoomSec: lsNum(PREFS.wfZoom, 3), trimDb: lsNum(PREFS.wfTrim, 0), shape: lsGet(PREFS.wfShape, 'bipolar_hd'), midPop: lsNum(PREFS.wfMidPop, 1.3), pastelLum: lsNum(PREFS.wfPastel, 0.24), contrast: lsNum(PREFS.wfContrast, 1.45) }, false);
       else if (ev.key === PREFS.rtaStyle) { state.stripRtaStyle = lsGet(PREFS.rtaStyle, 'bars'); syncStripInlineChips(); }
       else if (ev.key === PREFS.rtaSpeed) { state.stripRtaSpeed = lsGet(PREFS.rtaSpeed, 'normal'); syncStripInlineChips(); }
+      else if (ev.key === PREFS.specStyle) { state.stripSpecStyle = lsGet(PREFS.specStyle, 'hd_crisp'); syncStripInlineChips(); }
+      else if (ev.key === PREFS.specLinkWf) { state.stripSpecLinkWf = lsBool(PREFS.specLinkWf, false); syncStripInlineChips(); }
+      else if (ev.key === PREFS.translationMode) applyTranslationMode(lsGet(PREFS.translationMode, 'flat'), false);
+      else if (ev.key === PREFS.deltaTargetMode) { state.deltaTargetMode = lsGet(PREFS.deltaTargetMode, 'off'); syncStripInlineChips(); }
       else if (ev.key === PREFS.phaseOverlay) applyPhaseOverlay(lsBool(PREFS.phaseOverlay, false), false);
       else if (ev.key === PREFS.tonalSlope || ev.key === PREFS.tonalSlopeVal) applyTonalSlope(lsBool(PREFS.tonalSlope, false), lsNum(PREFS.tonalSlopeVal, -4.5), false);
       else if (ev.key.startsWith('flatline_notch_')) applyNotchSettings({ enabled: lsBool(PREFS.notchEnabled, false), idleMode: lsGet(PREFS.notchIdle, 'ears'), rightIdle: lsGet(PREFS.notchRightIdle, 'status_dot'), trigger: lsGet(PREFS.notchTrigger, 'hover'), contentMode: lsGet(PREFS.notchContentMode, 'both'), module: lsGet(PREFS.notchMod, 'waveform'), idleWidth: lsNum(PREFS.notchIdleW, 348), expWidth: lsNum(PREFS.notchExpW, 484), expHeight: lsNum(PREFS.notchExpH, 208), replaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false) }, false, false);
@@ -2799,12 +2885,15 @@ async function init() {
     stripVertMeterCanvas = $('strip-vert-meter-canvas') ? new VerticalMeterCanvas($('strip-vert-meter-canvas')) : null;
     stripSpecCanvas = $('strip-spectrogram-canvas') ? new SpectrogramCanvas($('strip-spectrogram-canvas')) : null;
     stripPanCanvas = $('strip-pan-canvas') ? new StereoPanFieldCanvas($('strip-pan-canvas')) : null;
+    stripMacroCanvas = $('strip-macro-lufs-canvas') ? new MacroDynamicsCanvas($('strip-macro-lufs-canvas')) : null;
+    stripRadarCanvas = $('strip-stereo-radar-canvas') ? new StereoWidthRadarCanvas($('strip-stereo-radar-canvas')) : null;
     stripImpulseCanvas = $('strip-impulse-canvas') ? new ImpulseResponseCanvas($('strip-impulse-canvas')) : null;
     stripHudCanvas = $('strip-hud-canvas') ? new DspHudCanvas($('strip-hud-canvas')) : null;
   }
 
   ['low', 'mid', 'high', 'peak'].forEach((k) => { if ($(`strip-cust-${k}`)) $(`strip-cust-${k}`).value = state.stripCustomColors[k]; });
   applyStripColorMode(state.stripColorMode, false, false);
+  if (state.translationMode && state.translationMode !== 'flat') applyTranslationMode(state.translationMode, false);
   applyLufsBaseline(state.lufsBaseline, false); applyDbtpCeiling(state.dbtpCeiling, false);
   applyWaveformSettings({ channels: state.wfChannels, zoomSec: state.wfZoomSec, trimDb: state.wfTrimDb, shape: state.wfShape, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast }, false);
   if ($('settings-fft-style')) $('settings-fft-style').value = state.stripRtaStyle;

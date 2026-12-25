@@ -64,11 +64,11 @@
       </div>
 
       <div class="topbar-actions horizon-tools">
-        <button id="strip-mode-btn" class="btn btn-icon" aria-label="Strip Metering Module"
-          data-help-title="Strip Metering Module"
-          data-help="Opens the independent floating Strip Metering Window with 14 live studio analyzers, 8 HD Waveform modes, and 5 Goniometer scopes."
+        <button id="strip-mode-btn" class="btn btn-icon" aria-label="Metering Window"
+          data-help-title="Metering Window"
+          data-help="Opens the adaptive Metering Window — compact horizontal Strip when narrow, or full multi-row Metering Workstation when taller — with 17 studio modules, Translation Check, and LUFS/PSR timeline."
           data-help-tip="Shortcut: ⌘⇧M or Yellow Minimize">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="3"/><rect x="5.5" y="10" width="5" height="4" rx="1" fill="currentColor" stroke="none"/><rect x="12" y="10" width="2.5" height="4" rx="0.8" fill="currentColor" stroke="none"/><rect x="16" y="10" width="2.5" height="4" rx="0.8" fill="currentColor" stroke="none"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="13" width="4" height="7" rx="1.6" fill="currentColor" stroke="none"/><rect x="10" y="7" width="4" height="13" rx="1.6" fill="currentColor" stroke="none"/><rect x="16" y="10" width="4" height="10" rx="1.6" fill="currentColor" stroke="none"/><line x1="9.5" y1="4" x2="14.5" y2="4" stroke-width="2.2"/></svg>
         </button>
         <button id="help-toggle-btn" class="btn btn-icon active-tool" aria-label="Toggle Interactive Help Hints"
           data-help-title="Interactive Help Hints (?)"
@@ -204,6 +204,15 @@
                     <button class="seg-btn" data-peak-mode="infinite" style="justify-content:center;">Max Hold ∞</button>
                   </div>
                   <button id="fft-reset-peaks-btn" class="popover-item" style="justify-content:center;color:var(--accent);font-weight:600;">Reset History Peaks</button>
+                  <div class="popover-divider"></div>
+                  <div class="popover-title">Delta EQ Target (Click-to-Fix)</div>
+                  <select id="delta-target-select" class="select-clean" style="width:100%;font-size:11px;padding:4px 6px;">
+                    <option value="off">Off</option>
+                    <option value="pink_master">Balanced Master (−4.5 dB/oct)</option>
+                    <option value="modern_pop">Modern Pop / Presence</option>
+                    <option value="edm_club">Club / EDM Sub + Air</option>
+                    <option value="acoustic">Acoustic / Warm Mid</option>
+                  </select>
                 </div>
               </div>
 
@@ -428,7 +437,7 @@
         <button class="settings-tab-btn active" data-stab="audio">Audio &amp; DSP</button>
         <button class="settings-tab-btn" data-stab="appearance">Appearance</button>
         <button class="settings-tab-btn" data-stab="graph">EQ &amp; Graph</button>
-        <button class="settings-tab-btn" data-stab="strip">Metering &amp; Strip</button>
+        <button class="settings-tab-btn" data-stab="strip">Metering Window</button>
         <button class="settings-tab-btn" data-stab="general">General &amp; Data</button>
         <button class="settings-tab-btn" data-stab="about">Shortcuts &amp; About</button>
       </nav>
@@ -446,12 +455,18 @@
     </div>
   </div>
 
-  <div id="strip-window" class="strip-window hidden" aria-label="FlatLine Reference Strip Window">
+  <div id="strip-window" class="strip-window hidden" aria-label="FlatLine Pro Metering Window">
     <div id="strip-modules-scroll" class="strip-modules-scroll"></div>
     <div class="strip-actions">
+      <select id="strip-preset-sel" class="select-clean strip-preset-sel" title="1-Click Metering Window Layout Preset">
+        <option value="strip">Strip</option>
+        <option value="mastering">Mastering</option>
+        <option value="mixing">Mixing</option>
+        <option value="transient">Transient</option>
+      </select>
       <button id="strip-profile-btn" class="btn strip-profile-pill" type="button" title="Switch Headphone Profile or Saved Preset"><span id="strip-profile-label" class="strip-profile-text">Shure SE215</span><span class="strip-caret">▾</span></button>
       <button id="strip-bypass-btn" class="btn btn-master active strip-bypass-btn" type="button" title="Toggle Calibration ON/OFF">ON</button>
-      <button id="strip-modules-btn" class="btn btn-icon strip-icon-btn" type="button" title="Toggle Strip Window Modules">
+      <button id="strip-modules-btn" class="btn btn-icon strip-icon-btn" type="button" title="Toggle Metering Window Modules">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
       </button>
       <button id="strip-pin-btn" class="btn btn-icon strip-icon-btn active-tool" type="button" title="Pin Always on Top">
@@ -459,7 +474,7 @@
       </button>
       <button id="strip-expand-btn" class="btn strip-eq-toggle-btn active-tool" type="button" title="Toggle Main Studio EQ Window (⌘1)">EQ</button>
     </div>
-    <div id="strip-height-handle" class="strip-height-handle" title="Drag vertically to resize Strip Window height (68–200 px) · Double-click to reset"><span id="strip-height-badge" class="strip-size-badge"></span></div>
+    <div id="strip-height-handle" class="strip-height-handle" title="Drag vertically to morph Strip ↔ Full Metering Workstation (68–640 px) · Double-click to toggle"><span id="strip-height-badge" class="strip-size-badge"></span></div>
   </div>
 
   <div id="notch-outer-wrap" class="notch-outer-wrap hidden">
@@ -526,7 +541,7 @@
           <div class="notch-ctrl-group">
             <button id="notch-cal-btn" class="notch-btn active-green" type="button" title="Toggle Calibration ON/OFF">ON</button>
             <button id="notch-eq-win-btn" class="notch-btn active-blue" type="button" title="Toggle Main Studio Window (⌘1)">EQ</button>
-            <button id="notch-strip-win-btn" class="notch-btn" type="button" title="Toggle Strip Metering Module (⌘⇧M)">⊞</button>
+            <button id="notch-strip-win-btn" class="notch-btn" type="button" title="Toggle Metering Window (⌘⇧M)" style="display:inline-flex;align-items:center;justify-content:center;padding:4px 7px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="13" width="4" height="7" rx="1.6" fill="currentColor" stroke="none"/><rect x="10" y="7" width="4" height="13" rx="1.6" fill="currentColor" stroke="none"/><rect x="16" y="10" width="4" height="10" rx="1.6" fill="currentColor" stroke="none"/><line x1="9.5" y1="4" x2="14.5" y2="4" stroke-width="2.4"/></svg></button>
             <button id="notch-settings-btn" class="notch-btn" type="button" title="Open Settings (⌘,)">⚙</button>
           </div>
         </div>

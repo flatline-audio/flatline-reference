@@ -123,7 +123,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var volOsdRetryCount = 0
     private var serverProcess: Process?
     private var port = 8765
-    private var appVersion = "1.3.16"
+    private var appVersion = "1.3.17"
     private var stripExplicitlyClosed = false
     private var lastTrayCloseTs: CFAbsoluteTime = 0
     private var trayPopoverPanel: NSPanel?
@@ -506,7 +506,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
           <div class="sec-lbl">Windows &amp; Power</div>
           <div class="quick">
             <button class="btn btn-q" id="b-main"><span>Main EQ</span><kbd>⌘1</kbd></button>
-            <button class="btn btn-q" id="b-strip"><span>Strip</span><kbd>⌘⇧M</kbd></button>
+            <button class="btn btn-q" id="b-strip"><span>Metering</span><kbd>⌘⇧M</kbd></button>
             <button class="btn btn-q" id="b-eco"><span>Eco Mode</span><kbd id="k-eco">Off</kbd></button>
             <button class="btn btn-q" id="b-set"><span>Settings</span><kbd>⌘,</kbd></button>
           </div>
@@ -653,7 +653,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             ]),
             ("View", [
                 makeMenuItem("Toggle Main Studio Window", action: #selector(toggleMainWindowFromNative), key: "1", mods: .command),
-                makeMenuItem("Toggle Strip Metering Module", action: #selector(toggleStripFromNative), key: "M", mods: [.command, .shift]),
+                makeMenuItem("Toggle Metering Window", action: #selector(toggleStripFromNative), key: "M", mods: [.command, .shift]),
                 .separator(),
                 makeMenuItem("Reload Interface", action: #selector(reloadWebView), key: "r"),
                 makeMenuItem("Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), key: "f"),
@@ -1935,7 +1935,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let sf = visibleScreenFrame(for: window)
         let targetRect: NSRect
         if var s = loadPersistedStripFrame() {
-            s.size = NSSize(width: min(sf.width - 8, max(460, s.width)), height: min(280, max(68, s.height)))
+            s.size = NSSize(width: min(sf.width - 8, max(460, s.width)), height: min(min(720, sf.height - 80), max(68, s.height)))
             s.origin = NSPoint(
                 x: max(sf.minX + 4, min(sf.maxX - s.width - 4, s.minX)),
                 y: max(sf.minY + 4, min(sf.maxY - s.height - 4, s.minY))
@@ -1947,10 +1947,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         let (sw, ev, wv) = makeGlassWindow(
             frame: targetRect,
-            title: "FlatLine Strip Metering",
+            title: "FlatLine Pro — Metering Window",
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             minSize: NSSize(width: 460, height: 68),
-            maxSize: NSSize(width: sf.width - 8, height: 280),
+            maxSize: NSSize(width: sf.width - 8, height: min(720, sf.height - 80)),
             appearance: window.appearance,
             effectMaterial: effectView.material,
             effectHidden: effectView.isHidden
@@ -2031,7 +2031,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func updateStripHeightOnly(idealH: CGFloat, animate: Bool) {
         guard let sw = stripWindow else { return }
         let sf = visibleScreenFrame(for: sw)
-        let h = min(280, max(68, idealH))
+        let h = min(min(720, sf.height - 80), max(68, idealH))
         let cur = sw.frame
         let y = max(sf.minY + 4, min(sf.maxY - h - 4, cur.maxY - h))
         let next = NSRect(x: cur.minX, y: y, width: cur.width, height: h)

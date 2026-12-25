@@ -5,7 +5,23 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.16] — 2026-12-25
+## [v1.3.17] — 2026-12-25 — Adaptive Metering Window & Signature DSP Suite
+
+### Adaptive Metering Window, Visual Polish & Signature Active-DSP Features (Part 3 of 3)
+- **Renamed to Metering Window + Mini 3-Bar Peak Icon:** Renamed all visible toggles, menus, tooltips, window titles, and Settings tabs from Strip Window to **Metering Window** (preserving internal `localStorage` keys) and replaced the icon with a crisp 3-bar vertical meter + peak line across the Main Window and Notch.
+- **Adaptive Morphing Metering Window (Strip ↔ Full Workstation + 4 Presets):** Dragging height past `180 px` (up to `640 px`, double-click handle to toggle `84 ↔ 340 px`) seamlessly morphs the compact horizontal Strip into a multi-row **Full Metering Workstation** with 1-click presets (**Strip**, **Mastering**, **Mixing**, **Transient**).
+- **Spectrogram Speed Link & 5 Visual Render Styles:** Added **Link / Detach Waveform Speed** (`wfZoomSec`) plus 5 styles (**HD Crisp**, **Soft Blur**, **Contour / Ridge**, **Peak Heatmap**, **Tiled Block Matrix**).
+- **True Proportional Goniometer Scaling:** Removed fixed clamp ratios so the live Goniometer scope scales cleanly to fill resized modules up to `460 px`.
+- **Instant Full-History Module Recoloring (Zero Split Seam):** Upgraded `SpectrogramCanvas` to a `1,024`-frame raw typed-array ring and `WaveformCanvas` to dynamic `_lo/_md/_hi` palette mapping so changing color recolors 100% of visible history in a single frame with zero vertical color split.
+- **1-Click Translation Check Matrix (Active DSP Edge):** Switch your real output live between **Flat 0 dB**, **Yamaha NS-10**, **Car Stereo**, **Phone Speaker**, **Club PA**, and **AirPods Pro** without mutating your EQ bands.
+- **Click-to-Fix Reference Delta EQ (Active DSP Edge):** Overlay a target balance curve (`Balanced Master`, `Modern Pop`, `Club / EDM`, `Acoustic`) inside the FFT menu and click any surplus/deficit hotspot badge to spawn a real 64-bit correction band immediately.
+- **Macro-Dynamics LUFS + PSR Timeline:** New 45s scrolling Short-Term LUFS + Peak-to-Short-Term Ratio (`PSR`) & `LRA` history module flagging over-compression (amber) and clipping (crimson).
+- **3-Band Stereo Width & Sub-Phase Safety Radar:** Split **Sub / Mid / Air** stereo width & correlation bars with an automatic sub-bass mono-cancellation warning paired with a 1-click **MONO** check button.
+- **Release Headlines & v2.0 Note:** Added concise update headlines to every archived release in `CHANGELOG.md` and the GitHub Pages archive, and queued the one-time **What's New** update summary modal for `v2.0`.
+
+---
+
+## [v1.3.16] — 2026-12-25 — Dynamic Studio Island Overhaul & Album Art
 
 ### Dynamic Studio Island Overhaul (Part 2 of 3) — Hover Trigger, Expanded Content Modes, Live Resizing, Real Artwork & Smooth Auto-Vanishing Volume Ear
 - **Reliable "Hover to Show" Trigger (`NotchHoverContainerView`):** Wrapped the Notch WebView in an always-active AppKit `NSTrackingArea(.activeAlways)` container so hovering the camera notch expands the Island reliably even when Settings or another app has focus.
@@ -18,7 +34,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.15] — 2026-12-25
+## [v1.3.15] — 2026-12-25 — Lock-Free DSP Engine & Battery Optimization
 
 ### Performance & Engine (Part 1 of 3) — Lock-Free Real-Time Audio Pipeline, Silence Throttle, Double-Blur Removal, Typed-Array Waveform Ring & Core Fixes
 - **Lock-Free Real-Time Audio→UI Pipeline (`FlatLineTap.swift` & `dsp.py`):** Replaced blocking `os_unfair_lock_lock` inside `processBlock` with a non-blocking `trylock` config mailbox and lock-free double-buffered `ScalarSnapshot` (`OSMemoryBarrier()`), and swapped `SystemAudioEngine`'s callback to an atomic immutable config tuple (`_active_cfg`) — zero mutex stalls or XRuns during heavy EQ drags.
@@ -31,7 +47,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.14] — 2026-12-24
+## [v1.3.14] — 2026-12-24 — Notch Clipping Fix, Now Playing & SF Pro Menu Bar
 
 ### Fixed & Polished — Notch Clipping & Now Playing, Live Menu Bar Sync, Unified SF Pro Font, Strip Close Fix & Lower Idle Power
 - **Notch Analyzer Clipping & Missing Buttons Fix:** Fixed `.notch-mod-canvas` intrinsic sizing stretching `.notch-stage` and pushing bottom controls off-screen by adding `min-height: 0; overflow: hidden` on `.notch-body`/`.notch-stage`, `position: absolute; inset: 0` on canvases, and raising expanded Notch height to `196px` so the Now Playing strip, analyzer stage, and bottom buttons all fit proportionally.
@@ -42,7 +58,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.13] — 2026-12-24
+## [v1.3.13] — 2026-12-24 — Auto-Switch, Per-App Bypass, Hotkeys & Now Playing
 
 ### Added & Fixed — 4 macOS-Native Features (Auto-Switch, Per-App Bypass, Menu Bar Quick Popover & Hotkeys, Notch Now Playing), Universal Strip Scrolling & Protected Drag-to-Reorder
 - **Auto-Switch Profile by Audio Output (CoreAudio UID):** Automatically remembers and restores your last-used headphone profile, target, and phase engine per macOS output device UID (`Settings → Audio & DSP`).
@@ -55,7 +71,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.12] — 2026-12-24
+## [v1.3.12] — 2026-12-24 — FlatLine Pro Rebrand & Flatten-the-Curve Intro
 
 ### Rebrand, UX & Fixes — FlatLine Pro Rebrand, "Flatten the Curve" Launch Intro, 4 macOS Volume-Override Fixes & Strip Window Smoothness
 - **FlatLine Pro Rebrand (Internal IDs Preserved):** Renamed all visible app surfaces, menus, window titles, installers (`FlatLine-Pro-v1.3.12.{pkg,zip}`), README, Industrial DSP Manual PDF, and GitHub Pages site to **FlatLine Pro** as one clean unified name while keeping `CFBundleIdentifier` (`com.flatlinereference.studio`), `Application Support` data, and `localStorage` keys completely untouched.
@@ -69,7 +85,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.11] — 2026-12-22
+## [v1.3.11] — 2026-12-22 — Eco Mode Battery Toggle & Smoother Notch Transitions
 
 ### Performance & UX — Shared WebKit Pool, Eco Mode Battery Toggle, Smoother Notch Transitions, Click-Outside Collapse & Main Window Strip Toggle Ring
 - **Always-On RAM & CPU Savings (Full 60fps Preserved):**
@@ -83,7 +99,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.10] — 2026-12-22
+## [v1.3.10] — 2026-12-22 — Rounded Camera Notch & Native Volume Meter Peek
 
 ### Fixed & Added — Rounded MacBook Camera Notch Corners, Minimalistic Live Volume Meter, Right-Only Volume Peek, Optional macOS Volume OSD Replacement & 4 Notch/Window Bug Fixes
 - **True Rounded Notch Corners & Concave Shoulders:** Fixed the opaque `html` background behind `body.view-notch` (`html.view-notch, html:has(body.view-notch), body.view-notch { background: transparent !important; }`), set `document.documentElement.style.background = 'transparent'` immediately on boot, and enabled `WKWebView.underPageBackgroundColor = .clear` (macOS 12+) so all Notch states (`Stealth`, `Idle Ears`, and `Expanded`) render crisp rounded bottom corners and seamless `12×12` concave top shoulders.
@@ -98,7 +114,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.9] — 2026-12-22
+## [v1.3.9] — 2026-12-22 — 60fps Vsync Engine, 50% Refactor & Resizable Goniometer
 
 ### Performance, Refactor & Added — 50% Codebase Refactor, 60fps / Vsync Smoothness Engine, 5 Latent Bug Fixes & Resizable Stereo Goniometer
 - **~50% Codebase Refactor (18,530 → ~9,300 lines):** Consolidated Python backend, HTML/CSS/JS studio modules, native Swift apps (`FlatLineApp`, `FlatLineTap`, `GenerateIcon`), and shell scripts with full DSP, API, `localStorage`, and Swift↔JS contract parity.
@@ -118,7 +134,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.8] — 2026-12-22
+## [v1.3.8] — 2026-12-22 — Zero Gain-Spike Lock, 5 Goniometer Modes & Notch Polish
 
 ### Fixed & Added — Zero Gain-Spike Multi-Window DSP Lock, Single-Space Strip Window, 5 Frequency-Aware Goniometer Modes, Modular Dock Icon, Waveform Quick Dropdown & Upgraded MacBook Camera Notch
 - **Zero Microsecond Loud Gain Spike (Strip / Settings / Notch):** Locked CoreAudio `POST /api/dsp/update` strictly to the authoritative Main Window (`VIEW_MODE === 'main'`); secondary windows now sync user edits via `BroadcastChannel` without ever sending stale `0 dB` headroom frames on open or settings toggle.
@@ -133,7 +149,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.7] — 2026-12-20
+## [v1.3.7] — 2026-12-20 — MacBook Camera Notch Dynamic Studio Island
 
 ### Added & Fixed — MacBook Camera Notch Dynamic Studio Island, Draggable Settings Window & Main Window Toggle Upgrades
 - **MacBook Camera Notch — Dynamic Studio Island (`?view=notch`):**
@@ -149,7 +165,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.6] — 2026-12-20
+## [v1.3.6] — 2026-12-20 — 3 Independent Native Windows & Direct Tap Output Fix
 
 ### Added & Fixed — 3 Independent Native Windows (Main + Strip + Settings) & Direct Tap Auto-Physical Output Fix
 - **3 Independent Native macOS Windows (View Main + Strip Simultaneously!):**
@@ -161,7 +177,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.5] — 2026-12-20
+## [v1.3.5] — 2026-12-20 — 8 HD Waveform Shapes, 5 FFT Styles & Option 01 Settings
 
 ### Added & Fixed — FlatLine Pro HD 60 FPS Audio-Rate Waveform (8 Shapes), Vertical Output Meters, 5 FFT Styles, Apple-Grouped Option 01 Settings, Option B Tray Menu & Unified Dark Profile Menu
 - **FlatLine Pro HD 60 FPS Audio-Rate Waveform (8 Mastering & Mixing Shapes):**
@@ -179,7 +195,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.4] — 2026-12-19
+## [v1.3.4] — 2026-12-19 — Pink-Compensated RGB Waveform & Zero-Flash Resize
 
 ### Fixed & Added — Balanced Pink-Compensated RGB Waveform, 60 FPS Continuous Interpolation, Zero-Flash Resize, LUFS Goniometer AGC, Per-Module Shortcuts & Tight Strip Menu
 - **Balanced Pink-Noise Compensated Waveform RGB:** Added `+4.5 dB/oct` pink-noise slope compensation (`(f / 1000)^1.45`) before summing Linear LR4 crossover bands so Red (Low), Green (Mid), and Blue (High) sit on equal visual footing instead of bass dominating red.
@@ -191,7 +207,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.3] — 2026-12-19
+## [v1.3.3] — 2026-12-19 — Spectral Core RGB, Per-Module Colors & Two-Pane Menu
 
 ### Added — FlatLine Pro Spectral Core RGB, Per-Module Colors, LUFS Baseline, Waveform Upgrades & Custom Floating Two-Pane Menu
 - **FlatLine Pro True Spectral Core RGB (Linear LR4 Crossover):** Upgraded multi-band coloring from log-dB averages to true **4th-order Linkwitz-Riley (`LR4`) linear RMS power integration** (`240 Hz` / `2.4 kHz`) with dominant transient peak halo, linear RMS tonal body, and high-frequency air core.
@@ -206,7 +222,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.2] — 2026-12-19
+## [v1.3.2] — 2026-12-19 — True Additive RGB & 4 Studio Debug Modules
 
 ### Added & Fixed — Option A True Additive RGB, 4 Pro Debug Modules, Grouped Minimal Strip Menu & Pinned Actions Fix
 - **Option A — True Additive RGB (Serato / MiniMeters):** Replaced green-heavy 1D centroid RGB with true 3-channel additive mixing (`R = Low`, `G = Mid × 0.76` Rec.709 luminance tamed, `B = High × 1.48` pink-slope compensated) so simultaneous Bass + Air blends cleanly into vivid **Magenta/Violet** instead of green.
@@ -220,7 +236,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.1] — 2026-12-19
+## [v1.3.1] — 2026-12-19 — Elastic Per-Module Resizing & 8 Color Modes
 
 ### Added — Elastic Per-Module Resizing, Vertical Strip Scaling & 8 Pro Meter Color Modes
 - **Per-Module Resize Handles (`⋮`) + Automatic Strip Window Following:** Drag the right edge of **EQ Preview**, **32-Band RTA**, **Scrolling Waveform** (stretch up to `760 px`!), or **Output Meter** directly—the native macOS Strip Window automatically expands/contracts in lockstep with zero empty gaps. Double-click any handle to reset.
@@ -234,7 +250,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.3.0] — 2026-12-19
+## [v1.3.0] — 2026-12-19 — Modular Pro Metering Strip Window & RMS FFT
 
 ### Added — Modular Pro Metering Strip Window, Native Strip Menus & Studio RMS FFT Engine
 - **Modular Strip Window (`⊞` Shortcut + Dedicated Settings Panel):**
@@ -253,7 +269,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.2.1] — 2026-12-19
+## [v1.2.1] — 2026-12-19 — Strip Window FFT Fix & Zero-Jitter Sliders
 
 ### Fixed — Strip Window FFT, Final-Result-Only Graph, Locked Size & Static Zero-Jitter Sliders
 - **Fixed Inverted FFT in Strip Window:** Updated `_drawWebSpectrum`, `_drawSystemSpectrum`, and peak-hold renderers to use compact Strip padding instead of full-window padding so live FFT rises cleanly upward from the bottom edge.
@@ -264,7 +280,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.2.0] — 2026-12-19
+## [v1.2.0] — 2026-12-19 — Floating Strip Window Mode & Smooth Sliders
 
 ### Added — Strip Window Mode, Butter-Smooth Sliders & Click-to-Edit Numeric Readouts
 - **Strip Window Mode (`◳`, `⌘⇧M`, Menu Bar Tray, or Yellow Minimize):**
@@ -279,14 +295,14 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.1.6] — 2026-12-19
+## [v1.1.6] — 2026-12-19 — Twin Analog Stereo VU Needle Meters
 
 ### Refined
 - **Stereo Twin Analog VU Needle Meters (`[ L ] [ R ]`):** Replaced the single VU arc with two precision side-by-side stereo analog VU windows matched to FlatLine Reference's Liquid Glass aesthetic—complete with polar-aligned radial ticks (`-20`, `-7`, `0`, `+3`), red overload arcs, and cleanly clipped needles whose pivots sit below the bezel so nothing ever pokes outside the meter.
 
 ---
 
-## [v1.1.5] — 2026-12-19
+## [v1.1.5] — 2026-12-19 — Analog VU, Phase Response Overlay & Focus Mode
 
 ### Added & Refined — Analog VU Needle Meter, Phase Focus Mode, FFT Dropdown & Spotlight Fix
 - **Analog VU Needle Meter (`VU+TP`):** Upgraded `Analog VU + True Peak` into a compact dual-needle analog VU dial (`-20` to `+3 VU` with red overload arc & `300 ms` ballistics), while `True Peak (dBTP)` and `Momentary LUFS (R128)` continue using sleek horizontal stereo bars.
@@ -299,7 +315,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.1.4] — 2026-12-18
+## [v1.1.4] — 2026-12-18 — Mode Visibility Fix & Floating Undo/Redo Capsule
 
 ### Fixed
 - **Fixed Standalone / System Mode Visibility & Small-Window Gap Bug:** Fixed a CSS specificity override where both `Standalone` (`Play`, `Reference Groove`, `Load…`) and `System macOS` controls appeared simultaneously and stretched on narrow windows. `Play / Reference Groove / Load…` now appear strictly in `Standalone` mode with zero empty gaps at any window width.
@@ -308,7 +324,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.1.3] — 2026-12-18
+## [v1.1.3] — 2026-12-18 — Unified Single-Row Dock & Emerald Direct Tap Pill
 
 ### Refined — Option 01 Unified Scrollable Bottom Dock & Emerald Direct Tap Live Pill
 - **Unified Single-Row Horizontally Scrollable Bottom Dock:** Merged the Parametric EQ numbered band dots (`1`, `2`, `3`…), `+ Band`, `Clear`, `↶ ↷ A`, and `Save` right into the floating bottom glass dock.
@@ -317,7 +333,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.1.2] — 2026-12-18
+## [v1.1.2] — 2026-12-18 — True-Center Island & Borderless Liquid Glass
 
 ### Refined — True Centering, Borderless Liquid Glass & Option 01 Single-Row Dock
 - **True 50% Centered Top Architecture:** Centered the Dynamic-Island Signal Pill dead-center in the window (`1fr auto 1fr`) and centered the Phase / Layers / FFT / Scale pill directly beneath it.
@@ -327,7 +343,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.1.1] — 2026-12-18
+## [v1.1.1] — 2026-12-18 — Effortless Drag/Resize & Unified Launch Intro
 
 ### Polished
 - **Effortless Window Moving & Resizing:** Restored full empty-area window dragging across the top bar, inset the EQ canvas cleanly (`10px`) from the window bezel so macOS resize edges are effortless to grab, and removed the stray inner graph border line behind the traffic lights.
@@ -336,7 +352,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.1.0] — 2026-12-18
+## [v1.1.0] — 2026-12-18 — Horizon Canvas Full-Bleed Redesign
 
 ### Major Redesign — Horizon Canvas Interface · Industry-Standard Metering · Apple HIG Dock Icons
 - **Horizon Canvas Architectural Redesign:**
@@ -354,7 +370,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.0.6] — 2026-12-18
+## [v1.0.6] — 2026-12-18 — Polished Audio Routing & DSP Stability
 
 ### Fixed & Added — Studio Polish, Menu Bar Tray, Undo/Redo, A/B Compare & Profile Importer
 - **Fixed Settings Sidebar Layout Across All Window Sizes:** Kept the Settings navigation pinned cleanly on the left sidebar even when resizing the window narrow—eliminating the tall horizontal header bug.
@@ -366,7 +382,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.0.5] — 2026-12-17
+## [v1.0.5] — 2026-12-17 — Preset Library & Calibration Refinements
 
 ### Added
 - **Minimal Launch Introduction Screen:** Greets the user on app startup with a 1-sentence studio introduction and **`by DHI`** signature before smoothly fading into the EQ console (click or press any key to enter immediately).
@@ -374,7 +390,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.0.4] — 2026-12-17
+## [v1.0.4] — 2026-12-17 — AutoEq Search & Parametric EQ Workflow
 
 ### Added & Upgraded — Liquid Glass macOS Window · Auto-Hide Chrome · 5-Tab Settings · Unified SF Pro
 - **Native macOS Liquid Glass Window (`NSVisualEffectView`):**
@@ -395,7 +411,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.0.3] — 2026-12-17
+## [v1.0.3] — 2026-12-17 — macOS Native Shell & System Audio Setup
 
 ### Upgraded — Mastering DSP Engine v2 (Uncompressed · Analog-Matched · 3 Phase Modes)
 - **Removed Always-On Limiter / Zero Compression:** Pure 64-bit floating-point path across Direct Tap, Manual CoreAudio, and Standalone Web Audio—100% preserved transient punch and zero dynamic pumping.
@@ -410,7 +426,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.0.2] — 2026-12-17
+## [v1.0.2] — 2026-12-17 — Headphone Calibration Engine Tuning
 
 ### Added
 - **Moondrop NiceBuds Studio Calibration Profiles (3 Measured Variants):**
@@ -422,7 +438,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.0.1] — 2026-12-17
+## [v1.0.1] — 2026-12-17 — Early Stability & UI Fixes
 
 ### Changed
 - **New Minimalist "Stealth Reference" App Icon (Option 6)** with live **Dynamic Dark / Light Mode Dock Icon**:
@@ -431,7 +447,7 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
-## [v1.0.0] — 2026-12-17
+## [v1.0.0] — 2026-12-17 — Initial FlatLine Reference Release
 
 ### Added
 - **Standalone macOS App (`FlatLine Reference.app`) & `.pkg` Installer**

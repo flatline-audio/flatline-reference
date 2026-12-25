@@ -129,6 +129,9 @@ function collectActiveSections(state, fs) {
     }
   }
   const customSections = state.customEqEnabled ? filtersToSections(state.customBands, 1.0, fs) : [];
+  if (!state.masterBypass && state.translationFilters?.length > 0) {
+    customSections.push(...filtersToSections(state.translationFilters, 1.0, fs));
+  }
   return { wet, calSections, customSections };
 }
 

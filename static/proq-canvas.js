@@ -9,6 +9,13 @@ const FREQ_TICKS = [
   [20, '20'], [30, '30'], [50, '50'], [100, '100'], [200, '200'],
   [500, '500'], [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k'], [20000, '20k'],
 ];
+const REFERENCE_DELTA_CURVES = {
+  pink_master: (hz) => Math.log2(hz / 1000) * -1.15,
+  modern_pop: (hz) => (hz < 120 ? 2.4 : hz < 400 ? 0.5 : hz < 2500 ? -0.6 : 1.8) + Math.log2(hz / 1000) * -0.9,
+  edm_club: (hz) => (hz < 100 ? 3.8 : hz < 500 ? -0.8 : hz < 4000 ? -0.5 : 2.2) + Math.log2(hz / 1000) * -0.8,
+  acoustic: (hz) => (hz < 80 ? -1.0 : hz < 600 ? 0.8 : hz < 3000 ? 0.2 : -0.6) + Math.log2(hz / 1000) * -1.25,
+};
+const DELTA_BANDS = [60, 125, 250, 500, 1000, 2200, 4800, 10000];
 
 export function formatFreq(hz) {
   return hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz` : `${Math.round(hz)} Hz`;
@@ -38,6 +45,7 @@ export class ProQCanvas {
     this._rect = null;
     this._dragRafId = 0;
     this._pendingDrag = null;
+    this._deltaHotspots = [];
     if (!this.compactMode) this._bindEvents();
     this.resize();
   }
@@ -110,8 +118,13 @@ export class ProQCanvas {
       if (e.button === 2) return;
       this._rect = this.canvas.getBoundingClientRect();
       const { x, y } = this._coords(e, true), hit = this._hitTestBand(x, y);
-      if (hit) { this.draggingBandId = hit.id; this.canvas.setPointerCapture(e.pointerId); }
-      this.cb.onSelectBand(hit ? hit.id : null);
+      if (hit) { this.draggingBandId = hit.id; this.canvas.setPointerCapture(e.pointerId); this.cb.onSelectBand(hit.id); return; }
+      const hs = (this._deltaHotspots || []).find((h) => x >= h.bx && x <= h.bx + h.bw && y >= h.by && y <= h.by + h.bh);
+      if (hs && this.cb.onAddBand) {
+        this.cb.onAddBand({ type: 'bell', freq: hs.freq, gain: Number(Math.max(-12, Math.min(12, -hs.delta * 0.7)).toFixed(1)), q: 1.8, slope: 12 });
+        return;
+      }
+      this.cb.onSelectBand(null);
     });
     this.canvas.addEventListener('pointermove', (e) => {
       const { x, y } = this._coords(e, true);
@@ -411,6 +424,52 @@ export class ProQCanvas {
       const lblY = Math.max(PAD.top + 14, Math.min(this.height - PAD.bottom - 14, yA + (yB - yA) * 0.14 - 8));
       ctx.fillText(slope === 0 ? 'Tilt Flat (0 dB/oct)' : `Tilt ${slope.toFixed(1)} dB/oct`, this.freqToX(32), lblY);
       ctx.restore();
+    }
+
+    // Click-to-Fix Reference Delta EQ Overlay
+    this._deltaHotspots = [];
+    const deltaFn = state.deltaTargetMode && REFERENCE_DELTA_CURVES[state.deltaTargetMode];
+    const liveBins = telemetry?.mode === 'standalone' && telemetry.active ? this._smoothWebPost : (telemetry?.mode === 'system' && telemetry.running ? this._smoothSysBins : null);
+    if (deltaFn && liveBins?.length >= 32) {
+      const binHz = (i) => Math.pow(10, LOG_MIN + (i / (liveBins.length - 1)) * (LOG_MAX - LOG_MIN));
+      const sampleAt = (hz) => {
+        const u = Math.max(0, Math.min(1, (Math.log10(hz) - LOG_MIN) / (LOG_MAX - LOG_MIN)));
+        return liveBins[Math.round(u * (liveBins.length - 1))] ?? -90;
+      };
+      const refAt1k = sampleAt(1000) - deltaFn(1000);
+      if (refAt1k > -68) {
+        const mapSpecY = (db) => {
+          const norm = Math.max(0, Math.min(1, (db + 90) / 90));
+          return this.height - p.bottom - norm * (this.height - p.top - p.bottom);
+        };
+        ctx.save();
+        ctx.strokeStyle = '#38bdf8'; ctx.globalAlpha = 0.6; ctx.lineWidth = 1.4; ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        for (let i = 0; i < PLOT_FREQS.length; i += 2) {
+          const hz = PLOT_FREQS[i], x = this.freqToX(hz), y = mapSpecY(refAt1k + deltaFn(hz));
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.stroke(); ctx.setLineDash([]);
+        const candidates = DELTA_BANDS.map((freq) => {
+          const cur = sampleAt(freq), tgt = refAt1k + deltaFn(freq), delta = cur - tgt;
+          return { freq, delta, y: mapSpecY(cur), x: this.freqToX(freq) };
+        }).filter((d) => Math.abs(d.delta) > 3.5 && sampleAt(d.freq) > -68)
+          .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 4);
+        ctx.font = `700 9.5px ${c.mono}`;
+        for (const hs of candidates) {
+          const isHot = hs.delta > 0, col = isHot ? '#fb7185' : '#38bdf8';
+          const lbl = `${hs.freq >= 1000 ? `${(hs.freq / 1000).toFixed(1)}k` : hs.freq} ${isHot ? '+' : ''}${hs.delta.toFixed(1)} · Fix`;
+          const bw = ctx.measureText(lbl).width + 12, bh = 18;
+          const bx = Math.max(p.left + 4, Math.min(this.width - p.right - bw - 4, hs.x - bw * 0.5));
+          const by = Math.max(p.top + 6, Math.min(this.height - p.bottom - bh - 6, hs.y - 24));
+          this._deltaHotspots.push({ bx, by, bw, bh, freq: hs.freq, delta: hs.delta });
+          ctx.fillStyle = 'rgba(10, 14, 22, 0.9)'; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.globalAlpha = 0.95;
+          ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 999); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+          ctx.fillText(lbl, bx + 6, by + bh * 0.5 + 0.5);
+        }
+        ctx.restore();
+      }
     }
 
     // Active Band Individual Fill
