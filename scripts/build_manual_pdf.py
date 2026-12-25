@@ -170,41 +170,75 @@ def detect_default_version() -> str:
 
 
 def sync_revision_history_from_changelog(body_md: str, target_version: str) -> str:
-    """Refresh Section 1.3 Revision History table directly from CHANGELOG.md (newest 12 releases)."""
+    """Refresh Section 1.3 Revision History table with every release from CHANGELOG.md."""
     if not CHANGELOG_PATH.exists():
         return body_md
     cl = CHANGELOG_PATH.read_text(encoding="utf-8")
-    matches = list(re.finditer(r"^## \[v?([^\]]+)\]\s*[—-]\s*(\d{4}-\d{2}-\d{2})\s*$", cl, re.M))
+    matches = list(re.finditer(r"^## \[v?([^\]]+)\]\s*[—-]\s*(\d{4}-\d{2}-\d{2})(?:\s*[—-]\s*(.+?))?\s*$", cl, re.M))
     if not matches:
         return body_md
     rows = []
-    for idx, m in enumerate(matches[:14]):
+    for idx, m in enumerate(matches):
         ver, date = m.group(1).strip(), m.group(2).strip()
+        headline = (m.group(3) or "").strip()
         end = matches[idx + 1].start() if idx + 1 < len(matches) else len(cl)
         chunk = cl[m.end() : end]
-        summary = ""
-        hm = re.search(r"^###\s+(.+)$", chunk, re.M)
-        if hm:
-            summary = re.sub(r"\s+", " ", hm.group(1).strip())
-        else:
-            bm = re.search(r"^-\s+\*\*(.+?)\*\*:?\s*(.*)$", chunk, re.M)
-            if bm:
-                summary = f"{bm.group(1)} {bm.group(2)}".strip()
+        summary = headline
+        if not summary:
+            hm = re.search(r"^###\s+(.+)$", chunk, re.M)
+            if hm:
+                summary = re.sub(r"\s+", " ", hm.group(1).strip())
+            else:
+                bm = re.search(r"^-\s+\*\*(.+?)\*\*:?\s*(.*)$", chunk, re.M)
+                if bm:
+                    summary = f"{bm.group(1)} {bm.group(2)}".strip()
         summary = summary.replace("|", "\\|")
         ver_fmt = f"**`v{ver}`**" if idx == 0 else f"`v{ver}`"
         date_fmt = f"**{date}**" if idx == 0 else date
         sum_fmt = f"**{summary}**" if idx == 0 else summary
         rows.append(f"| {ver_fmt} | {date_fmt} | {sum_fmt} |")
-    if len(matches) > 14:
-        oldest_m = matches[-1]
-        rows.append(f"| `v{oldest_m.group(1)}`–`v{matches[14].group(1)}` | {oldest_m.group(2)} – {matches[14].group(2)} | Earlier studio releases archived in `CHANGELOG.md`. |")
-    table = "| Version | Date | Key Engineering Changes |\n| --- | --- | --- |\n" + "\n".join(rows) + "\n"
+    table = "| Version | Date | Update Headline / Key Changes |\n| --- | --- | --- |\n" + "\n".join(rows) + "\n"
     return re.sub(
         r"(### 1\.3 Revision History\s*\n\n)\|[^\n]+\n\|[^\n]+\n(?:\|[^\n]+\n)+",
         lambda m: m.group(1) + table,
         body_md,
         count=1,
     )
+
+
+def build_release_archive_section() -> str:
+    """Build complete Section 9 release archive directly from CHANGELOG.md."""
+    if not CHANGELOG_PATH.exists():
+        return ""
+    cl = CHANGELOG_PATH.read_text(encoding="utf-8")
+    matches = list(re.finditer(r"^## \[v?([^\]]+)\]\s*[—-]\s*(\d{4}-\d{2}-\d{2})(?:\s*[—-]\s*(.+?))?\s*$", cl, re.M))
+    if not matches:
+        return ""
+    parts = [
+        "\n\n---\n\n## 9. Complete Release Archive (Auto-Synced from CHANGELOG.md)\n",
+        "> This chapter is automatically regenerated from `CHANGELOG.md` on every `./build_app.sh` run so every release headline and bullet-point summary is permanently archived inside the bundled PDF manual.\n",
+    ]
+    for idx, m in enumerate(matches):
+        ver, date = m.group(1).strip(), m.group(2).strip()
+        headline = (m.group(3) or "").strip()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(cl)
+        chunk = cl[m.end() : end].strip()
+        title = f"### v{ver} — {date}" + (f" · {headline}" if headline else "")
+        # Keep top-level bullets and compact subheaders so archive stays readable in PDF
+        kept_lines = []
+        for ln in chunk.splitlines():
+            s = ln.strip()
+            if s == "---":
+                continue
+            if s.startswith("### "):
+                kept_lines.append(f"**{s[4:].strip()}**\n")
+            elif s.startswith("- "):
+                kept_lines.append(ln)
+            elif s.startswith("  - "):
+                kept_lines.append(ln)
+        if kept_lines:
+            parts.append(title + "\n\n" + "\n".join(kept_lines) + "\n")
+    return "\n".join(parts)
 
 
 def render_mermaid_cached(code: str, idx: int) -> pathlib.Path:
@@ -253,6 +287,7 @@ def build_html(version: str, commit: str, iso_date: str, pretty_date: str) -> st
         body_md,
     )
     body_md = sync_revision_history_from_changelog(body_md, version)
+    body_md += build_release_archive_section()
 
     placeholders: dict[str, str] = {}
     mermaid_idx = 0
@@ -340,7 +375,7 @@ def build_html(version: str, commit: str, iso_date: str, pretty_date: str) -> st
     size: A4;
     margin: 22mm 14mm 20mm 14mm;
     @top-left {{
-      content: "FLATLINE REFERENCE STUDIO — INDUSTRIAL DSP MANUAL";
+      content: "FLATLINE PRO — INDUSTRIAL DSP MANUAL";
       font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
       font-size: 7.2pt; font-weight: 600; letter-spacing: 0.08em; color: #64748b;
       border-bottom: 0.6pt solid #cbd5e1; padding-bottom: 3pt; margin-bottom: 8pt; width: 100%;

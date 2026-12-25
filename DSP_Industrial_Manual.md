@@ -2,8 +2,8 @@
 
 > **Document Classification:** Technical Reference, System Architecture & Operator Manual  
 > **System Under Documentation:** FlatLine Pro (`com.flatlinereference.studio`)  
-> **Release Baseline:** `v1.3.9` (Git `2cf82e3`, Tag `v1.3.9`)  
-> **Effective Date:** 2026-12-22
+> **Release Baseline:** `v1.3.17` (Git `a0e6c6f`, Tag `v1.3.17`)  
+> **Effective Date:** 2026-12-25
 
 ---
 
@@ -31,10 +31,10 @@
 | **System Name** | FlatLine Pro |
 | **Bundle Identifier** | `com.flatlinereference.studio` |
 | **Package Identifier** | `com.flatlinereference.studio.pkg` |
-| **Software Version** | `1.3.9` (`CFBundleShortVersionString` / `CFBundleVersion`) |
-| **Source Commit / Tag** | `2cf82e3` / `v1.3.9` |
+| **Software Version** | `1.3.17` (`CFBundleShortVersionString` / `CFBundleVersion`) |
+| **Source Commit / Tag** | `a0e6c6f` / `v1.3.17` |
 | **Target Platform** | macOS 14.2+ (`arm64-apple-macosx14.2`, Apple Silicon) + Chromium/WebKit Browser |
-| **Release Date** | 2026-12-22 |
+| **Release Date** | 2026-12-25 |
 | **Repository** | `https://github.com/flatline-audio/flatline-reference` |
 | **Authoring Format** | GitHub-Flavored Markdown with Mermaid Diagrams & KaTeX Equations (PDF-ready) |
 
@@ -375,7 +375,10 @@ $$\text{TP} = \max\!\left(|p_1|, |p_2|, \max_{t \in \{0.25, 0.5, 0.75\}} \big|((
   - **32-band IEC 61260 RTA:** `20 Hz–20 kHz`, half-band factor `1.122462` ($2^{1/6}$), clamped `[-90.0, 0.0] dB`.
 - **M/S Goniometer Pairs (`vec`):** 32 stereo `[L, R]` pairs decimated (`step = 8`) from the most recent `256` samples.
 - **HD Waveform Slices (`wf_slices`):** 12 audio-rate slices × 128 samples (`1,536` samples = `32 ms` @ 48 kHz), each `[minL, maxL, rmsL, minR, maxR, rmsR]` rounded to `0.001`.
-- **Lock-Minimized 60 Hz Telemetry:** `fftRing`, `fftRingL`, `fftRingR` are copied chronologically into preallocated scratch arrays (`ringCopy*`, `fftReal*`, `fftImag*`) under `os_unfair_lock`; all FFT, vectorscope, and waveform math executes **outside the lock** on serial queue `com.flatline.telemetry` at `1/60`s (`leeway: 2 ms`).
+- **Lock-Free Real-Time Audio→UI Pipeline (`v1.3.15`):** `FlatLineTap.swift` replaces blocking `os_unfair_lock_lock` inside `processBlock` with a non-blocking `os_unfair_lock_trylock(&cfgLock)` config mailbox and double-buffered `ScalarSnapshot` (`OSMemoryBarrier()`), while `dsp.py` (`SystemAudioEngine`) swaps DSP parameters via an atomic immutable tuple `_active_cfg`. Zero mutex stalls or XRuns occur during heavy EQ drags.
+- **Zero-Latency Silence Throttle & `12 Hz` Numeric Readout Throttle (`v1.3.15`):** When output remains `< -70 dBFS` for 180 consecutive ticks (~3 s), `FlatLineTap` drops telemetry from `60 Hz → 5 Hz` and wakes in `< 16 ms` on the first audio sample. On the UI side, numeric text labels (`LUFS`, `dBTP`, `PLR`, `CORR`, `LAT`, `LOAD`, `IN/OUT dB`) throttle to `~12 Hz` (`85 ms`) while all bars, needles, and canvases stay at native `60/120 Hz` (DPR capped at `1.5×`, redundant CSS `backdrop-filter` disabled on native `NSVisualEffectView` windows).
+- **Preallocated Typed-Array Rings & Background Space Ingestion (`v1.3.15` & `v1.3.17`):** `WaveformCanvas` uses a `16,384`-sample flat typed-array ring (`Float64Array`/`Float32Array`/`Uint8Array`) and `SpectrogramCanvas` uses a `1,024`-frame raw dB typed-array ring (`Float32Array` + `Float64Array`). Both continue lightweight data-only `ingest()` when `document.hidden` (zero GPU draw while on other Desktop Spaces) and recolor 100% of visible history in one frame with zero split seam.
+- **Mono Check Summing (`v1.3.13`):** Zero-allocation `(L + R) * 0.5` mono fold-down is supported identically across `FlatLineTap.swift`, `dsp.py`, and `static/dsp-web.js` (`⌃⌥M`).
 
 ### 3.6 Buffer Sizes, Sample Rates & Latency Formulas
 
@@ -468,9 +471,12 @@ python3 -m venv .venv
 | URL Query View | Native Container | Purpose | Telemetry / Loop Behavior |
 | --- | --- | --- | --- |
 | `?view=main` | `NSWindow` (`1380×860`, min `780×560`) | Full calibration studio, Pro-Q EQ canvas, dock, Spotlight | **Authoritative DSP**, WS + 60fps `rAF` + 6s hot-plug monitor (pauses when hidden) |
-| `?view=strip` | `NSWindow` (`min 460×68`, `max height 280`, single Space) | Floating modular analyzer & metering bar | WS + 60fps `rAF`, reads `BroadcastChannel` standalone telemetry |
-| `?view=settings` | `NSWindow` (`780×580`, min `640×460`, max `1040×820`) | Draggable 6-tab configuration window | **Zero WS / Zero `rAF` / Zero hot-plug polling**; writes `localStorage` |
-| `?view=notch` | Borderless `NSPanel` (`mainMenuWindow + 3`, all Spaces) | MacBook camera-notch Dynamic Studio Island | WS + 60fps `rAF` (renders active module only when expanded) |
+| `?view=strip` | `NSWindow` (`min 460×68`, `max height 720`, single Space) | **Adaptive Metering Window** (Strip `≤180 px` ↔ Full Workstation `>180 px`) | WS + 60fps `rAF` (background ring `ingest()` on other Spaces), reads `BroadcastChannel` standalone telemetry |
+| `?view=settings` | `NSWindow` (`780×580`, min `640×460`, max `1040×820`) | Draggable 6-tab configuration window (destroyed on close) | **Zero WS / Zero `rAF` / Zero hot-plug polling**; writes `localStorage` |
+| `?view=notch` | Borderless `NSPanel` (`NotchHoverContainerView`, all Spaces) | MacBook camera-notch **Dynamic Studio Island** | WS + 60fps `rAF` (pauses in collapsed `Stealth`; skips meter canvas in `Now Playing Only`) |
+| Menu Bar Popover | Borderless `NSPanel` (`304×382`, SF Pro Text) | Quick tray controls + Profile/Preset switcher | Zero polling; synced live via `syncTray` & `⌃⌥B`/`⌃⌥M`/`⌃⌥A` Carbon hotkeys |
+
+*Single-Instance Launch Guard (`v1.3.15`):* Launching a second copy checks `NSRunningApplication.runningApplications(withBundleIdentifier:)` and activates the existing instance instead of colliding over CoreAudio or local ports.
 
 ### 5.2 Main Studio, Calibration & EQ Controls
 
@@ -493,7 +499,12 @@ python3 -m venv .venv
 | `#settings-phase-overlay-switch` | `phaseOverlayEnabled` | `false` | `true` / `false` | bool | Renders live `-180°` to `+180°` phase shift curve (cached by `_dspRev`). |
 | `#settings-slope-switch` / `#settings-slope-select` | `tonalSlopeEnabled` / `tonalSlopeDbOct` | `false` / `-4.5` | `-3`, `-4.5`, `0` | `dB/oct` | Overlays mastering tonal-balance tilt reference guide. |
 | `#eq-undo-btn` / `#eq-redo-btn` | `eqUndoStack` / `eqRedoStack` | `[]` | History stack | — | Undo/Redo custom EQ band edits (`⌘Z` / `⌘⇧Z`). |
-| `#eq-ab-btn` | `abActive` | `'A'` | `'A'`, `'B'` | slot | Instant A/B comparison of two independent custom EQ band sets. |
+| `#eq-ab-btn` | `abActive` | `'A'` | `'A'`, `'B'` | slot | Instant A/B comparison of two independent custom EQ band sets (`⌃⌥A`). |
+| `#delta-target-select` | `deltaTargetMode` | `'off'` | `off`, `pink_master`, `modern_pop`, `edm_club`, `acoustic` | enum | **Click-to-Fix Reference Delta EQ:** overlays reference balance curve & clickable correction hotspot badges on `ProQCanvas`. |
+| `#settings-eco-mode-switch` | `ecoMode` | `false` | `true` / `false` | bool | Low-Power / Eco Mode (`30 fps`, `15 Hz` idle notch, blur off; 64-bit DSP untouched). |
+| `#settings-autoswitch-switch` | `autoSwitchDevice` | `true` | `true` / `false` | bool | Restores bound profile/target/phase per CoreAudio output UID and auto-follows `FlatLineTap`. |
+| `#settings-excluded-apps-list` | `excludedApps` | `[]` | Running app PIDs | list | **Per-App Direct Tap Bypass** via `CATapDescription` (`--exclude-pids`). |
+| Menu Bar / Radar `MONO` | `monoCheck` | `false` | `true` / `false` | bool | Sums L+R to mono across all DSP engines (`⌃⌥M`). |
 
 ### 5.3 Parametric EQ Band Inspector Controls
 
@@ -508,26 +519,31 @@ python3 -m venv .venv
 | `#insp-power-btn` | `enabled` | `true` | `true` / `false` | bool | Enables/bypasses individual band (also right-click node). |
 | `#insp-delete-btn` | — | — | — | — | Deletes selected band (also `Backspace` / `Delete`). |
 
-### 5.4 Strip Metering Modules (14 Modules)
+### 5.4 Adaptive Metering Window Modules (17 Modules + 4 Presets)
+
+Renamed from *Strip Window* to **Metering Window** (`v1.3.17`) with a new **Mini 3-Bar Level Meter + Peak Line** toggle icon on the Main Window and Notch. Resizing height past `180 px` (up to `640 px` drag / `720 px` native clamp) seamlessly morphs the compact horizontal **Strip** into a multi-row **Full Metering Workstation** with 4 one-click presets (`#strip-preset-sel`: **Compact Strip** `84 px`, **Mastering** `348 px`, **Mixing** `332 px`, **Transient Lab** `304 px`). Every idle module supports horizontal page scrolling (`Option+Scroll` preserves inline tuning) and protected `⋮⋮` drag-to-reorder persistence (`flatline_strip_order_v1`).
 
 | Module ID (`data-strip-mod`) | Category | Default | Stretch | Width Min / Def / Max (px) | Algorithm & Inline Controls |
 | --- | --- | :---: | :---: | :---: | --- |
 | `eq` | Analyzers | **ON** | Yes | `100 / 162 / 640` | Compact Reference EQ preview (`#strip-eq-scale-chip`: `±12 / ±18 / ±24 dB`). |
 | `rta` | Analyzers | **ON** | Yes | `110 / 170 / 720` | 32-band IEC 61260 RTA (`#strip-rta-style-chip`, `#strip-rta-speed-chip`, dblclick clears peaks). |
-| `spectrogram` | Analyzers | OFF | Yes | `120 / 180 / 760` | Offscreen scrolling waterfall (`#strip-spec-color-chip`, scroll adjusts floor `-60..-90 dB`). |
-| `goniometer` | Stereo | OFF | **Yes** | **`72 / 110 / 360`** | **Drag-resizable** 5-mode M/S Lissajous (`#strip-gonio-mode-chip`, `#strip-gonio-agc-chip`, scroll trims gain, dblclick resets to `110 px` / AGC). |
+| `spectrogram` | Analyzers | OFF | Yes | `120 / 180 / 760` | Raw-ring scrolling waterfall with **5 visual styles** (`hd_crisp`, `soft_blur`, `contour`, `peak_heat`, `tiled`), **Waveform speed link**, instant full-history recolor & `⌥+Scroll` floor `-60..-90 dB`. |
+| `goniometer` | Stereo | OFF | **Yes** | **`72 / 110 / 460`** | **True proportional** drag-resizable 5-mode M/S Lissajous (`#strip-gonio-mode-chip`, `#strip-gonio-agc-chip`, `⌥+Scroll` gain, dblclick resets to AGC). |
 | `pan_field` | Stereo | OFF | Yes | `110 / 160 / 520` | Per-band L↔R balance & width (`#strip-pan-hold-chip`, dblclick clears drift hold). |
-| `waveform` | Analyzers | OFF | Yes | `140 / 260 / 1600` | 60fps audio-rate HD waveform (`#strip-wf-shape-sel`, `− / 0dB / +` trim, zoom chip, `L·R / M·S / M` chip, `⌥+Scroll` trim). |
+| `waveform` | Analyzers | OFF | Yes | `140 / 260 / 1600` | 60fps typed-array HD waveform with **instant full-history recolor**, `#strip-wf-shape-sel`, `− / 0dB / +` trim, zoom chip, `L·R / M·S / M` chip, `⌥+Scroll` trim. |
 | `impulse` | Metering | OFF | Yes | `110 / 160 / 520` | Causal vs Linear-Phase FIR impulse debugger (click cycles Phase Engine). |
 | `meter` | Metering | **ON** | No | `148 / 176 / 320` | Twin Analog VU or Vertical 4× dBTP / LUFS (`#strip-meter-tag`, `#strip-lufs-base-chip`, `#strip-clip-btn`). |
 | `loudness` | Metering | OFF | No | fixed (`~156`) | Simultaneous Momentary LUFS, 4× dBTP, and PLR (`maxTp - lufs`). |
+| `macro_lufs` | Metering | OFF | Yes | `160 / 220 / 760` | **Macro-Dynamics LUFS + PSR Timeline:** 45 s scrolling Short-Term LUFS, `PSR` compression flags (amber `<6`, crimson clip), and `LRA`. |
+| `stereo_radar` | Stereo | OFF | Yes | `150 / 186 / 520` | **3-Band Stereo Width & Sub-Phase Safety Radar:** Sub/Mid/Air spread bars, phase correlation warning (`< +0.15`), and 1-click **MONO** check button. |
 | `corr` | Stereo | **ON** | No | fixed (`~96`) | Pearson stereo phase correlation (`-1.00` to `+1.00`) dot & numeric readout. |
 | `controls` | Controls | OFF | No | fixed (`~168`) | Inline Dry/Wet Mix (`0–100%`) & Output Trim (`-12..+12 dB`) micro-sliders. |
 | `ab_phase` | Controls | OFF | No | fixed (`~90`) | Instant A/B slot toggle (`#strip-ab-btn`) & Phase cycle (`#strip-phase-btn`). |
 | `target` | Controls | OFF | No | fixed (`~102`) | 1-click target/simulation cycle (`#strip-target-btn`). |
+| `translation` | Controls | OFF | No | fixed (`~164`) | **1-Click Translation Check Matrix:** live voicing across `Flat`, `NS-10`, `Car`, `Phone`, `Club PA`, and `AirPods Pro` without mutating custom EQ bands. |
 | `dsp_hud` | Metering | OFF | No | fixed (`~218`) | Latency (`ms`), Callback CPU Load (`%` + 60-pt sparkline), and XRun counter. |
 
-**Strip Height:** Drag `#strip-height-handle` vertically (`68–200 px`, default `68 px`, double-click resets to `68 px`).
+**Metering Window Height:** Drag `#strip-height-handle` vertically (`68–640 px`, double-click toggles `84 ↔ 340 px`).
 
 ### 5.5 Analyzer Style & Tuning Controls
 
@@ -552,12 +568,18 @@ python3 -m venv .venv
 
 | Element ID | State Key | Default | Range / Options | Unit | Function |
 | --- | --- | --- | --- | --- | --- |
-| `#settings-notch-enable-switch` | `notchEnabled` | `false` | `true` / `false` | bool | Shows/hides native borderless `NSPanel` on notched MacBooks. |
-| `#settings-notch-idle` | `notchIdleMode` | `'ears'` | `ears`, `stealth` | enum | Ambient Ears (5-bar pulse + tag + LUFS) vs invisible Stealth trigger. |
-| `#settings-notch-trigger` | `notchTrigger` | `'hover'` | `hover`, `click` | enum | Interaction mode to expand Dynamic Island (`176 px` tall). |
+| `#settings-notch-enable-switch` | `notchEnabled` | `false` | `true` / `false` | bool | Shows/hides native borderless `NSPanel` (`NotchHoverContainerView`) on notched MacBooks. |
+| `#settings-notch-idle` | `notchIdleMode` | `'ears'` | `ears`, `stealth` | enum | Ambient Ears (icon-only 5-bar left FFT pulse + auto-vanishing right volume bar) vs Stealth. |
+| `#settings-notch-right-idle` | `notchRightIdle` | `'status_dot'` | `status_dot`, `engine_chip`, `stealth` | enum | Right-ear idle display when volume is not changing: **Status Dot + Clip Flash**, **Sample Rate / Engine Chip**, or **Pure Empty Stealth**. |
+| `#settings-notch-trigger` | `notchTrigger` | `'hover'` | `hover`, `click` | enum | Always-active `NSTrackingArea(.activeAlways)` hover trigger or click toggle; click anywhere outside collapses. |
+| `#settings-notch-content-mode` | `notchContentMode` | `'both'` | `both`, `now_playing`, `metering` | enum | Expanded layout: **Both (Now Playing + Meter)**, **Now Playing Only**, or **Metering Module Only**. |
 | `#settings-notch-mod` | `notchModule` | `'waveform'` | `waveform`, `rta`, `spectrogram`, `vu`, `eq`, `goniometer` | enum | Default preview module (rotatable inline via `‹ / ›`). |
-| `#settings-notch-idle-w` | `notchIdleWidth` | `348` | `270–440` (step `4`) | `px` | Width of idle Ambient Ears (+`24 px` for concave shoulders). |
-| `#settings-notch-exp-w` | `notchExpWidth` | `484` | `380–620` (step `4`) | `px` | Width of expanded Dynamic Island (+`24 px` for concave shoulders). |
+| `#settings-notch-vol-osd-switch` | `notchReplaceVolOsd` | `false` | `true` / `false` | bool | Opt-in `CGEventTap` macOS Volume Pop-up replacement (live Accessibility badge + wake/active recovery + DAC pass-through). |
+| `#settings-notch-idle-w` | `notchIdleWidth` | `348` | `270–440` (step `4`) | `px` | Width of fixed-width Ambient Ears (+`24 px` for concave shoulders; zero jitter during volume peeks). |
+| `#settings-notch-exp-w` | `notchExpWidth` | `484` | `360–680` (step `4`) | `px` | Expanded width — also resizable live via either bottom corner drag handle (dblclick resets). |
+| `#settings-notch-exp-h` | `notchExpHeight` | `208` | `136–340` (step `4`) | `px` | Expanded height — also resizable live via bottom edge drag handle (dblclick resets). |
+
+*Now Playing Artwork & Sources (`v1.3.16`):* Fetches cached `96×96` album artwork from Spotify (HTTPS URL) and Apple Music (raw AppleScript bytes) and detects media tabs across Chrome, Arc, Safari, and Brave (YouTube, YouTube Music, Spotify Web, SoundCloud, Tidal, Bandcamp, Twitch, Vimeo, Netflix) with `NX_KEYTYPE` media-key fallback.
 
 ### 5.7 Appearance, Themes & Keyboard Shortcuts
 
@@ -567,7 +589,10 @@ python3 -m venv .venv
 | Shortcut | Action |
 | --- | --- |
 | `⌘ K` | Open/close Spotlight headphone library (closes Strip if active) |
-| `⌘ ⇧ M` | Toggle Strip Metering Module window |
+| `⌘ ⇧ M` | Toggle **Metering Window** (Strip ↔ Full Workstation) |
+| `⌃ ⌥ B` | **Global Hotkey:** Toggle Master Bypass system-wide |
+| `⌃ ⌥ M` | **Global Hotkey:** Toggle L/R Mono Check system-wide |
+| `⌃ ⌥ A` | **Global Hotkey:** Toggle A/B Compare slot system-wide |
 | `⌘ 1` | Toggle Main Studio Window (native menu bar) |
 | `⌘ ,` | Open/toggle Settings window |
 | `⌘ Z` / `⌘ ⇧ Z` | Undo / Redo custom EQ band changes |
@@ -581,7 +606,7 @@ python3 -m venv .venv
 | `Scroll` (EQ Node / Goniometer / Spec) | Adjust Q bandwidth / Goniometer zoom / Spectrogram floor |
 | `⌥ + Scroll` (Waveform) | Adjust visual amplitude trim (`-12` to `+18 dB`) |
 
-### 5.8 Complete `localStorage` Registry (All 45 `PREFS` Keys)
+### 5.8 Complete `localStorage` Registry (All 61 `PREFS` Keys)
 
 | Key Name | Default | Key Name | Default |
 | --- | --- | --- | --- |
@@ -596,18 +621,26 @@ python3 -m venv .venv
 | `flatline_tonal_slope` | `false` | `flatline_notch_mod_v1` | `'waveform'` |
 | `flatline_tonal_slope_val` | `-4.5` | `flatline_notch_idle_w_v1` | `348` |
 | `flatline_strip_ontop` | `true` | `flatline_notch_exp_w_v1` | `484` |
-| `flatline_min_to_strip` | `true` | `flatline_strip_spec_floor_v1` | `-75` |
-| `flatline_strip_modules_v1` | `eq, rta, meter, corr: true` | `flatline_strip_gonio_agc_v1` | `true` |
-| `flatline_strip_layout_v1` | `{widths: DEF_WIDTHS, height: 68}` | `flatline_strip_gonio_gain_v1` | `0` |
-| `flatline_strip_color_mode_v1` | `'spectral_pro'` | `flatline_strip_gonio_mode_v1` | `'classic'` |
-| `flatline_strip_mod_colors_v1` | `DEF_MOD_COLS` | `flatline_strip_pan_hold_v1` | `true` |
-| `flatline_strip_custom_colors_v1` | `DEF_CUST_COLS` | `flatline_phase_mode` | `'natural'` |
-| `flatline_lufs_baseline_v1` | `-14` | `flatline_fft_on` | `true` |
-| `flatline_dbtp_ceiling_v1` | `-1.0` | `flatline_fft_peak_hold` | `true` |
-| `flatline_wf_channels_v1` | `'stereo'` | `flatline_fft_speed` | `'normal'` |
-| `flatline_wf_zoom_v1` | `3` | `flatline_fft_peak_mode` | `'decay'` |
-| `flatline_wf_trim_v1` | `0` | `flatline_session_v1` | active session JSON |
-| `flatline_wf_shape_v1` | `'bipolar_hd'` | | |
+| `flatline_min_to_strip` | `true` | `flatline_notch_exp_h_v1` | `208` |
+| `flatline_strip_modules_v1` | `eq, rta, meter, corr: true` | `flatline_notch_content_mode_v1` | `'both'` |
+| `flatline_strip_layout_v1` | `{widths: DEF_WIDTHS, height: 68}` | `flatline_notch_right_idle_v1` | `'status_dot'` |
+| `flatline_strip_color_mode_v1` | `'spectral_pro'` | `flatline_notch_replace_vol_osd_v1` | `false` |
+| `flatline_strip_mod_colors_v1` | `DEF_MOD_COLS` | `flatline_eco_mode_v1` | `false` |
+| `flatline_strip_custom_colors_v1` | `DEF_CUST_COLS` | `flatline_auto_switch_device_v1` | `true` |
+| `flatline_lufs_baseline_v1` | `-14` | `flatline_device_bindings_v1` | `{}` |
+| `flatline_dbtp_ceiling_v1` | `-1.0` | `flatline_excluded_apps_v1` | `[]` |
+| `flatline_wf_channels_v1` | `'stereo'` | `flatline_strip_order_v1` | `[]` |
+| `flatline_wf_zoom_v1` | `3` | `flatline_mono_check_v1` | `false` |
+| `flatline_wf_trim_v1` | `0` | `flatline_strip_spec_floor_v1` | `-75` |
+| `flatline_wf_shape_v1` | `'bipolar_hd'` | `flatline_strip_spec_style_v1` | `'hd_crisp'` |
+| `flatline_strip_gonio_agc_v1` | `true` | `flatline_strip_spec_link_wf_v1` | `false` |
+| `flatline_strip_gonio_gain_v1` | `0` | `flatline_strip_spec_speed_v1` | `'normal'` |
+| `flatline_strip_gonio_mode_v1` | `'classic'` | `flatline_translation_mode_v1` | `'flat'` |
+| `flatline_strip_pan_hold_v1` | `true` | `flatline_delta_target_v1` | `'off'` |
+| `flatline_phase_mode` | `'natural'` | `flatline_metering_preset_v1` | `'strip'` |
+| `flatline_fft_on` | `true` | `flatline_fft_speed` | `'normal'` |
+| `flatline_fft_peak_hold` | `true` | `flatline_fft_peak_mode` | `'decay'` |
+| `flatline_session_v1` | active session JSON | | |
 
 ---
 
@@ -630,7 +663,7 @@ Base URL: `http://127.0.0.1:8765` (native macOS fallback ports: `18765–18790`)
 | 9 | `GET /api/audio/devices` | — | `available`, `inputs[]`, `outputs[]`, `blackhole_detected`, `status`, `tap_available`, `tap_outputs[]`, `tap_status` |
 | 10 | `POST /api/audio/start` | `SystemStartRequest` (`input_device: int`, `output_device: int`, `block_size: int = 256`) | Stops tap, starts PortAudio loopback, returns status; `400` on error |
 | 11 | `POST /api/audio/stop` | — | Stops both tap & loopback, returns status |
-| 12 | `POST /api/audio/tap/start` | `TapStartRequest` (`output_uid?: str`) | Stops loopback, starts `FlatLineTap`, returns status; `400` on error |
+| 12 | `POST /api/audio/tap/start` | `TapStartRequest` (`output_uid?: str`, `excluded_pids?: list[int]`) | Stops loopback, starts `FlatLineTap`, returns status; `400` on error |
 | 13 | `POST /api/audio/tap/stop` | — | Stops `FlatLineTap`, returns status |
 | 14 | `GET /api/presets` / `POST /api/presets` / `DELETE /api/presets/{preset_id}` | `PresetSaveRequest` (**`dry_wet`: `0–100`**) / `preset_id` | `{"presets": [...]}` / saved preset / `{"deleted": true, "id": str}` (`404` if missing) |
 | 15 | `WS /ws/telemetry` | WebSocket upgrade | **60 Hz** (`1/60`s) pre-serialized JSON telemetry frames |
@@ -654,7 +687,8 @@ Base URL: `http://127.0.0.1:8765` (native macOS fallback ports: `18765–18790`)
   "safe_headroom": true,
   "loudness_mode": "smart",
   "phase_mode": "natural",
-  "output_gain_db": 0.0
+  "output_gain_db": 0.0,
+  "mono_check": false
 }
 ```
 
@@ -679,7 +713,7 @@ Base URL: `http://127.0.0.1:8765` (native macOS fallback ports: `18765–18790`)
 
 **CLI Invocation:**
 - `FlatLineTap --list` → Prints `{"outputs": [{"uid", "name", "channels_out", "sample_rate", "is_default", "is_virtual"}, ...]}` and exits `0`.
-- `FlatLineTap [--output-uid <CoreAudioDeviceUID>]` → Attaches global Process Tap (defaulting to current system output device if flag omitted), streams JSON lines on stdout, accepts JSON line commands on stdin.
+- `FlatLineTap [--output-uid <CoreAudioDeviceUID>] [--exclude-pids <pid1,pid2,...>]` → Attaches global Process Tap (defaulting to current system output device if flag omitted, optionally bypassing specified PIDs via `CATapDescription`), streams JSON lines on stdout, accepts JSON line commands on stdin.
 
 **stdin Commands:**
 ```json
@@ -703,13 +737,20 @@ Base URL: `http://127.0.0.1:8765` (native macOS fallback ports: `18765–18790`)
 | `toggleMainWindow` | — | Hides or shows Main Studio Window independently. |
 | `openSettings` | `tab: str` | Opens or focuses independent Settings window on target tab. |
 | `closeSettings` | — | Orders out Settings window. |
-| `setNotchIsland` | `enabled, idleMode, idleWidth, expWidth` | Creates/shows/hides Notch `NSPanel` on notched screen. |
-| `setNotchExpanded` | `expanded, idleMode, idleWidth, expWidth` | Resizes Notch `NSPanel` between idle height and `176 px`. |
-| `syncTray` | `label, bypassed, stripMode, phaseMode, profileItems` | Updates `NSStatusItem` tray menu labels, checkmarks, submenus. |
-| `setStripMode` | `enabled, alwaysOnTop` | Shows/hides single-Space Strip Metering window. |
-| `setAlwaysOnTop` | `enabled: bool` | Switches Strip window level `.floating` vs `.normal`. |
-| `setMinimizeToStrip` | `enabled: bool` | Hooks yellow minimize button to morph Main → Strip. |
-| `updateStripLayout` | `idealHeight, resizeWindow, animate` | Clamps & updates Strip window height (`68–280 px`), preserving top edge. |
+| `setNotchIsland` | `enabled, idleMode, trigger, contentMode, idleWidth, expWidth, expHeight, replaceVolOsd` | Creates/shows/hides Notch `NSPanel` & updates `CGEventTap` volume override. |
+| `setNotchExpanded` | `expanded, idleMode, trigger, contentMode, idleWidth, expWidth, expHeight` | Resizes Notch `NSPanel` between idle height and effective expanded height. |
+| `resizeNotchLive` | `expWidth, expHeight, resizing` | Non-animated live corner/edge resize during drag (guards hover collapse). |
+| `mediaControl` | `cmd` (`playpause` / `next` / `prev`) | Controls Spotify/Apple Music via AppleScript or `NX_KEYTYPE` media keys. |
+| `getRunningApps` | — | Lists regular running GUI apps (PID + bundle ID) for Per-App Direct Tap Bypass. |
+| `trayAction` | `cmd, val` | Dispatches Menu Bar popover commands (`toggleBypass`, `selectProfile`, etc.). |
+| `toggleStripMode` | — | Toggles Metering Window on/off cleanly and syncs active ring. |
+| `adjustSystemVolume` / `toggleSystemMute` | `delta` / — | Adjusts CoreAudio system output volume or toggles mute with Notch peek. |
+| `openManual` | — | Opens bundled `DSP_Industrial_Manual.pdf` in macOS Preview. |
+| `syncTray` | `label, bypassed, stripMode, monoCheck, abSlot, ecoMode, phaseMode, dryWet, outputGainDb, profileItems` | Updates `NSStatusItem` popover state & profile picker. |
+| `setStripMode` | `enabled, alwaysOnTop` | Shows/hides single-Space Metering Window (destroys WebView on close). |
+| `setAlwaysOnTop` | `enabled: bool` | Switches Metering Window level `.floating` vs `.normal`. |
+| `setMinimizeToStrip` | `enabled: bool` | Hooks yellow minimize button to morph Main → Metering Window (respects `stripExplicitlyClosed`). |
+| `updateStripLayout` | `idealHeight, resizeWindow, animate` | Clamps & updates Metering Window height (`68–720 px`), preserving top edge. |
 | `showCustomStripMenu` | `payload: obj` | Opens dual-pane floating `NSPanel` Strip menu (`468×296`). |
 | `closeCustomStripMenu` | — | Dismisses floating menu panel & removes event monitors. |
 | `stripMenuSelect` | `kind, id, keepOpen` | Dispatches selection via `window.__onNativePopupSelect`. |
@@ -718,13 +759,15 @@ Base URL: `http://127.0.0.1:8765` (native macOS fallback ports: `18765–18790`)
 #### Swift → JS Callbacks (`window.__*`)
 1. `window.__FLATLINE_NATIVE_MACOS__ = true` (injected at `.atDocumentStart`)
 2. `window.__setTopChromeHover(hovering: boolean)`
-3. `window.__onMainWindowVisibility(visible: boolean)`
-4. `window.__toggleBypassFromNative()`
+3. `window.__onMainWindowVisibility(visible: boolean)` / `window.__onStripWindowVisibility(visible: boolean)`
+4. `window.__toggleBypassFromNative()` / `window.__toggleMonoFromNative()` / `window.__toggleABFromNative()`
 5. `window.__onNativePopupSelect(kind: string, id: string)`
-6. `window.__eqUndo()`
-7. `window.__eqRedo()`
-8. `window.__switchSettingsTab(tab: string)`
-*(Internal web hooks in `app.js`: `__setStripWindow`, `__toggleStripWindow`, `__toggleSettingsModal`.)*
+6. `window.__eqUndo()` / `window.__eqRedo()` / `window.__switchSettingsTab(tab: string)`
+7. `window.__onNotchExpandedFromNative(expanded: boolean)` / `window.__onNotchCollapsedFromNative()`
+8. `window.__onSystemVolumeChange(pct: number, muted: boolean, showPct: boolean)` / `window.__onVolOsdStatus(active: boolean, trusted: boolean)`
+9. `window.__onNowPlayingUpdate(info: object)`
+10. `window.__onDefaultOutputChanged(uid: string, name: string, isSwitch: boolean)` / `window.__onRunningApps(apps: array)`
+11. `window.__onTrayAction(cmd: string, val: any)`
 
 #### Cross-Window `BroadcastChannel('flatline_sync_v1')` Schemas
 - `dsp_sync`: `{type: 'dsp_sync', from, masterBypass, dryWet, outputGainDb, phaseMode, loudnessMode, targetMode, sourceId, simId}`
@@ -744,7 +787,9 @@ Base URL: `http://127.0.0.1:8765` (native macOS fallback ports: `18765–18790`)
 
 | Symptom / Error | Exact Cause | Remediation |
 | --- | --- | --- |
-| **`"FlatLine Reference" may be damaged or incomplete`** | Partial/interrupted copy into `/Applications/FlatLine Reference.app` missing `Contents/Info.plist`. | Run `./build_app.sh 1.3.9` and verify `plutil -lint "/Applications/FlatLine Reference.app/Contents/Info.plist"` returns `OK` and `codesign -vv` returns `valid on disk`. |
+| **`"FlatLine Pro" may be damaged or incomplete`** | Partial/interrupted copy into `/Applications/FlatLine Pro.app` missing `Contents/Info.plist`. | Run `./build_app.sh 1.3.17` and verify `plutil -lint "/Applications/FlatLine Pro.app/Contents/Info.plist"` returns `OK` and `codesign -vv` returns `valid on disk`. |
+| **Volume Pop-up Replacement shows `Needs Accessibility`** | `CGEventTap` requires macOS Accessibility permission to intercept media volume keys. | Grant **FlatLine Pro** in **System Settings → Privacy & Security → Accessibility**; the `1.5 s` retry timer automatically activates it once granted (DAC outputs that are not CoreAudio-settable pass through safely). |
+| **Notch Now Playing shows blank / `Nothing Playing`** | macOS Automation permission not yet granted (`NSAppleEventsUsageDescription`). | Approve Automation prompts for Spotify/Music/browsers under **System Settings → Privacy & Security → Automation**; play/pause/skip still work via `NX_KEYTYPE` media keys. |
 | **`Failed to create macOS Process Tap (OSStatus ...)`** | System Audio Recording permission denied or macOS `< 14.2`. | Enable FlatLine Reference under **System Settings → Privacy & Security → Screen & System Audio Recording**, then restart the app. On macOS `< 14.2`, use **Manual / BlackHole** mode. |
 | **System audio muted after crash / force-kill** | Orphaned CoreAudio Process Tap with `muteBehavior = .mutedWhenTapped`. | Normal quit calls `POST /api/audio/stop` and `teardownAndExit()` runs `AudioDeviceStop → DestroyIOProcID → DestroyAggregateDevice → DestroyProcessTap`. If force-killed with `SIGKILL`, run `sudo killall coreaudiod` to reset audio immediately. |
 | **`CLIP +X.X · Fix` badge flashes** | 4× interpolated True Peak exceeded `0.989` (`-0.1 dBFS`) — honest unclipped reporting (no limiter). | Click the badge to reduce Output Trim (`output_gain_db`) by the reported overage, or switch `loudness_mode` to `smart` / `safe`. |
