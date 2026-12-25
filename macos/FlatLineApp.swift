@@ -86,7 +86,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var volOsdRetryCount = 0
     private var serverProcess: Process?
     private var port = 8765
-    private var appVersion = "1.3.14"
+    private var appVersion = "1.3.15"
+    private var stripExplicitlyClosed = false
+    private var lastTrayCloseTs: CFAbsoluteTime = 0
     private var trayPopoverPanel: NSPanel?
     private var trayPopoverWebView: WKWebView?
     private var trayPopoverLocalMon: Any?
@@ -94,7 +96,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var trayState: [String: Any] = [
         "bypassed": false, "label": "FlatLine Pro · Ready", "monoCheck": false,
         "abSlot": "A", "phaseMode": "natural", "dryWet": 100, "outputGainDb": 0.0,
-        "ecoMode": false, "stripMode": false, "mainVisible": true,
+        "ecoMode": false, "stripMode": false, "mainVisible": true, "profiles": [] as [[String: Any]],
     ]
     private var hotKeyRefs: [EventHotKeyRef?] = []
     private var hotKeyHandler: EventHandlerRef?
@@ -220,6 +222,14 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     // MARK: - App Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Single-instance launch guard: activate existing instance instead of colliding on CoreAudio/ports
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        let bid = Bundle.main.bundleIdentifier ?? "com.flatlinereference.studio"
+        if let existing = NSRunningApplication.runningApplications(withBundleIdentifier: bid).first(where: { $0.processIdentifier != selfPID }) {
+            existing.activate(options: [.activateAllWindows])
+            NSApp.terminate(nil)
+            return
+        }
         if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String { appVersion = v }
         setupDynamicDockIcon()
         setupMenuBar()
@@ -364,10 +374,12 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     @objc private func toggleTrayPopover() {
         if let p = trayPopoverPanel, p.isVisible { closeTrayPopover(); return }
+        if (CFAbsoluteTimeGetCurrent() - lastTrayCloseTs) < 0.25 { return } // Ignore mouseDown-close -> mouseUp-reopen race
         openTrayPopover()
     }
 
     private func closeTrayPopover() {
+        if trayPopoverPanel != nil { lastTrayCloseTs = CFAbsoluteTimeGetCurrent() }
         if let m = trayPopoverLocalMon { NSEvent.removeMonitor(m); trayPopoverLocalMon = nil }
         if let g = trayPopoverGlobalMon { NSEvent.removeMonitor(g); trayPopoverGlobalMon = nil }
         trayPopoverPanel?.orderOut(nil)
@@ -380,7 +392,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         guard let btn = statusItem?.button, let btnWin = btn.window else { return }
         trayState["mainVisible"] = window?.isVisible ?? false
         trayState["stripMode"] = isStripMode
-        let w: CGFloat = 304, h: CGFloat = 342
+        let w: CGFloat = 304, h: CGFloat = 382
         let screenRect = btnWin.convertToScreen(btn.convert(btn.bounds, to: nil))
         let sf = btnWin.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? defaultScreenRect
         let x = max(sf.minX + 8, min(sf.maxX - w - 8, screenRect.midX - w * 0.5))
@@ -425,6 +437,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         .srow span.lbl{width:34px;flex:0 0 34px;font-weight:600;color:#cbd5e1}
         .srow input{flex:1;accent-color:#38bdf8;height:4px;cursor:pointer}
         .srow span.val{width:46px;flex:0 0 46px;text-align:right;color:#f1f5f9;font-weight:600;font-variant-numeric:tabular-nums}
+        .prof-sel{width:100%;appearance:none;-webkit-appearance:none;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);border-radius:9px;color:#f1f5f9;font-size:11px;font-weight:500;padding:6px 10px;outline:none;cursor:pointer}
+        .prof-sel option{background:#12151d;color:#f1f5f9}
         .quick{display:grid;grid-template-columns:1fr 1fr;gap:7px}
         .btn-q{display:flex;align-items:center;justify-content:space-between;padding:7px 10px}
         .btn-q kbd{font-size:9.5px;font-weight:500;opacity:0.62;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif}
@@ -436,6 +450,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             <div><div class="brand">FlatLine Pro</div><div class="status" id="st"></div></div>
             <button class="pill-on" id="b-on">ON</button>
           </div>
+          <div class="sec-lbl">Profile / Preset</div>
+          <select id="s-prof" class="prof-sel"></select>
           <div class="sec-lbl">DSP Controls</div>
           <div class="grid3">
             <button class="btn" id="b-mono">Mono</button>
@@ -481,7 +497,13 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
           document.getElementById('v-mix').textContent = (S.dryWet ?? 100) + '%';
           document.getElementById('s-trim').value = S.outputGainDb ?? 0;
           document.getElementById('v-trim').textContent = (Number(S.outputGainDb ?? 0) > 0 ? '+' : '') + Number(S.outputGainDb ?? 0).toFixed(1) + ' dB';
+          const ps = document.getElementById('s-prof');
+          if (ps) {
+            const list = (S.profiles || []).filter(p => !p.separator && !p.disabled && p.id);
+            ps.innerHTML = list.length ? list.map(p => `<option value="${String(p.id).replace(/"/g,'&quot;')}"${p.checked ? ' selected' : ''}>${p.title}</option>`).join('') : `<option value="">${S.label || 'Active Profile'}</option>`;
+          }
         }
+        document.getElementById('s-prof').onchange = e => { if (e.target.value) post('selectProfile', e.target.value); };
         document.getElementById('b-on').onclick = () => { S.bypassed = !S.bypassed; render(); post('toggleBypass'); };
         document.getElementById('b-mono').onclick = () => { S.monoCheck = !S.monoCheck; render(); post('toggleMono'); };
         document.getElementById('b-ab').onclick = () => { S.abSlot = S.abSlot === 'B' ? 'A' : 'B'; render(); post('toggleAB'); };
@@ -510,7 +532,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         trayPopoverGlobalMon = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             guard let self = self, let p = self.trayPopoverPanel, p.isVisible else { return }
-            if !p.frame.contains(NSEvent.mouseLocation) {
+            let loc = NSEvent.mouseLocation
+            if !p.frame.contains(loc) && !btnWin.frame.contains(loc) {
                 DispatchQueue.main.async { self.closeTrayPopover() }
             }
         }
@@ -720,6 +743,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         stripEffectView = nil
         stripWindow = nil
         isStripMode = false
+        stripExplicitlyClosed = true
         syncStripWindowState(false)
     }
 
@@ -743,7 +767,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func toggleStripFromNative() { setStripWindowVisible(!isStripMode) }
 
     @objc private func handleYellowMinimize() {
-        if minimizeToStrip {
+        if minimizeToStrip && !stripExplicitlyClosed {
             window.orderOut(nil)
             syncMainWindowState(false)
             if !isStripMode { setStripWindowVisible(true) }
@@ -880,6 +904,9 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self.trayState["dryWet"] = (body["dryWet"] as? Double) ?? self.trayState["dryWet"]
                 self.trayState["outputGainDb"] = (body["outputGainDb"] as? Double) ?? self.trayState["outputGainDb"]
                 self.trayState["ecoMode"] = (body["ecoMode"] as? Bool) ?? self.trayState["ecoMode"]
+                if let profItems = body["profileItems"] as? [[String: Any]] {
+                    self.trayState["profiles"] = profItems
+                }
                 self.trayState["stripMode"] = self.isStripMode
                 self.trayState["mainVisible"] = self.window?.isVisible ?? false
                 self.pushTrayState()
@@ -1634,6 +1661,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func setStripWindowVisible(_ visible: Bool) {
         if visible {
             closeCustomStripMenuPanel()
+            stripExplicitlyClosed = false
             isStripMode = true
             ensureStripWindow()
             stripWindow?.level = stripAlwaysOnTop ? .floating : .normal

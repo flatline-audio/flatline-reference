@@ -1468,7 +1468,13 @@ body.eco-mode .horizon-dock,
 body.eco-mode .strip-window,
 body.eco-mode .settings-modal,
 body.eco-mode .popover-menu,
-body.eco-mode .band-inspector {
+body.eco-mode .band-inspector,
+/* Native macOS already applies hardware NSVisualEffectView vibrancy — skip redundant CSS double-blur */
+body.native-macos.glass-on .studio-app,
+body.native-macos.glass-on .horizon-top,
+body.native-macos.glass-on .horizon-dock,
+body.native-macos.glass-on .strip-window,
+body.native-macos.glass-on .settings-modal {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -1613,8 +1619,6 @@ body.eco-mode .band-inspector {
   padding: 7px 12px; border-top: 1px solid var(--border); font-size: 12px;
 }
 .settings-app-row:first-child { border-top: none; }
-.notch-mod-canvas { width: 100%; height: 100%; display: block; }
-#notch-gonio-canvas { width: 82px; height: 82px; }
 .notch-stage-tag, .notch-stage-tp {
   position: absolute;
   top: 4px;

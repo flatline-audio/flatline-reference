@@ -180,7 +180,7 @@ class BaseMeterCanvas {
     const rect = this.canvas.parentElement.getBoundingClientRect();
     const w = Math.round(rect.width), h = Math.round(rect.height);
     if (w < 8 || h < 8) return;
-    const dpr = window.devicePixelRatio || 1, pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1), pw = Math.round(w * dpr), ph = Math.round(h * dpr);
     if (this.canvas.width === pw && this.canvas.height === ph && this.width === w && this.height === h) return;
     Object.assign(this, { width: w, height: h, dpr });
     this.canvas.width = pw;
@@ -424,46 +424,68 @@ export class GoniometerCanvas extends BaseMeterCanvas {
   }
 }
 
+const WF_CAP = 16384, WF_MASK = WF_CAP - 1;
+
 export class WaveformCanvas extends BaseMeterCanvas {
   constructor(canvas) {
     super(canvas, 220, 50);
-    this.slices = [];
+    this._ts = new Float64Array(WF_CAP);
+    this._minL = new Float32Array(WF_CAP); this._maxL = new Float32Array(WF_CAP); this._rmsL = new Float32Array(WF_CAP);
+    this._minR = new Float32Array(WF_CAP); this._maxR = new Float32Array(WF_CAP); this._rmsR = new Float32Array(WF_CAP);
+    this._lo = new Float32Array(WF_CAP); this._md = new Float32Array(WF_CAP); this._hi = new Float32Array(WF_CAP);
+    this._r = new Uint8Array(WF_CAP); this._g = new Uint8Array(WF_CAP); this._b = new Uint8Array(WF_CAP);
     this._head = 0;
+    this._count = 0;
     this._lastSeq = -1;
     this.smoothRgb = [120, 220, 180];
     this._lastSlicePushTs = 0;
   }
-  render(sampleInfo, active, pal, bandEnergies, opts = {}) {
-    this._lastArgs = [sampleInfo, active, pal, bandEnergies, opts];
-    const now = performance.now(), trimDb = Number(opts.trimDb ?? 0), zoomSec = Number(opts.zoomSec ?? 3);
-    const channelMode = opts.channels || 'stereo', hdShape = opts.shape || 'bipolar_hd';
+  _pushSlice(ts, mnL, mxL, rmsL, mnR, mxR, rmsR, lo, md, hi, r, g, b) {
+    const idx = (this._head + this._count) & WF_MASK;
+    this._ts[idx] = ts;
+    this._minL[idx] = mnL; this._maxL[idx] = mxL; this._rmsL[idx] = rmsL;
+    this._minR[idx] = mnR; this._maxR[idx] = mxR; this._rmsR[idx] = rmsR;
+    this._lo[idx] = lo; this._md[idx] = md; this._hi[idx] = hi;
+    this._r[idx] = r; this._g[idx] = g; this._b[idx] = b;
+    if (this._count < WF_CAP) this._count++;
+    else this._head = (this._head + 1) & WF_MASK;
+  }
+  ingest(sampleInfo, active, opts = {}) {
+    const now = performance.now();
     const hasNewSeq = sampleInfo.seq == null || sampleInfo.seq !== this._lastSeq;
     const raw = active && Array.isArray(sampleInfo.wfSlices) && sampleInfo.wfSlices.length ? sampleInfo.wfSlices : null;
-
     if (hasNewSeq && (raw || active)) {
       this._lastSeq = sampleInfo.seq ?? -1;
       const z = compute5ZonesFromRta(opts.rtaBins || null, Number(opts.midPop ?? 1.3), 1.15);
       const tgtRgb = flatlineProLuminousRGB(z, Number(opts.pastelLum ?? 0.24), Number(opts.contrast ?? 1.45));
       const zTot = z.sub + z.lowMid + z.mid + z.high + z.air + 1e-9;
       const loF = (z.sub + z.lowMid * 0.45) / zTot, mdF = (z.lowMid * 0.55 + z.mid) / zTot, hiF = (z.high + z.air) / zTot;
-      const pushRgb = (a) => { for (let j = 0; j < 3; j++) this.smoothRgb[j] += (tgtRgb[j] - this.smoothRgb[j]) * a; return this.smoothRgb.map(Math.round); };
       const elapsedMs = this._lastSlicePushTs > 0 ? Math.min(80, Math.max(4, now - this._lastSlicePushTs)) : 16.67;
       this._lastSlicePushTs = now;
       if (raw) {
         const want = Math.max(1, Math.min(raw.length, Math.round(elapsedMs / 2.667)));
         for (let i = 0; i < want; i++) {
-          const s = raw[raw.length - want + i], [r, g, b] = pushRgb(0.16);
-          this.slices.push({ ts: now - elapsedMs + ((i + 1) / want) * elapsedMs, minL: s[0], maxL: s[1], rmsL: s[2], minR: s[3], maxR: s[4], rmsR: s[5], lo: loF, md: mdF, hi: hiF, r, g, b });
+          const s = raw[raw.length - want + i];
+          for (let j = 0; j < 3; j++) this.smoothRgb[j] += (tgtRgb[j] - this.smoothRgb[j]) * 0.16;
+          this._pushSlice(now - elapsedMs + ((i + 1) / want) * elapsedMs, s[0], s[1], s[2], s[3], s[4], s[5], loF, mdF, hiF, Math.round(this.smoothRgb[0]), Math.round(this.smoothRgb[1]), Math.round(this.smoothRgb[2]));
         }
       } else {
         const d2l = (db) => (!isFinite(db) || db <= -72 ? 0 : clamp01(Math.pow(10, db / 20)));
-        const pkL = d2l(sampleInfo.outL), pkR = d2l(sampleInfo.outR), [r, g, b] = pushRgb(0.2);
-        this.slices.push({ ts: now, minL: -pkL, maxL: pkL, rmsL: d2l(sampleInfo.rmsL), minR: -pkR, maxR: pkR, rmsR: d2l(sampleInfo.rmsR), lo: loF, md: mdF, hi: hiF, r, g, b });
+        const pkL = d2l(sampleInfo.outL), pkR = d2l(sampleInfo.outR);
+        for (let j = 0; j < 3; j++) this.smoothRgb[j] += (tgtRgb[j] - this.smoothRgb[j]) * 0.2;
+        this._pushSlice(now, -pkL, pkL, d2l(sampleInfo.rmsL), -pkR, pkR, d2l(sampleInfo.rmsR), loF, mdF, hiF, Math.round(this.smoothRgb[0]), Math.round(this.smoothRgb[1]), Math.round(this.smoothRgb[2]));
       }
     }
+    const zoomSec = Number(opts.zoomSec ?? 3);
     const cutoff = now - Math.min(122000, Math.max(18000, zoomSec * 1000 + 2000));
-    while (this._head < this.slices.length && (this.slices.length - this._head > 18000 || this.slices[this._head].ts < cutoff)) this._head++;
-    if (this._head > 4096) { this.slices = this.slices.slice(this._head); this._head = 0; }
+    while (this._count > 0 && this._ts[this._head] < cutoff) { this._head = (this._head + 1) & WF_MASK; this._count--; }
+    return now;
+  }
+  render(sampleInfo, active, pal, bandEnergies, opts = {}) {
+    this._lastArgs = [sampleInfo, active, pal, bandEnergies, opts];
+    const trimDb = Number(opts.trimDb ?? 0), zoomSec = Number(opts.zoomSec ?? 3);
+    const channelMode = opts.channels || 'stereo', hdShape = opts.shape || 'bipolar_hd';
+    const now = this.ingest(sampleInfo, active, opts);
 
     const ctx = this._begin(false, '#000000'), w = this.width, h = this.height;
     const dual = channelMode === 'stereo' || channelMode === 'ms', winMs = zoomSec * 1000;
@@ -471,25 +493,31 @@ export class WaveformCanvas extends BaseMeterCanvas {
     ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, Math.round(h * 0.5) + 0.5); ctx.lineTo(w, Math.round(h * 0.5) + 0.5); ctx.stroke();
 
-    const nS = this.slices.length;
-    if (nS - this._head >= 2) {
+    const nS = this._count;
+    if (nS >= 2) {
       const msPerPx = winMs / Math.max(1, w);
-      let ptr = this._head, lastFill = '';
-      while (ptr < nS - 1 && this.slices[ptr].ts < tStart) ptr++;
+      let pos = 0, lastFill = '';
+      while (pos < nS - 1 && this._ts[(this._head + pos) & WF_MASK] < tStart) pos++;
       for (let x = 0; x < w; x++) {
         const t0 = tStart + x * msPerPx, t1 = t0 + msPerPx;
         let minL = 1, maxL = -1, rmsL = 0, minR = 1, maxR = -1, rmsR = 0, rS = 0, gS = 0, bS = 0, loS = 0, mdS = 0, hiS = 0, cnt = 0;
-        while (ptr < nS && this.slices[ptr].ts < t0) ptr++;
-        for (let k = ptr; k < nS && this.slices[k].ts <= t1; k++) {
-          const s = this.slices[k];
-          if (s.minL < minL) minL = s.minL; if (s.maxL > maxL) maxL = s.maxL;
-          if (s.minR < minR) minR = s.minR; if (s.maxR > maxR) maxR = s.maxR;
-          rmsL += s.rmsL; rmsR += s.rmsR; rS += s.r; gS += s.g; bS += s.b; loS += s.lo; mdS += s.md; hiS += s.hi; cnt++;
+        while (pos < nS && this._ts[(this._head + pos) & WF_MASK] < t0) pos++;
+        for (let k = pos; k < nS; k++) {
+          const ri = (this._head + k) & WF_MASK;
+          if (this._ts[ri] > t1) break;
+          if (this._minL[ri] < minL) minL = this._minL[ri]; if (this._maxL[ri] > maxL) maxL = this._maxL[ri];
+          if (this._minR[ri] < minR) minR = this._minR[ri]; if (this._maxR[ri] > maxR) maxR = this._maxR[ri];
+          rmsL += this._rmsL[ri]; rmsR += this._rmsR[ri];
+          rS += this._r[ri]; gS += this._g[ri]; bS += this._b[ri];
+          loS += this._lo[ri]; mdS += this._md[ri]; hiS += this._hi[ri]; cnt++;
         }
         if (!cnt) {
-          const s = this.slices[Math.min(nS - 1, ptr)];
-          if (!s || Math.abs(s.ts - t0) > 120) continue; // 120ms gap-break guard
-          ({ minL, maxL, rmsL, minR, maxR, rmsR, r: rS, g: gS, b: bS, lo: loS, md: mdS, hi: hiS } = s);
+          const ri = (this._head + Math.min(nS - 1, pos)) & WF_MASK;
+          if (Math.abs(this._ts[ri] - t0) > 120) continue; // 120ms gap-break guard
+          minL = this._minL[ri]; maxL = this._maxL[ri]; rmsL = this._rmsL[ri];
+          minR = this._minR[ri]; maxR = this._maxR[ri]; rmsR = this._rmsR[ri];
+          rS = this._r[ri]; gS = this._g[ri]; bS = this._b[ri];
+          loS = this._lo[ri]; mdS = this._md[ri]; hiS = this._hi[ri];
           cnt = 1;
         }
         const r = Math.round(rS / cnt) & ~3, g = Math.round(gS / cnt) & ~3, b = Math.round(bS / cnt) & ~3;
@@ -656,34 +684,36 @@ export class SpectrogramCanvas extends BaseMeterCanvas {
       this._off = next; this._offCtx = nctx;
     }
   }
-  render(rtaBins, active, pal, floorDb = -74, seq = null) {
-    this._lastArgs = [rtaBins, active, pal, floorDb, seq];
+  ingest(rtaBins, active, pal, floorDb = -74, seq = null) {
     const maxCols = Math.max(40, Math.floor(this.width / 2.2));
     this._ensureOff(maxCols);
-    if (seq == null || seq !== this._lastSeq) {
-      this._lastSeq = seq ?? -1;
-      const lKey = `${pal.id}|${pal.low}|${pal.mid}|${pal.high}`;
-      if (!this._lut || this._lutKey !== lKey) {
-        this._lut = Array.from({ length: 32 }, (_, r) => freqToPaletteColor(r / 31, pal, 0.78));
-        this._lutKey = lKey;
-      }
-      const octx = this._offCtx, span = Math.max(30, Math.abs(floorDb));
-      octx.globalAlpha = 1;
-      octx.globalCompositeOperation = 'copy';
-      octx.drawImage(this._off, -1, 0);
-      octx.globalCompositeOperation = 'source-over';
-      octx.clearRect(maxCols - 1, 0, 1, 32);
-      if (active && rtaBins?.length >= 32) {
-        const isThermal = pal.id === 'thermal';
-        for (let r = 0; r < 32; r++) {
-          const v = isFinite(rtaBins[r]) ? clamp01((rtaBins[r] - floorDb) / span) : 0;
-          if (v < 0.05) continue;
-          octx.fillStyle = isThermal ? freqToPaletteColor(r / 31, pal, v) : this._lut[r];
-          octx.globalAlpha = Math.pow(v, 1.25);
-          octx.fillRect(maxCols - 1, 31 - r, 1, 1);
-        }
+    if (seq != null && seq === this._lastSeq) return;
+    this._lastSeq = seq ?? -1;
+    const lKey = `${pal.id}|${pal.low}|${pal.mid}|${pal.high}`;
+    if (!this._lut || this._lutKey !== lKey) {
+      this._lut = Array.from({ length: 32 }, (_, r) => freqToPaletteColor(r / 31, pal, 0.78));
+      this._lutKey = lKey;
+    }
+    const octx = this._offCtx, span = Math.max(30, Math.abs(floorDb));
+    octx.globalAlpha = 1;
+    octx.globalCompositeOperation = 'copy';
+    octx.drawImage(this._off, -1, 0);
+    octx.globalCompositeOperation = 'source-over';
+    octx.clearRect(maxCols - 1, 0, 1, 32);
+    if (active && rtaBins?.length >= 32) {
+      const isThermal = pal.id === 'thermal';
+      for (let r = 0; r < 32; r++) {
+        const v = isFinite(rtaBins[r]) ? clamp01((rtaBins[r] - floorDb) / span) : 0;
+        if (v < 0.05) continue;
+        octx.fillStyle = isThermal ? freqToPaletteColor(r / 31, pal, v) : this._lut[r];
+        octx.globalAlpha = Math.pow(v, 1.25);
+        octx.fillRect(maxCols - 1, 31 - r, 1, 1);
       }
     }
+  }
+  render(rtaBins, active, pal, floorDb = -74, seq = null) {
+    this._lastArgs = [rtaBins, active, pal, floorDb, seq];
+    this.ingest(rtaBins, active, pal, floorDb, seq);
     const ctx = this._begin();
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this._off, 0, 0, this.width, this.height);

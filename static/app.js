@@ -392,7 +392,7 @@ let proqCanvas = null, stripCanvas = null, stripRtaCanvas = null, stripGonioCanv
 let stripWaveCanvas = null, stripVuCanvas = null, stripVertMeterCanvas = null;
 let stripSpecCanvas = null, stripPanCanvas = null, stripImpulseCanvas = null, stripHudCanvas = null;
 let notchCanvases = null, notchExpanded = false, notchLeaveTimer = null, notchVolTimer = null;
-let _lastFrameTs = 0, _lastNotchEarTs = 0;
+let _lastFrameTs = 0, _lastNotchEarTs = 0, _lastNumTextTs = 0;
 let webAudioRafId = null, dspSyncTimer = null, toastTimer = null, topBarHideTimer = null;
 let ws = null, _suppressSyncBroadcast = false, remoteStandaloneTelemetry = null;
 let sessionReady = false, sessionSaveTimer = null, settingsNotchPrevExpanded = true;
@@ -957,6 +957,14 @@ window.__onDefaultOutputChanged = async (uid, name, isSwitch) => {
   if (bind.sourceId !== state.sourceProfile?.id) await selectSourceProfile(bind.sourceId, true);
   if (bind.targetMode && bind.targetMode !== state.targetMode) setTargetMode(bind.targetMode, true);
   if (bind.phaseMode && bind.phaseMode !== state.phaseMode) applyPhaseMode(bind.phaseMode, false);
+  if (state.systemRunning && state.systemCaptureMode === 'tap') {
+    const excludedPids = _lastRunningApps.filter((a) => (state.excludedApps || []).includes(a.bundleId || a.name)).map((a) => a.pid);
+    try {
+      const s = await apiPost('/api/audio/tap/start', { output_uid: uid, excluded_pids: excludedPids });
+      if ($('sys-tap-out-select')) $('sys-tap-out-select').value = uid;
+      updateSystemStatusUI(s, state.systemDevices?.blackhole_detected, name);
+    } catch {}
+  }
   showToast(`Auto-switched for ${name} → ${bind.sourceName || bind.sourceId}`);
 };
 window.__onRunningApps = (apps) => renderExcludedAppsList(apps);
@@ -979,6 +987,7 @@ window.__onTrayAction = (cmd, val) => {
   else if (cmd === 'setMix' && val != null) { state.dryWet = Number(val); syncControlsToState(); syncDspAll(); }
   else if (cmd === 'setTrim' && val != null) { state.outputGainDb = Number(val); syncControlsToState(); syncDspAll(); }
   else if (cmd === 'toggleEco') applyEcoMode(!state.ecoMode, true);
+  else if (cmd === 'selectProfile' && val) handleStripPopupSelection('profile', String(val));
   syncNativeTray();
 };
 
@@ -1821,6 +1830,15 @@ function connectTelemetryWS() {
       const data = JSON.parse(evt.data);
       data._seq = data.seq != null ? data.seq : ++telemetrySeq;
       state.systemTelemetry = data;
+      // Background data-only ring ingestion when on another macOS Desktop Space (0 GPU paint!)
+      if (document.hidden && VIEW_MODE === 'strip' && data.running) {
+        if (state.stripModules.waveform && stripWaveCanvas) {
+          stripWaveCanvas.ingest({ outL: data.out_l, outR: data.out_r, rmsL: data.rms_l, rmsR: data.rms_r, wfSlices: data.wf_slices, seq: data._seq }, true, { zoomSec: state.wfZoomSec, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast, rtaBins: data.rta });
+        }
+        if (state.stripModules.spectrogram && stripSpecCanvas) {
+          stripSpecCanvas.ingest(data.rta, true, getModulePalette('spectrogram'), state.stripSpecFloorDb, data._seq);
+        }
+      }
     } catch {}
   };
   ws.onclose = () => setTimeout(connectTelemetryWS, 2000);
@@ -2383,7 +2401,7 @@ function normTelem(t) {
   };
 }
 
-function updateMeters(m, activeLabel, srLabel) {
+function updateMeters(m, activeLabel, srLabel, updateText = true) {
   if ((state.meterMode || 'vu_tp') === 'vu_tp') {
     const rotL = `rotate(${vuToAngle(m.vuL).toFixed(1)} 44 58)`, rotR = `rotate(${vuToAngle(m.vuR).toFixed(1)} 44 58)`;
     if (_meterCache.rotL !== rotL) { _meterCache.rotL = rotL; $('vu-needle-l')?.setAttribute('transform', rotL); $('strip-vu-needle-l')?.setAttribute('transform', rotL); }
@@ -2403,8 +2421,10 @@ function updateMeters(m, activeLabel, srLabel) {
     };
     setTick('tpL', 'meter-tp-l', dbToPct(m.tpL)); setTick('tpR', 'meter-tp-r', dbToPct(m.tpR));
     setTick('stpL', 'strip-tp-l', dbToPct(m.tpL)); setTick('stpR', 'strip-tp-r', dbToPct(m.tpR));
-    _setTextIf('dbL', $('meter-l-db'), isLufs ? (m.lufs <= -58 ? '-∞' : m.lufs.toFixed(1)) : (m.tpL <= -60 ? '-∞' : m.tpL.toFixed(1)));
-    _setTextIf('dbR', $('meter-r-db'), isLufs ? 'LUFS' : (m.tpR <= -60 ? '-∞' : m.tpR.toFixed(1)));
+    if (updateText) {
+      _setTextIf('dbL', $('meter-l-db'), isLufs ? (m.lufs <= -58 ? '-∞' : m.lufs.toFixed(1)) : (m.tpL <= -60 ? '-∞' : m.tpL.toFixed(1)));
+      _setTextIf('dbR', $('meter-r-db'), isLufs ? 'LUFS' : (m.tpR <= -60 ? '-∞' : m.tpR.toFixed(1)));
+    }
   }
   if (state.phaseFocusMode || state.stripMode) {
     const c = Math.max(-1, Math.min(1, m.corr)), pct = `${(((c + 1) / 2) * 100).toFixed(1)}%`;
@@ -2412,11 +2432,13 @@ function updateMeters(m, activeLabel, srLabel) {
     [['cd', 'cv', 'corr-dot', 'corr-val'], ['scd', 'scv', 'strip-corr-dot', 'strip-corr-val']].forEach(([kd, kv, dId, vId]) => {
       const dot = $(dId), val = $(vId);
       if (dot) { _setStyleIf(`${kd}L`, dot, 'left', pct); _setStyleIf(`${kd}B`, dot, 'background', col); _setStyleIf(`${kd}S`, dot, 'boxShadow', `0 0 8px ${col}`); }
-      if (val) { _setTextIf(kv, val, txt); _setStyleIf(`${kv}C`, val, 'color', col); }
+      if (val && updateText) { _setTextIf(kv, val, txt); _setStyleIf(`${kv}C`, val, 'color', col); }
     });
   }
-  _setTextIf('engS', $('engine-state'), activeLabel);
-  _setTextIf('engSR', $('engine-sr'), srLabel);
+  if (updateText) {
+    _setTextIf('engS', $('engine-state'), activeLabel);
+    _setTextIf('engSR', $('engine-sr'), srLabel);
+  }
 }
 
 function updateClipBadge(overDb) {
@@ -2451,6 +2473,9 @@ function tickFrame(now = performance.now()) {
     return;
   }
   _lastFrameTs = now;
+  // Throttle numeric text labels to ~12 Hz (85ms) while keeping bars/curves at native 60/120 Hz
+  const shouldUpdateText = (now - _lastNumTextTs) >= 85;
+  if (shouldUpdateText) _lastNumTextTs = now;
   let telemetry = null, m;
   if (state.engineMode === 'standalone' && VIEW_MODE !== 'strip' && VIEW_MODE !== 'notch') {
     const t = webAudio.getLiveTelemetry();
@@ -2460,9 +2485,9 @@ function tickFrame(now = performance.now()) {
     else if (remoteStandaloneTelemetry?.active) broadcastSync({ type: 'standalone_telemetry', data: { active: false } });
     m = normTelem(telemetry);
     updateClipBadge(m.clipOver);
-    updateMeters(m, m.active ? (state.masterBypass ? 'BYPASSED' : 'PURE DSP') : 'IDLE', `${(m.sampleRate / 1000).toFixed(1)} kHz`);
+    updateMeters(m, m.active ? (state.masterBypass ? 'BYPASSED' : 'PURE DSP') : 'IDLE', `${(m.sampleRate / 1000).toFixed(1)} kHz`, shouldUpdateText);
     const prog = webAudio.getProgress();
-    if (prog.duration > 0) {
+    if (shouldUpdateText && prog.duration > 0) {
       _setTextIf('tTime', $('track-time'), `${formatTime(prog.current)} / ${formatTime(prog.duration)}`);
       const sk = Math.round(prog.ratio * 1000);
       if (_meterCache.tSeek !== sk && $('track-seek')) { _meterCache.tSeek = sk; $('track-seek').value = sk; }
@@ -2476,7 +2501,7 @@ function tickFrame(now = performance.now()) {
     m = normTelem(telemetry);
     updateClipBadge(m.clipOver);
     if (VIEW_MODE === 'main') {
-      updateMeters(m, m.active ? (state.masterBypass ? 'BYPASSED' : { natural: '2× ANALOG', zero: 'ZERO LAT', linear: 'LIN PHASE' }[state.phaseMode] || '64-BIT') : 'STOPPED', state.phaseMode === 'natural' ? '96 kHz' : '48 kHz');
+      updateMeters(m, m.active ? (state.masterBypass ? 'BYPASSED' : { natural: '2× ANALOG', zero: 'ZERO LAT', linear: 'LIN PHASE' }[state.phaseMode] || '64-BIT') : 'STOPPED', state.phaseMode === 'natural' ? '96 kHz' : '48 kHz', shouldUpdateText);
     }
   }
 
@@ -2494,7 +2519,7 @@ function tickFrame(now = performance.now()) {
         ctx.fillStyle = cols[i]; ctx.fillRect(i * 4.6 + 0.5, 14 - bh, 3.0, bh);
       }
     }
-    if ($('notch-stage-tp')) $('notch-stage-tp').textContent = m.active && m.maxTp > -60 ? `${m.maxTp.toFixed(1)} dBTP` : '-∞ dBTP';
+    if (shouldUpdateText && $('notch-stage-tp')) $('notch-stage-tp').textContent = m.active && m.maxTp > -60 ? `${m.maxTp.toFixed(1)} dBTP` : '-∞ dBTP';
     if ($('notch-cal-btn')) { $('notch-cal-btn').textContent = state.masterBypass ? 'OFF' : 'ON'; $('notch-cal-btn').classList.toggle('active-green', !state.masterBypass); }
     if (notchExpanded) {
       const nMod = state.notchModule || 'waveform';
@@ -2508,11 +2533,13 @@ function tickFrame(now = performance.now()) {
     if (state.stripModules.dsp_hud) {
       const hp = getModulePalette('dsp_hud'), bMs = (m.bufFrames / Math.max(1, m.sampleRate)) * 1000;
       const load = m.active ? Math.min(99, (m.cbMs / Math.max(0.5, bMs)) * 100) : 0;
-      const lat = bMs + (state.phaseMode === 'linear' ? (1024 / m.sampleRate) * 1000 : state.phaseMode === 'natural' ? 0.5 : 0);
-      const xr = Math.max(0, m.xruns - (state.xrunOffset || 0));
-      if ($('strip-hud-lat')) $('strip-hud-lat').textContent = `${lat.toFixed(1)}ms`;
-      if ($('strip-hud-cpu')) { $('strip-hud-cpu').textContent = `${load.toFixed(1)}%`; $('strip-hud-cpu').style.color = load > 70 ? hp.clip : hp.high; }
-      if ($('strip-hud-xrun')) { $('strip-hud-xrun').textContent = String(xr); $('strip-hud-xrun').style.color = xr > 0 ? hp.clip : '#34d399'; }
+      if (shouldUpdateText) {
+        const lat = bMs + (state.phaseMode === 'linear' ? (1024 / m.sampleRate) * 1000 : state.phaseMode === 'natural' ? 0.5 : 0);
+        const xr = Math.max(0, m.xruns - (state.xrunOffset || 0));
+        _setTextIf('sHudLat', $('strip-hud-lat'), `${lat.toFixed(1)}ms`);
+        if ($('strip-hud-cpu')) { _setTextIf('sHudCpu', $('strip-hud-cpu'), `${load.toFixed(1)}%`); _setStyleIf('sHudCpuC', $('strip-hud-cpu'), 'color', load > 70 ? hp.clip : hp.high); }
+        if ($('strip-hud-xrun')) { _setTextIf('sHudXr', $('strip-hud-xrun'), String(xr)); _setStyleIf('sHudXrC', $('strip-hud-xrun'), 'color', xr > 0 ? hp.clip : '#34d399'); }
+      }
       stripHudCanvas?.render(load, hp);
     }
     if (state.stripModules.meter) {
@@ -2522,11 +2549,11 @@ function tickFrame(now = performance.now()) {
         stripVertMeterCanvas.render(isL ? m.lufs : m.tpL, isL ? m.lufs : m.tpR, state.meterMode, isL ? state.lufsBaseline : state.dbtpCeiling, getModulePalette('meter'));
       }
     }
-    if (state.stripModules.loudness) {
+    if (shouldUpdateText && state.stripModules.loudness) {
       const lp = getModulePalette('loudness'), plr = m.maxTp > -60 && m.lufs > -60 ? Math.max(0, m.maxTp - m.lufs) : null;
-      if ($('strip-lufs-val')) { $('strip-lufs-val').textContent = m.active && m.lufs > -60 ? m.lufs.toFixed(1) : '-∞'; $('strip-lufs-val').style.color = m.active && m.lufs > state.lufsBaseline + 1.5 ? lp.clip : lp.mid; }
-      if ($('strip-tp-val')) { $('strip-tp-val').textContent = m.active && m.maxTp > -60 ? m.maxTp.toFixed(1) : '-∞'; $('strip-tp-val').style.color = m.maxTp > -0.3 ? lp.clip : lp.high; }
-      if ($('strip-plr-val')) { $('strip-plr-val').textContent = m.active && plr !== null ? plr.toFixed(1) : '--'; $('strip-plr-val').style.color = lp.low; }
+      if ($('strip-lufs-val')) { _setTextIf('sLufs', $('strip-lufs-val'), m.active && m.lufs > -60 ? m.lufs.toFixed(1) : '-∞'); _setStyleIf('sLufsC', $('strip-lufs-val'), 'color', m.active && m.lufs > state.lufsBaseline + 1.5 ? lp.clip : lp.mid); }
+      if ($('strip-tp-val')) { _setTextIf('sTp', $('strip-tp-val'), m.active && m.maxTp > -60 ? m.maxTp.toFixed(1) : '-∞'); _setStyleIf('sTpC', $('strip-tp-val'), 'color', m.maxTp > -0.3 ? lp.clip : lp.high); }
+      if ($('strip-plr-val')) { _setTextIf('sPlr', $('strip-plr-val'), m.active && plr !== null ? plr.toFixed(1) : '--'); _setStyleIf('sPlrC', $('strip-plr-val'), 'color', lp.low); }
     }
     if (state.stripModules.corr && $('strip-corr-dot') && $('strip-corr-val')) {
       const cp = getModulePalette('corr'), cCol = m.corr < 0 ? cp.clip : cp.high;

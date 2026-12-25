@@ -256,6 +256,7 @@ class SystemAudioEngine:
         self._phase_mode = "natural"
         self._mono_check = False
         self._preamp_lin, self._headroom_db = 1.0, 0.0
+        self._active_cfg = (self._sos, self._preamp_lin, self._phase_mode, self._mono_check)
         # 2x oversampling 2D FIR filter states (taps-1, 2)
         self._up_zi = np.zeros((len(_HALFBAND_15) - 1, 2), dtype=np.float64)
         self._dn_zi = np.zeros((len(_HALFBAND_15) - 1, 2), dtype=np.float64)
@@ -299,6 +300,7 @@ class SystemAudioEngine:
             self._sos, self._phase_mode = sos, built["phase_mode"]
             self._mono_check = bool(config.get("mono_check", False))
             self._preamp_lin, self._headroom_db = preamp_lin, built["headroom_db"]
+            self._active_cfg = (self._sos, self._preamp_lin, self._phase_mode, self._mono_check)
             self._zi = None if new_n == 0 else (self._zi if self._zi is not None and old_n == new_n else np.zeros((new_n, 2, 2), dtype=np.float64))
         return _dsp_summary(built)
 
@@ -323,24 +325,24 @@ class SystemAudioEngine:
         def callback(indata, outdata, frames, time_info, status):
             x = np.repeat(indata[:, :1], 2, axis=1).astype(np.float64) if indata.shape[1] == 1 else indata[:, :2].astype(np.float64)
             in_l, in_r = float(np.max(np.abs(x[:, 0]))), float(np.max(np.abs(x[:, 1])))
-            with self._lock:
-                sos, zi, preamp, pmode, is_mono = self._sos, self._zi, self._preamp_lin, self._phase_mode, self._mono_check
-                if sos.shape[0] > 0:
-                    if zi is None or zi.shape[0] != sos.shape[0]:
-                        zi = np.zeros((sos.shape[0], 2, 2), dtype=np.float64)
-                    if pmode in ("natural", "linear"):
-                        up = np.zeros((frames * 2, 2), dtype=np.float64)
-                        up[0::2] = x
-                        up, self._up_zi = signal.lfilter(hb_up, 1.0, up, axis=0, zi=self._up_zi)
-                        up, zi = signal.sosfilt(sos, up, axis=0, zi=zi)
-                        dn, self._dn_zi = signal.lfilter(hb_dn, 1.0, up, axis=0, zi=self._dn_zi)
-                        y = dn[0::2] * preamp
-                    else:
-                        y, zi = signal.sosfilt(sos, x, axis=0, zi=zi)
-                        y *= preamp
-                    self._zi = zi
+            sos, preamp, pmode, is_mono = self._active_cfg
+            zi = self._zi
+            if sos.shape[0] > 0:
+                if zi is None or zi.shape[0] != sos.shape[0]:
+                    zi = np.zeros((sos.shape[0], 2, 2), dtype=np.float64)
+                if pmode in ("natural", "linear"):
+                    up = np.zeros((frames * 2, 2), dtype=np.float64)
+                    up[0::2] = x
+                    up, self._up_zi = signal.lfilter(hb_up, 1.0, up, axis=0, zi=self._up_zi)
+                    up, zi = signal.sosfilt(sos, up, axis=0, zi=zi)
+                    dn, self._dn_zi = signal.lfilter(hb_dn, 1.0, up, axis=0, zi=self._dn_zi)
+                    y = dn[0::2] * preamp
                 else:
-                    y = x * preamp
+                    y, zi = signal.sosfilt(sos, x, axis=0, zi=zi)
+                    y *= preamp
+                self._zi = zi
+            else:
+                y = x * preamp
 
             if is_mono:
                 m = 0.5 * (y[:, 0] + y[:, 1])

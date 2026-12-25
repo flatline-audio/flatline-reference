@@ -5,6 +5,19 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.15] — 2026-12-25
+
+### Performance & Engine (Part 1 of 3) — Lock-Free Real-Time Audio Pipeline, Silence Throttle, Double-Blur Removal, Typed-Array Waveform Ring & Core Fixes
+- **Lock-Free Real-Time Audio→UI Pipeline (`FlatLineTap.swift` & `dsp.py`):** Replaced blocking `os_unfair_lock_lock` inside `processBlock` with a non-blocking `trylock` config mailbox and lock-free double-buffered `ScalarSnapshot` (`OSMemoryBarrier()`), and swapped `SystemAudioEngine`'s callback to an atomic immutable config tuple (`_active_cfg`) — zero mutex stalls or XRuns during heavy EQ drags.
+- **Zero-Latency Silence Throttle (`FlatLineTap.swift`):** Automatically drops telemetry JSON output from `60 Hz → 5 Hz` after ~3s of silence (`< -70 dBFS`), waking back to `60 Hz` in `< 16ms` on the first sample.
+- **10–15 Hz Numeric Readout Throttle & Preallocated `WaveformCanvas` Ring:** Throttled numeric text labels (`LUFS`, `dBTP`, `PLR`, `CORR`, `LAT`, `LOAD`, `IN/OUT dB`) to `~12 Hz` (`85ms`) while keeping all bars, needles, and canvases at native `60/120 Hz`; replaced `WaveformCanvas`'s JS object array with a zero-allocation `16,384`-sample typed-array circular buffer (`Float64Array`/`Float32Array`/`Uint8Array`).
+- **GPU Double-Blur Elimination & `1.5×` DPR Cap:** Disabled redundant CSS `backdrop-filter: blur(...)` on native macOS windows already backed by hardware `NSVisualEffectView`, removed duplicate Notch CSS rules, and capped live meter canvas DPR at `1.5×`.
+- **Desktop Space Background Ring Ingestion:** Kept `WaveformCanvas` and `SpectrogramCanvas` ingesting WebSocket ring history while `document.hidden` (0 GPU draw while away, uninterrupted graphs when returning).
+- **Auto-Follow Direct Tap Output:** Automatically retargets `FlatLineTap` to the new macOS default output device UID when **Auto-Switch** detects a headphone/speaker change.
+- **Core UX & Safety Fixes:** Fixed Menu Bar icon toggle-off race (clicking icon again cleanly closes popover), added **Quick Profile / Preset Switcher** inside the SF Pro Menu Bar popover, fixed yellow minimize reopening an explicitly closed Strip Window (`stripExplicitlyClosed`), and added a **single-instance launch guard**.
+
+---
+
 ## [v1.3.14] — 2026-12-24
 
 ### Fixed & Polished — Notch Clipping & Now Playing, Live Menu Bar Sync, Unified SF Pro Font, Strip Close Fix & Lower Idle Power

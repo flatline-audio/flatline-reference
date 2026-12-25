@@ -277,8 +277,32 @@ private func interpCatmullRomPeak(_ p: (Double, Double, Double, Double)) -> Doub
 @inline(__always)
 private func roundN(_ x: Double, _ scale: Double) -> Double { (x * scale).rounded() / scale }
 
+private struct ScalarSnapshot {
+    var inPeakL: Float = 1e-5, inPeakR: Float = 1e-5
+    var outPeakL: Float = 1e-5, outPeakR: Float = 1e-5
+    var tpPeakL = 1e-5, tpPeakR = 1e-5
+    var vuEnvL = 1e-10, vuEnvR = 1e-10
+    var rmsPeakL = 1e-5, rmsPeakR = 1e-5
+    var lufsMsL = 1e-10, lufsMsR = 1e-10
+    var corrSmooth = 1.0
+    var clipOverDb = 0.0
+    var clipGen: UInt64 = 0
+    var cbSmoothMs = 0.12, cbJitterMs = 0.02
+    var xrunCount = 0, lastBlockFrames = 256
+    var fftWriteIdx = 0
+}
+
 final class RealTimeDSP: @unchecked Sendable {
-    private var lock = os_unfair_lock()
+    // Config mailbox: writer locks cfgLock; real-time audio thread uses non-blocking trylock only
+    private var cfgLock = os_unfair_lock()
+    private var cfgDirty = false
+    private var pendingPhaseMode: PhaseMode = .natural
+    private var pendingMonoCheck = false
+    private var pendingSections: [BiquadSection] = []
+    private var pendingFir: [Double] = []
+    private var pendingPreampLin = 1.0
+
+    // Audio-thread-owned DSP state (never touched by telemetry or stdin threads)
     private var phaseMode: PhaseMode = .natural
     private var monoCheck = false
     private var sections: [BiquadSection] = []
@@ -290,10 +314,14 @@ final class RealTimeDSP: @unchecked Sendable {
     private var hbR = HalfBand2x()
     private var linearConv = LinearPhaseConvolver()
 
+    // Lock-free double-buffered scalar snapshot (audio thread publishes, telemetry reads)
+    private var snapSlots: [ScalarSnapshot] = [ScalarSnapshot(), ScalarSnapshot()]
+    private var publishedSlot: Int32 = 0
+    private var lastReadClipGen: UInt64 = 0
+    private var clipGenCounter: UInt64 = 0
+    private var clipPeakHold = 0.0
+
     // Honest True-Peak & Clip reporting (ZERO compression / ZERO always-on limiter)
-    private var inPeakL: Float = 1e-5, inPeakR: Float = 1e-5
-    private var outPeakL: Float = 1e-5, outPeakR: Float = 1e-5
-    private var blockClipOverDb = 0.0
     private var smoothGain = 1.0
     private var xfadeRemaining = 0
     private var xfadeTotal = 720
@@ -301,12 +329,12 @@ final class RealTimeDSP: @unchecked Sendable {
     // Metering states (4x True Peak dBTP, 300ms Analog VU, 400ms K-Weighted LUFS)
     private var tpHistL: (Double, Double, Double, Double) = (0, 0, 0, 0)
     private var tpHistR: (Double, Double, Double, Double) = (0, 0, 0, 0)
-    private var tpPeakL = 1e-5, tpPeakR = 1e-5
     private var vuEnvL = 1e-10, vuEnvR = 1e-10
     private var kwL = KWeightFilter(), kwR = KWeightFilter()
     private var lufsMsL = 1e-10, lufsMsR = 1e-10
     private var corrSmooth = 1.0
-    private var rmsPeakL = 1e-5, rmsPeakR = 1e-5
+    private var cbSmoothMs = 0.12, cbJitterMs = 0.02, lastCbMs = 0.12
+    private var xrunCount = 0
 
     // Rolling 2048-sample stereo rings for FFT, IEC 1/3-Octave RTA, Waveform & M/S Goniometer
     private let fftSize = 2048
@@ -317,8 +345,6 @@ final class RealTimeDSP: @unchecked Sendable {
     private var logFreqs: [Double], rtaFreqs: [Double]
     private var ringCopy: [Float], ringCopyL: [Float], ringCopyR: [Float]
     private var fftRealIn: [Float], fftImagIn: [Float], fftRealOut: [Float], fftImagOut: [Float]
-    private var cbSmoothMs = 0.12, cbJitterMs = 0.02, lastCbMs = 0.12
-    private var xrunCount = 0, lastBlockFrames = 256
 
     init(sampleRate: Double) {
         self.sampleRate = sampleRate
@@ -347,23 +373,14 @@ final class RealTimeDSP: @unchecked Sendable {
         }
         let nextMode = PhaseMode(rawValue: phaseModeStr) ?? .natural
 
-        os_unfair_lock_lock(&lock)
-        let modeChanged = nextMode != phaseMode
-        let countChanged = newSec.count != sections.count
-        phaseMode = nextMode
-        self.monoCheck = monoCheck
-        sections = newSec
-        self.preampLin = preampLin
-        if countChanged || modeChanged {
-            let z = [Double](repeating: 0.0, count: newSec.count)
-            z1L = z; z2L = z; z1R = z; z2R = z
-            if modeChanged { hbL.reset(); hbR.reset(); linearConv.reset() }
-            // 15 ms click-free crossfade when switching bypass, profile, or phase engine
-            xfadeTotal = max(128, Int(0.015 * sampleRate))
-            xfadeRemaining = xfadeTotal
-        }
-        if nextMode == .linear && !fir.isEmpty { linearConv.setKernel(fir) }
-        os_unfair_lock_unlock(&lock)
+        os_unfair_lock_lock(&cfgLock)
+        pendingPhaseMode = nextMode
+        pendingMonoCheck = monoCheck
+        pendingSections = newSec
+        pendingFir = fir
+        pendingPreampLin = preampLin
+        cfgDirty = true
+        os_unfair_lock_unlock(&cfgLock)
     }
 
     @inline(__always)
@@ -386,7 +403,27 @@ final class RealTimeDSP: @unchecked Sendable {
     func processBlock(inL: UnsafePointer<Float>, inR: UnsafePointer<Float>, strideIn: Int,
                       outL: UnsafeMutablePointer<Float>, outR: UnsafeMutablePointer<Float>, strideOut: Int,
                       frames: Int) {
-        os_unfair_lock_lock(&lock)
+        // Non-blocking config swap: real-time audio thread NEVER stalls waiting on a mutex
+        if os_unfair_lock_trylock(&cfgLock) {
+            if cfgDirty {
+                let modeChanged = pendingPhaseMode != phaseMode
+                let countChanged = pendingSections.count != sections.count
+                phaseMode = pendingPhaseMode
+                monoCheck = pendingMonoCheck
+                sections = pendingSections
+                preampLin = pendingPreampLin
+                if countChanged || modeChanged {
+                    let z = [Double](repeating: 0.0, count: sections.count)
+                    z1L = z; z2L = z; z1R = z; z2R = z
+                    if modeChanged { hbL.reset(); hbR.reset(); linearConv.reset() }
+                    xfadeTotal = max(128, Int(0.015 * sampleRate))
+                    xfadeRemaining = xfadeTotal
+                }
+                if phaseMode == .linear && !pendingFir.isEmpty { linearConv.setKernel(pendingFir) }
+                cfgDirty = false
+            }
+            os_unfair_lock_unlock(&cfgLock)
+        }
         let mode = phaseMode, isMono = monoCheck, secs = sections, nSec = secs.count, targetGain = preampLin
         let gainAlpha = 1.0 - exp(-1.0 / max(1.0, 0.008 * sampleRate))
         let vuAlpha = 1.0 - exp(-1.0 / max(1.0, 0.300 * sampleRate))
@@ -462,22 +499,34 @@ final class RealTimeDSP: @unchecked Sendable {
             fftWriteIdx = (fftWriteIdx + 1) & (fftSize - 1)
         }
 
-        inPeakL = pkInL; inPeakR = pkInR; outPeakL = pkOutL; outPeakR = pkOutR
-        tpPeakL = blockTpL; tpPeakR = blockTpR
         let nF = Double(max(1, frames))
-        rmsPeakL = sqrt(sumLL / nF); rmsPeakR = sqrt(sumRR / nF)
+        let rmsL = sqrt(sumLL / nF), rmsR = sqrt(sumRR / nF)
         let denom = sqrt(sumLL * sumRR)
         if denom > 1e-9 { corrSmooth += (max(-1.0, min(1.0, sumLR / denom)) - corrSmooth) * 0.25 }
-        if maxOver > blockClipOverDb { blockClipOverDb = maxOver }
+        if maxOver > 0.0 {
+            if maxOver > clipPeakHold { clipPeakHold = maxOver }
+            clipGenCounter &+= 1
+        }
 
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - cbStart) * 1000.0
         let budgetMs = (Double(max(1, frames)) / max(1.0, sampleRate)) * 1000.0
         cbSmoothMs += (elapsedMs - cbSmoothMs) * 0.15
         cbJitterMs += (abs(elapsedMs - lastCbMs) - cbJitterMs) * 0.15
         lastCbMs = elapsedMs
-        lastBlockFrames = frames
         if elapsedMs > budgetMs * 0.95 { xrunCount += 1 }
-        os_unfair_lock_unlock(&lock)
+
+        // Lock-free double-buffer publish (zero mutexes!)
+        let writeIdx = Int(1 - publishedSlot)
+        snapSlots[writeIdx] = ScalarSnapshot(
+            inPeakL: pkInL, inPeakR: pkInR, outPeakL: pkOutL, outPeakR: pkOutR,
+            tpPeakL: blockTpL, tpPeakR: blockTpR, vuEnvL: vuEnvL, vuEnvR: vuEnvR,
+            rmsPeakL: rmsL, rmsPeakR: rmsR, lufsMsL: lufsMsL, lufsMsR: lufsMsR,
+            corrSmooth: corrSmooth, clipOverDb: clipPeakHold, clipGen: clipGenCounter,
+            cbSmoothMs: cbSmoothMs, cbJitterMs: cbJitterMs, xrunCount: xrunCount,
+            lastBlockFrames: frames, fftWriteIdx: fftWriteIdx
+        )
+        OSMemoryBarrier()
+        publishedSlot = Int32(writeIdx)
     }
 
     private func integrateBands(realOut: [Float], imagOut: [Float], freqs: [Double],
@@ -496,18 +545,20 @@ final class RealTimeDSP: @unchecked Sendable {
     }
 
     func snapshotTelemetry() -> [String: Any] {
-        // Copy raw rings & scalars quickly under lock; reuse scratch buffers (single serial telemetry queue)
-        os_unfair_lock_lock(&lock)
-        let wIdx = fftWriteIdx
-        let inL = 20.0 * log10(Double(max(inPeakL, 1e-5))), inR = 20.0 * log10(Double(max(inPeakR, 1e-5)))
-        let outL = 20.0 * log10(Double(max(outPeakL, 1e-5))), outR = 20.0 * log10(Double(max(outPeakR, 1e-5)))
-        let tpL = 20.0 * log10(max(tpPeakL, 1e-5)), tpR = 20.0 * log10(max(tpPeakR, 1e-5))
-        let vuL = 10.0 * log10(max(vuEnvL, 1e-9)) + 3.01, vuR = 10.0 * log10(max(vuEnvR, 1e-9)) + 3.01
-        let rmsL = 20.0 * log10(max(rmsPeakL, 1e-5)), rmsR = 20.0 * log10(max(rmsPeakR, 1e-5))
-        let lufs = -0.691 + 10.0 * log10(max(lufsMsL + lufsMsR, 1e-9))
-        let corrVal = corrSmooth, clipOv = blockClipOverDb
-        let cbMsVal = cbSmoothMs, jitMsVal = cbJitterMs, xrunsVal = xrunCount, blkFramesVal = lastBlockFrames
-        blockClipOverDb = 0.0
+        // Lock-free double-buffered read: audio thread never waits on telemetry
+        OSMemoryBarrier()
+        let snap = snapSlots[Int(publishedSlot)]
+        let wIdx = snap.fftWriteIdx
+        let inL = 20.0 * log10(Double(max(snap.inPeakL, 1e-5))), inR = 20.0 * log10(Double(max(snap.inPeakR, 1e-5)))
+        let outL = 20.0 * log10(Double(max(snap.outPeakL, 1e-5))), outR = 20.0 * log10(Double(max(snap.outPeakR, 1e-5)))
+        let tpL = 20.0 * log10(max(snap.tpPeakL, 1e-5)), tpR = 20.0 * log10(max(snap.tpPeakR, 1e-5))
+        let vuL = 10.0 * log10(max(snap.vuEnvL, 1e-9)) + 3.01, vuR = 10.0 * log10(max(snap.vuEnvR, 1e-9)) + 3.01
+        let rmsL = 20.0 * log10(max(snap.rmsPeakL, 1e-5)), rmsR = 20.0 * log10(max(snap.rmsPeakR, 1e-5))
+        let lufs = -0.691 + 10.0 * log10(max(snap.lufsMsL + snap.lufsMsR, 1e-9))
+        let corrVal = snap.corrSmooth
+        let clipOv = snap.clipGen != lastReadClipGen ? snap.clipOverDb : 0.0
+        lastReadClipGen = snap.clipGen
+        let cbMsVal = snap.cbSmoothMs, jitMsVal = snap.cbJitterMs, xrunsVal = snap.xrunCount, blkFramesVal = snap.lastBlockFrames
         let tailLen = fftSize - wIdx
         for i in 0..<tailLen {
             ringCopy[i] = fftRing[wIdx + i]
@@ -519,7 +570,6 @@ final class RealTimeDSP: @unchecked Sendable {
             ringCopyL[tailLen + i] = fftRingL[i]
             ringCopyR[tailLen + i] = fftRingR[i]
         }
-        os_unfair_lock_unlock(&lock)
 
         // 32 stereo pairs from the most recent 256 samples for M/S Lissajous Goniometer
         let vecPairs: [[Double]] = (0..<32).map { k in
@@ -729,9 +779,25 @@ sigIntSrc.resume()
 emitJSON(["event": "ready", "sample_rate": actualSR, "output_uid": outUID, "output_name": outName])
 
 let telemetryQueue = DispatchQueue(label: "com.flatline.telemetry", qos: .utility)
+var silentTicks = 0
 let timer = DispatchSource.makeTimerSource(queue: telemetryQueue)
 timer.schedule(deadline: .now() + 0.05, repeating: 1.0 / 60.0, leeway: .milliseconds(2))
-timer.setEventHandler { emitJSON(dsp.snapshotTelemetry()) }
+timer.setEventHandler {
+    let snap = dsp.snapshotTelemetry()
+    let maxLvl = max(
+        snap["in_l"] as? Double ?? -90.0,
+        snap["in_r"] as? Double ?? -90.0,
+        snap["out_l"] as? Double ?? -90.0,
+        snap["out_r"] as? Double ?? -90.0
+    )
+    if maxLvl < -70.0 {
+        silentTicks += 1
+        if silentTicks >= 180 && (silentTicks % 12) != 0 { return } // 5 Hz silence throttle after ~3s
+    } else {
+        silentTicks = 0
+    }
+    emitJSON(snap)
+}
 timer.resume()
 
 DispatchQueue.global(qos: .userInitiated).async {

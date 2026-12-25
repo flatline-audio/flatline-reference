@@ -1,86 +1,118 @@
-# FlatLine Reference — Roadmap & Notes
+# FlatLine Pro — Next Update Roadmap
 
-## Shipped — v1.3.8 (2026-12-22)
-- Zero gain-spike multi-window DSP lock (`VIEW_MODE === 'main'` authoritative CoreAudio updates).
-- Single macOS Desktop Space behavior for Strip Window.
-- 5 Frequency-Aware Stereo Goniometer Modes (in both `⊞` dropdown & inline module pill).
-- Modular Dock (`01`) Strip Window icon + inline Waveform HD mode dropdown.
-- MacBook Camera Notch zero-cropping `176px` layout, authentic rounded cutout + concave top shoulders, and In-Settings live width sliders + interactive preview model.
+## Planned for v1.3.15 (Backlog)
 
-## Shipped — v1.3.5 → v1.3.7 (Archived Notes)
-### User-Requested Notes
-1. **FlatLine Pro HD 60 FPS Audio-Rate Waveform & Full-Spectrum Color Engine (Approved Prototype Spec):**
-   - **True Audio-Rate Bipolar Capture:** Stream sub-millisecond `128`-sample `[min, max, rms]` slices (~375 slices/sec) from both Standalone Web Audio and macOS CoreAudio Direct Tap, anchored with a `45 ms` lookback buffer for jitter-free **60 FPS** continuous scrolling at crisp **1px Retina** resolution (showing individual bass sine cycles & razor hi-hat needles).
-   - **5-Zone Perceptual Full-Spectrum Luminous Color Glide:** Balanced `+3.0 dB/oct` pink-noise compensation (`hz / 950`) + log-width integration across **Sub (Red)**, **Low-Mid (Gold)**, **Mids (Mint/Emerald Green)**, **Highs (Ice Cyan/Blue)**, and **Air (Lavender/Pink)** with smooth horizontal color transitions.
-   - **Replace Waveform Module Color/Style Options with the 8 HD Audio-Rate Modes (Waveform Only — Other Modules Keep Existing Color Palettes), each with a short 1-sentence functional description:**
-     1. `Audio-Rate Bipolar (MiniMeters+ HD)` — Sub-millisecond positive/negative audio cycles at 1px precision for reading bass waves and sharp transients.
-     2. `Dual-Envelope HD (Peak + RMS Core)` — Outer peak spikes layered over a solid RMS loudness body with luminous transient highlights.
-     3. `Silk Luminous Core` — Audio-rate detail with a soft vertical luminance taper for reduced eye fatigue during long sessions.
-     4. `Mastering Split (Peak + Shadow + Clip)` — Razor peak needles over a darkened RMS loudness floor with instant clip flags at -0.2 dBFS.
-     5. `Multiband 3-Layer HD` — Simultaneous layered Bass (Red), Mids (Green), and Highs/Air (Blue) so kicks never hide vocals or hi-hats.
-     6. `Crest & Dynamics HD` — Color-codes Peak-to-RMS crest factor in real time to spot punchy dynamics vs. brickwall over-compression.
-     7. `Mid / Side Width Overlay` — Shows Center/Mono (Mid) in full-spectrum color with Stereo Width (Side) overlaid as a violet halo.
-     8. `Sub-Bass Isolation HD` — Separates Sub/Low (< 180 Hz) as a solid crimson foundation against Mids + Air outer detail.
-   - **V-Sync Locked Butter-Smooth Scrolling (Fix 60 FPS Micro-Stutter & Pixel Shimmer):**
-     - Lock waveform scrolling to the **Audio Hardware Clock** (sample counter / `audioCtx.currentTime` rather than bursty `performance.now()` arrival timestamps).
-     - Use a **GPU-accelerated Offscreen Canvas Bit-Blit Shift** (render each new audio-rate column *once* on the right edge, then shift the cached HiDPI bitmap left on every V-Sync tick at 60 Hz / 120 Hz ProMotion) — eliminates peak boiling/shimmer, cuts CPU usage ~10×, and stays silky smooth.
-   - **Full User-Tunable Waveform Controls (in Waveform Quick Options & Settings):**
-     - **Channels:** `Mono`, `Stereo L·R`, `Mid · Side`
-     - **Time Window / Zoom:** `1s`, `3s`, `5s`, `15s`, `30s`, `1m`, `2m`
-     - **Visual Trim:** `-12 dB` to `+18 dB` (default `0 dB`)
-     - **Green / Mid Pop:** `0.50×` to `2.50×` (default `1.30×`)
-     - **Pastel Luminosity:** `0.00` to `0.55` (default `0.24`)
-     - **Color Contrast (Gamma):** `0.60` to `2.40` (default `1.45`)
-   - **Background Window-Switch "Flat Tail" Fix (Low Memory):**
-     - Prevent the waveform from stretching into a flat horizontal tail when switching away from the Strip Window (WKWebView `requestAnimationFrame` throttling). Add a strict `> 120 ms` gap-break guard on interpolation AND buffer compact audio-rate `min/max` slices in a tiny fixed-size (~12 KB) circular telemetry ring buffer so the waveform stays seamless in the background with near-zero RAM/CPU overhead.
-2. **Full-Width Strip Expansion, Zero-Gap Proportional Module Scaling & Smooth Waveform Scrubbing:**
-   - Allow the Strip Window to resize all the way across the screen (edge-to-edge width + up to `280px` height) so you can analyze a huge, wide HD Waveform whenever you want.
-   - Give every stretchable module (`WAVE`, `RTA`, `SPEC`, `EQ`, `PAN`, `IR`) proportional `flex-grow` weights (following Waveform automatically) so stretching the Strip Window wider expands all modules evenly with **zero blank black gaps** between VU and the Headphone Profile pill.
-   - Allow horizontal trackpad/mouse scrubbing over the Waveform module without getting blocked by the trim wheel listener.
-3. **Fix Accidental Waveform Trim Reset/Change When Clicking Other Modules:**
-   - Guard Waveform wheel-trim so horizontal swipes or stray micro-scrolls never alter `wfTrimDb`, and verify no other module click mutates Waveform trim state.
-4. **Output Metering Redesign (VU Toggle Beneath + Vertical dBTP & LUFS + Threshold Bar):**
-   - Place the mode cycle toggle (`VU+TP`) cleanly **beneath** the Stereo Analog VU needles.
-   - Convert **4× dBTP** and **EBU R128 LUFS** meters to **vertical** stereo bars with the cycle toggle **beside** them.
-   - Add selectable **Visual Threshold Line** options (`-14`, `-9`, `-8`, `-16`, `-18`, `-23 LUFS` and `-1.0`, `-0.3`, `0.0 dBTP`) inside the Output Metering quick dropdown.
-5. **FFT / RTA Module Upgrades (History Speed + Visual Style Options):**
-   - Add History / Decay Speed (`Fast`, `Normal`, `Slow`) inside the FFT/RTA quick dropdown.
-   - Add selectable FFT visual modes beyond Bars (e.g., Smooth Filled Curve, LED Segmented, Mirrored Dual-Axis, Line + Peak Ghost Ribbon).
-6. **Fix Clipped Toast Pop-Up in Strip Window:**
-   - Reposition and size `#toast` cleanly inside Strip Window mode so it never clips against the top window border.
-7. **Unified Dark Frosted Glass Headphone / Preset Dropdown:**
-   - Replace the native light-mode `NSMenu` for the Strip Window Headphone/Preset switcher with the same dark frosted glass floating panel (`NSPanel`) used by the `⊞` Modules menu so both dropdowns match seamlessly.
-8. **Website Update (`flatline-audio.github.io`):**
-   - Add the **FlatLine Pro Full-Spectrum Spectral Core** color engine showcase and technical algorithm explanation to the website alongside the other DSP modules.
-9. **Main Settings Redesign — Option 01 (Apple System Settings 6-Tab Grouped Inset Cards):**
-   - Reorganize Settings into **6 focused tabs** (`Audio & DSP`, `Appearance`, `EQ & Graph`, `Metering & Strip`, `General & Data`, `Shortcuts & About`) using calm Apple-style inset hairline card groups and removing the unused `Auto-Hide Left Sidebar` toggle.
-   - Pull Output Metering, LUFS/dBTP Thresholds, Waveform HD (8 modes + 4 sliders + short descriptions), and grouped Strip Modules into the dedicated **`Metering & Strip`** tab with collapsible accordions.
-   - **Strict Parent-Anchored Dependency Disabling:** Whenever a parent toggle is OFF (e.g., `Live FFT`, `Tonal Balance Tilt`, `Waveform` module, etc.), all tied child controls automatically turn off/dim and cannot be enabled until the parent element is switched back ON.
-10. **macOS Menu Bar / Tray Redesign — Option B (Native Menu + Quick Studio Submenus):**
-    - Group `✓ Calibration Active` and `✓ Toggle Strip Metering Module` (`⌘⇧M`, renamed from "Toggle Strip Window") in the same top section with **live synced checkmarks** (fixing the missing checkmark when already in Strip mode).
-    - Add quick native submenus for **Profile / Preset ▸** and **Phase Engine ▸** (`Natural 2×`, `Zero Latency`, `Linear Phase FIR`) right in the menu bar.
-    - Keep `Open FlatLine Reference`, `Settings…` (`⌘,`), and `Quit FlatLine Reference` (`⌘Q`) cleanly separated into their own sections.
-11. **CoreAudio Direct Tap Audio-Rate `[min, max]` Telemetry Stream:**
-    - Stream compact `128`-sample `[minL, maxL, minR, maxR]` slices inside the CoreAudio telemetry stream (~12 KB circular ring buffer) so all 8 HD Waveform Shapes look just as razor-sharp on system audio (Spotify / Apple Music / YouTube) as in Standalone mode.
-12. **True Stereo Built-In `Reference Groove` Fix:**
-    - Fix the Standalone `Reference Groove` right channel so all stereo meters (`Twin VU`, `PAN`, `Goniometer`, `Stereo L·R Waveform`) receive a real stereo test signal.
-13. **Sync All `v1.3.5` Controls Into the `⊞` Strip Quick Menu:**
-    - Expose all 8 Waveform HD Shapes + 4 tuning sliders, Output Metering Thresholds (`LUFS` & `dBTP`), and FFT 5 Visual Styles + History Speed directly inside the dark frosted `⊞` Strip menu.
-14. **Compact `68px` Strip Height Guard:**
-    - Ensure the redesigned VU-with-toggle-beneath and Vertical `dBTP` / `LUFS` meters scale cleanly down to the `68px` minimum Strip height with zero clipping.
-15. **Full `v1.3.5` State Persistence & Version Label Polish:**
-    - Persist all new `v1.3.5` settings across restarts and remove the hardcoded `v1.2.0` fallback flash in `index.html`.
+1. **Fix "Hover to Show" Notch Trigger in Settings Tab:**
+   - Ensure switching/using **Hover to Show** on the **Dynamic Studio Island** settings tab works reliably and syncs immediately to the live Notch panel.
+
+2. **Notch Expanded Content Mode Setting:**
+   - Add a setting in `Settings → Appearance → Dynamic Studio Island` to choose what the expanded Notch displays:
+     - **Now Playing Only**
+     - **Metering Module Only**
+     - **Both (Now Playing + Metering Module)**
+
+3. **On-the-Spot Live Notch Resizing:**
+   - Allow resizing the Dynamic Studio Island directly on the Notch UI itself (drag handle/edge) in addition to the Settings width sliders, saving dimensions persistently.
+
+4. **Cleaner Left Ear (Icon-Only FFT Pulse):**
+   - Remove the module name label (`#notch-ear-mod-tag`, e.g. `WAVE` / `RTA`) beside the mini FFT bars on the left wing of the Dynamic Studio Island so only the compact spectral bars are displayed.
+
+5. **Fix Now Playing Artwork, Song Title & Media Source Display:**
+   - Ensure the Now Playing view reliably displays **album artwork**, **song title**, and **media source** (e.g., Apple Music, Spotify, Chrome/Safari/Arc) instead of falling blank or showing placeholder text.
+
+6. **Fix Menu Bar Icon Toggle-Off Behavior:**
+   - Clicking the FlatLine Pro menu bar icon a second time while the popover is open should immediately close/untoggle it (fix event-monitor race where `mouseDown` closes then `action` re-opens it).
+
+7. **Proportional Glitch-Free Live Notch Resizing Across All Content Modes:**
+   - Ensure live Notch resizing scales proportionally without layout bugs, clipping, or canvas distortion across **Now Playing Only**, **Metering Module Only**, and **Both** modes.
+   - Clean up duplicate `.notch-mod-canvas` / `#notch-gonio-canvas` rules in `static/styles.css` (~line 1616).
+
+8. **Fix Yellow-Minimize Reopening Closed Strip Window:**
+   - Clicking the Main Window yellow minimize button currently triggers `handleYellowMinimize()` (`minimizeToStrip = true` by default), which forcefully re-opens the Strip Window even if the user just explicitly closed it. Track `stripExplicitlyClosed` (or honor Strip Window's toggled state) so minimizing the Main Window never unexpectedly pops Strip back open.
+
+9. **Eliminate Double-Blur `WebKit.GPU` Drain (Zero 60fps Loss):**
+   - Remove redundant CSS `backdrop-filter: blur(...)` on windows already backed by native macOS `NSVisualEffectView`, and cap live meter DPR at `1.5×` while keeping full **60fps** rendering — drops `WebKit.GPU` from `~37%` → `~8–10%` with zero loss in smoothness or visual clarity.
+
+10. **Seamless Auto-Follow Output for Direct Tap:**
+    - When **Auto-Switch** detects a new macOS default audio output (e.g., AirPods Max → MacBook Air speakers), automatically retarget `FlatLineTap` to the new output UID alongside loading the bound EQ profile so switching headphones is completely hands-free.
+
+11. **Zero-Latency Silence Throttle in `FlatLineTap`:**
+    - When output audio is silent (`< -70 dBFS`) for 3+ seconds, throttle FFT + WebSocket telemetry from `60 Hz → 5 Hz`, waking instantly (`< 16ms`) on the first audio sample to save battery whenever music is paused.
+
+12. **Menu Bar Quick Profile / Preset Switcher:**
+    - Add a compact **Profile / Preset** picker directly inside the SF Pro Menu Bar popover so users can switch headphones or saved presets without opening the Main Window.
+
+13. **Single-Instance Launch Guard:**
+    - Prevent accidental double-launching if an older copy or second instance is opened while **FlatLine Pro** is already running (activates the existing instance instead of colliding over CoreAudio/ports).
+
+14. **Spectrogram Speed Link & Visual Render Styles:**
+    - **Link / Detach Waveform Speed:** Toggle to lock the Spectrogram scrolling speed/time window directly to the Waveform module (`wfZoomSec`), or detach to run its own independent scroll speed.
+    - **Visual Render Modes:** Add selectable Spectrogram styles — **HD Crisp (sharp 1px bins)**, **Soft Blur (smooth interpolated thermal glow)**, **Contour / Ridge (topographic peak emphasis)**, **Peak Heatmap (high-contrast transient highlights)**, and **Tiled Block (classic quantized matrix)**.
+
+15. **True Proportional Goniometer Scope Scaling on Resize:**
+    - Make the actual Goniometer circular plot/radar inside the Strip module scale **bigger or smaller** to match the resized module dimensions (remove any fixed inner max-size clamp so both width/height resizing expands the live scope cleanly, not just the outer border).
+
+16. **Instant Full-History Module Recoloring (Zero Split Seam):**
+    - When changing a module's color preset while audio is playing (especially **Spectrogram** and **Waveform**), immediately recolor all already-rendered historical pixels/slices from raw stored dB/spectral data (instead of only coloring newly arriving frames) so the entire visible history transitions seamlessly in one frame with zero vertical color split.
+
+17. **Keep Waveform & Spectrogram Analyzing on Other Desktop Spaces:**
+    - When switching to another macOS Desktop Space, macOS marks the WebView `document.hidden`, pausing the render loop and halting Waveform/Spectrogram history ingestion (leaving blank gaps on return). Keep lightweight **data-only ring ingestion** running from the WebSocket (0 GPU painting while hidden) so returning to FlatLine Pro's Space shows an uninterrupted continuous waveform & spectrogram.
+
+18. **Adaptive Morphing Metering Window (Strip ↔ Full Metering Workstation + Presets):**
+    - Single unified Metering Window that morphs seamlessly based on height/size:
+      - **Compact / Wide (`68–180 px` tall):** Horizontal **Strip Mode** (dockable bar).
+      - **Expanded (`> 180 px` tall):** Multi-row **Full Metering Workstation** (large stacked/grid analyzers with zero wasted space — like MiniMeters / Insight 2 standalone).
+    - **1-Click Layout Presets** so users never have to assemble modules manually: **Mastering**, **Mixing**, **Transient Lab**, and **Compact Strip**.
+
+19. **1-Click Translation Check Matrix (Active DSP Edge):**
+    - Switch your real output live between **Flat 0 dB**, **Yamaha NS-10**, **Car Stereo**, **Phone Speaker**, **Club PA**, and **AirPods Pro** with one click.
+
+20. **Click-to-Fix Reference Delta EQ (Active DSP Edge):**
+    - Compare your live spectrum against a reference/genre target curve, highlight surplus/deficit hotspots, and click any hotspot to spawn an instant real 64-bit Pro-Q correction band.
+
+21. **Macro-Dynamics LUFS + PSR Timeline:**
+    - Scrolling Short-Term LUFS + Peak-to-Short-Term Ratio (`PSR`) + `LRA` history across the entire track, highlighting over-compression (amber) and clipping (red).
+
+22. **3-Band Stereo Width & Sub-Phase Safety Radar:**
+    - Split **Sub (`<120 Hz`) / Mid / Air** width & correlation bars with an automatic sub-bass mono-cancellation warning paired with 1-click **Mono Check**.
+
+23. **Auto-Vanishing Notch Right-Ear Volume Bar + User-Selectable Idle Display:**
+    - Hide the volume bar on the right ear whenever volume isn't actively changing (pops in only on volume/mute change for `1.6s`, then smoothly fades back out).
+    - Add a **Right Ear Idle Display** dropdown in `Settings → Appearance → Dynamic Studio Island` with all 3 options:
+      - **Status Dot + Clip Flash** (`green` = Calibrated ON, `gray` = Bypassed, flashes `red` on true-peak clip `> -0.1 dBTP`)
+      - **Sample Rate / Engine Chip** (`96k` / `LIN` / `ZERO`)
+      - **Pure Empty Stealth** (blank at rest)
+
+24. **Proportional Live Resizing in Both Strip & Full Metering Modes:**
+    - Every module resizes proportionally to user drag in **both** horizontal Strip Mode and multi-row Full Metering Workstation Mode with zero clipping, overlap, or wasted gap.
+
+25. **Rename "Strip Window" → "Metering Window" (Confirmed):**
+    - Rename all visible toggles, menus, tooltips, and Settings tabs to **Metering Window** (keep internal `localStorage` keys intact).
+
+26. **New Metering Window Toggle Icon — Mini 3-Bar Level Meter + Peak Line (Confirmed):**
+    - Replace the old strip/dock toggle icon on the Main Window & Notch with a crisp **3 vertical rounded bars (`short / tall / mid`) + peak line** icon.
+
+27. **Fix Snappy / Jittery Notch Volume Peek Animation:**
+    - Eliminate the weird frame-snap when increasing/decreasing volume on the Notch UI (keep the transparent `NSPanel` pre-sized wide enough or animate purely via GPU CSS `width` / `transform` / `opacity` inside the WebView instead of fighting `NSWindow.animator().setFrame()` against CSS transitions simultaneously).
+
+28. **Lock-Free Real-Time Audio→UI Pipeline (`FlatLineTap.swift` & `dsp.py`):**
+    - Replace `os_unfair_lock_lock(&lock)` inside `FlatLineTap.swift`'s real-time `processBlock` with a lock-free double-buffered atomic snapshot + atomic config swap (zero mutexes, zero XRuns during heavy EQ drags).
+    - Replace `with self._lock:` inside `dsp.py`'s BlackHole `sounddevice` callback with an atomic immutable config tuple swap.
+    - Minimize per-frame allocations inside `snapshotTelemetry()`.
+
+29. **10–15 Hz Numeric Readout Throttle & `WaveformCanvas` Typed-Array Ring:**
+    - Throttle *only* numeric text labels (`LUFS`, `dBTP`, `PLR`, `CORR`, `LAT`, `LOAD`, `IN/OUT dB`) to `~80–100ms` (`10–12 Hz`) while keeping all bars, curves, and canvases synced at native **60/120 Hz**.
+    - Convert `WaveformCanvas`'s dynamic slice objects into a preallocated `Float32Array` ring buffer to eliminate GC pauses during long sessions.
 
 ---
 
-## Queued — Cross-Platform
-- **Standalone Windows `.exe` Installer (via GitHub Actions `windows-latest`)**
-  - Native Windows desktop wrapper (Edge WebView2 + Windows WASAPI audio routing + `%APPDATA%\FlatLineReference` preset storage + `.ico` icon) via `.github/workflows/build-windows.yml`.
+## Planned for v2.0 (Major Milestone)
 
-## Current Release Info
-- **Latest Version:** `v1.3.7`
-- **v1.3.7 Highlights:** Draggable independent Settings window, Menu Bar `✓ Main Studio Window (⌘1)` + `✓ Strip Metering Module (⌘⇧M)` live checkmarks, Strip `EQ` Main Window toggle button, Dock icon reopen to Main Window, and **MacBook Camera Notch Dynamic Studio Island** (rotatable 6-module preview: `WAVE`, `RTA`, `SPEC`, `VU`, `EQ`, `M/S`; Settings toggle with parent-anchored options for `Ambient Ears / Stealth` and `Hover to Show / Click to Show`).
-- **Website:** https://flatline-audio.github.io/
-- **GitHub Repo:** https://github.com/flatline-audio/flatline-reference
-- **Project Folder:** `/Users/radhi/.gemini/antigravity/scratch/flatline-reference`
-- **Rebuild Command:** `./build_app.sh <version>`
+1. **WebGL2 / GPU-Accelerated Analyzer Rewrite:**
+   - Migrate high-frequency real-time meters (`Waveform`, `RTA / Spectrum`, `Spectrogram`, `Goniometer`, and `Pro-Q FFT`) onto a dedicated GPU-accelerated WebGL2/Metal surface with preallocated vertex buffers for ultra-low CPU/battery usage at 60/120 Hz.
+
+2. **Native Windows 10/11 Desktop Application:**
+   - Package **FlatLine Pro** as a native Windows desktop app (native WebView2/shell + low-latency **WASAPI** loopback/capture DSP engine + EqualizerAPO integration) matching the macOS experience.
+
+---
+*Status: Saved as notes (29 items queued for v1.3.15 + 2 major v2.0 milestones — all fixes must preserve full 60fps smoothness & professional feel) — ready to execute when approved.*
