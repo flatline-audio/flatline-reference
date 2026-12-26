@@ -2,8 +2,8 @@
 
 > **Document Classification:** Technical Reference, System Architecture & Operator Manual  
 > **System Under Documentation:** FlatLine Pro (`com.flatlinereference.studio`)  
-> **Release Baseline:** `v1.3.17` (Git `a0e6c6f`, Tag `v1.3.17`)  
-> **Effective Date:** 2026-12-25
+> **Release Baseline:** `v1.3.18` (2D Bento Metering Grid, Crosshair Resizer, 4-Edge Magnetic Windows, Loudness Strip & Notch Space Fix)  
+> **Effective Date:** 2026-12-26
 
 ---
 
@@ -31,10 +31,10 @@
 | **System Name** | FlatLine Pro |
 | **Bundle Identifier** | `com.flatlinereference.studio` |
 | **Package Identifier** | `com.flatlinereference.studio.pkg` |
-| **Software Version** | `1.3.17` (`CFBundleShortVersionString` / `CFBundleVersion`) |
-| **Source Commit / Tag** | `a0e6c6f` / `v1.3.17` |
+| **Software Version** | `1.3.18` (`CFBundleShortVersionString` / `CFBundleVersion`) |
+| **Source Commit / Tag** | `v1.3.18` |
 | **Target Platform** | macOS 14.2+ (`arm64-apple-macosx14.2`, Apple Silicon) + Chromium/WebKit Browser |
-| **Release Date** | 2026-12-25 |
+| **Release Date** | 2026-12-26 |
 | **Repository** | `https://github.com/flatline-audio/flatline-reference` |
 | **Authoring Format** | GitHub-Flavored Markdown with Mermaid Diagrams & KaTeX Equations (PDF-ready) |
 
@@ -640,6 +640,9 @@ Renamed from *Strip Window* to **Metering Window** (`v1.3.17`) with a new **Mini
 | `flatline_phase_mode` | `'natural'` | `flatline_metering_preset_v1` | `'strip'` |
 | `flatline_fft_on` | `true` | `flatline_fft_speed` | `'normal'` |
 | `flatline_fft_peak_hold` | `true` | `flatline_fft_peak_mode` | `'decay'` |
+| `flatline_notch_space_mode_v1` | `'flatline_only'` | `flatline_metering_split_v1` | `{"col":54,"row":58}` |
+| `flatline_metering_custom_presets_v1` | `[]` | `flatline_meter_decay_v1` | `'normal'` |
+| `flatline_magnetic_snap_v1` | `true` | `flatline_magnetic_follow_v1` | `true` |
 | `flatline_session_v1` | active session JSON | | |
 
 ---
@@ -737,10 +740,12 @@ Base URL: `http://127.0.0.1:8765` (native macOS fallback ports: `18765–18790`)
 | `toggleMainWindow` | — | Hides or shows Main Studio Window independently. |
 | `openSettings` | `tab: str` | Opens or focuses independent Settings window on target tab. |
 | `closeSettings` | — | Orders out Settings window. |
-| `setNotchIsland` | `enabled, idleMode, trigger, contentMode, idleWidth, expWidth, expHeight, replaceVolOsd` | Creates/shows/hides Notch `NSPanel` & updates `CGEventTap` volume override. |
+| `setNotchIsland` | `enabled, idleMode, trigger, contentMode, spaceMode, idleWidth, expWidth, expHeight, replaceVolOsd` | Creates/shows/hides Notch `NSPanel`, applies Space policy & updates `CGEventTap` volume override. |
 | `setNotchExpanded` | `expanded, idleMode, trigger, contentMode, idleWidth, expWidth, expHeight` | Resizes Notch `NSPanel` between idle height and effective expanded height. |
 | `resizeNotchLive` | `expWidth, expHeight, resizing` | Non-animated live corner/edge resize during drag (guards hover collapse). |
 | `mediaControl` | `cmd` (`playpause` / `next` / `prev`) | Controls Spotify/Apple Music via AppleScript or `NX_KEYTYPE` media keys. |
+| `requestAutomationPermission` | `bundleId: str?` | Triggers documented `AEDeterminePermissionToAutomateTarget(..., askUserIfNeeded: true)` or opens macOS Automation Settings on `-1743`. |
+| `setMagneticWindows` | `enabled: bool, groupFollow: bool` | Configures native AppKit 4-edge `15 px` magnetic snapping, optional group follow, and higher-layer Main Z-order. |
 | `getRunningApps` | — | Lists regular running GUI apps (PID + bundle ID) for Per-App Direct Tap Bypass. |
 | `trayAction` | `cmd, val` | Dispatches Menu Bar popover commands (`toggleBypass`, `selectProfile`, etc.). |
 | `toggleStripMode` | — | Toggles Metering Window on/off cleanly and syncs active ring. |

@@ -4,7 +4,7 @@ import {
   STRIP_COLOR_MODES, LUFS_BASELINES, DBTP_CEILINGS, WAVEFORM_ZOOMS, WAVEFORM_HD_MODES,
   FFT_VISUAL_STYLES, SPEC_VISUAL_STYLES, GONIOMETER_MODES, resolveStripPalette, invalidateStripPaletteCache, computeBandEnergiesFromRta,
   RtaMeterCanvas, GoniometerCanvas, WaveformCanvas, StereoVuCanvas, VerticalMeterCanvas,
-  SpectrogramCanvas, StereoPanFieldCanvas, ImpulseResponseCanvas, DspHudCanvas,
+  LoudnessStripCanvas, SpectrogramCanvas, StereoPanFieldCanvas, ImpulseResponseCanvas, DspHudCanvas,
   MacroDynamicsCanvas, StereoWidthRadarCanvas,
 } from './strip-meters.js';
 
@@ -112,12 +112,15 @@ function hydrateStaticDom() {
       <div class="settings-inset-group">
         ${rowHtml('Auto-Hide Top Bar &amp; Traffic Lights', 'Hides the top glass bar and window buttons; hover the top edge to reveal them.', swHtml('toggle-autohide-top-btn', 'Toggle Auto-Hide Top Bar'))}
         ${rowHtml('Minimize to Metering Window', 'Clicking the yellow minimize button hides the Main Window and opens the floating Metering Window.', swHtml('toggle-min-strip-btn', 'Toggle Minimize to Metering Window', true))}
+        ${rowHtml('Magnetic Window Snapping', 'Snaps Main, Metering, and Settings windows flush across all 4 edges (above, below, left, right) and screen borders within 15 px.', swHtml('settings-mag-snap-switch', 'Toggle Magnetic Window Snapping', true))}
+        ${rowHtml('Magnetic Group Follow', 'Moves a magnetically docked Metering Window automatically whenever you drag the Main Window (Main stays on the higher layer).', swHtml('settings-mag-follow-switch', 'Toggle Magnetic Group Follow', true))}
         ${rowHtml('Low-Power / Eco Mode', 'Caps live analyzers at 30 fps (15 Hz idle notch) and disables heavy glass blur to save MacBook battery without affecting 64-bit audio DSP.', swHtml('settings-eco-mode-switch', 'Toggle Low-Power Eco Mode'))}
       </div>
       <div class="settings-group-lbl">MacBook Camera Notch (Dynamic Studio Island)</div>
       <details id="notch-settings-accordion" class="settings-accordion" open>
         <summary class="settings-accordion-head"><div class="setting-info"><span class="setting-name">Dynamic Studio Island <span class="accordion-caret">▾</span></span><span class="setting-desc">Blends into the MacBook Air/Pro camera notch with rotatable live meters (auto-hides on non-notch displays).</span></div>${swHtml('settings-notch-enable-switch', 'Toggle Dynamic Studio Island')}</summary>
         <div id="notch-settings-body" class="settings-accordion-body">
+          ${rowHtml('Desktop Space Behavior', 'Choose whether the Notch stays strictly on FlatLine’s Desktop Space or pins to the camera bezel across all Spaces without drifting.', selHtml('settings-notch-space-mode', [['flatline_only', 'FlatLine Space Only'], ['all_spaces', 'Pinned to Camera Bezel (All Spaces)']], 'flatline_only'), 'setting-subrow')}
           ${rowHtml('Idle Appearance', 'Ambient Ears shows live spectral pulse &amp; right-ear idle indicator beside the notch; Stealth stays invisible until hovered or volume changes.', selHtml('settings-notch-idle', [['ears', 'Ambient Ears'], ['stealth', 'Stealth (Hidden)']], 'ears'), 'setting-subrow')}
           ${rowHtml('Right Ear Idle Display', 'Volume bar auto-vanishes when idle and appears smoothly on volume/mute change. Choose what fills the right ear at rest.', selHtml('settings-notch-right-idle', [['status_dot', 'Status Dot + Clip Flash'], ['engine_chip', 'Sample Rate / Engine Chip'], ['stealth', 'Pure Empty Stealth']], 'status_dot'), 'setting-subrow')}
           ${rowHtml('Expand Trigger', 'Choose whether hovering or clicking the camera notch opens the Dynamic Island preview.', selHtml('settings-notch-trigger', [['hover', 'Hover to Show'], ['click', 'Click to Show']], 'hover'), 'setting-subrow')}
@@ -167,6 +170,7 @@ function hydrateStaticDom() {
         <div class="setting-row"><div class="setting-info"><span class="setting-name">Output Metering Standard</span><span id="settings-meter-desc" class="setting-desc">Analog VU needle meter (300 ms ballistics) with toggle beneath, or Vertical 4× dBTP / EBU R128 LUFS bars.</span></div>${selHtml('settings-meter-select', [['vu_tp', 'Analog VU Needle + TP'], ['true_peak', 'Vertical True Peak (4× dBTP)'], ['lufs', 'Vertical Momentary LUFS (R128)']], 'vu_tp', ' style="min-width:190px;"')}</div>
         ${rowHtml('LUFS / 0 VU Threshold Line', 'Calibrates 0 VU on Twin Analog VU meters and draws the target threshold line on Vertical LUFS.', selHtml('settings-lufs-baseline', [[-23, '-23 LUFS (Broadcast)'], [-18, '-18 LUFS (Classic 0 VU)'], [-16, '-16 LUFS (Apple Music)'], [-14, '-14 LUFS (Streaming)'], [-12, '-12 LUFS (Modern Pop)'], [-9, '-9 LUFS (Loud Master)'], [-8, '-8 LUFS (Ultra-Loud)']], -14))}
         ${rowHtml('True Peak Ceiling Line (dBTP)', 'Draws a reference ceiling line on Vertical 4× dBTP bars for mastering headroom checks.', selHtml('settings-dbtp-ceiling', [[-1, '-1.0 dBTP (Streaming Safe)'], [-0.3, '-0.3 dBTP (Mastering)'], [0, '0.0 dBTP (Digital Full Scale)']], -1))}
+        ${rowHtml('Meter Ballistics &amp; Decay Speed', 'Controls needle/bar release and peak-hold decay across Twin VU, Vertical dBTP/LUFS, and the STATS Loudness Strip.', selHtml('settings-meter-decay', [['fast', 'Fast (24 dB/s · 250ms hold)'], ['normal', 'Normal (12 dB/s · 650ms hold)'], ['slow', 'Slow (4.5 dB/s · 1400ms hold)']], 'normal'))}
       </div>
       <div class="settings-group-lbl">Waveform HD Engine (60 FPS Audio-Rate)</div>
       <details id="wf-settings-accordion" class="settings-accordion" open>
@@ -209,7 +213,7 @@ function hydrateStaticDom() {
     $('spane-about').innerHTML = `
       <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div><div class="shortcut-grid">${shortcuts}</div>
       <div class="settings-group-lbl" style="margin-top:6px;">About</div>
-      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.17</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
+      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.18</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
   }
   if ($('strip-modules-scroll') && !$('strip-modules-scroll').childElementCount) {
     const wfShapeOpts = optHtml([['bipolar_hd', 'Bipolar HD'], ['dual_hd', 'Dual-Env HD'], ['silk_hd', 'Silk Core'], ['mastering_hd', 'Mastering'], ['multiband_hd', '3-Band HD'], ['crest_hd', 'Crest Dyn'], ['ms_overlay_hd', 'M/S Width'], ['sub_iso_hd', 'Sub Iso']], 'bipolar_hd');
@@ -225,8 +229,8 @@ function hydrateStaticDom() {
       modBox('pan_field', 'strip-pan-box hidden', 'Stereo Pan & Driver-Balance Field · Double-click to clear drift hold', inner('strip-pan-canvas', 'PAN', '<button id="strip-pan-hold-chip" class="strip-chip active" type="button" title="Toggle peak-drift hold line">Hold</button>'), 'Drag to resize Stereo Pan Field'),
       modBox('waveform', 'strip-wave-box hidden', 'Dual-Envelope & Spectral RGB Waveform · Alt+Scroll Visual Trim · Double-click reset', inner('strip-waveform-canvas', 'WAVE', `<select id="strip-wf-shape-sel" class="strip-chip strip-chip-select" title="Switch HD Waveform Mode">${wfShapeOpts}</select><button id="strip-wf-trim-dec" class="strip-chip" type="button">−</button><button id="strip-wf-trim-val" class="strip-chip" type="button">0dB</button><button id="strip-wf-trim-inc" class="strip-chip" type="button">+</button><button id="strip-wf-zoom-chip" class="strip-chip" type="button">3s</button><button id="strip-wf-ch-chip" class="strip-chip" type="button">L·R</button>`), 'Drag to resize Waveform'),
       modBox('impulse', 'strip-ir-box hidden', 'Impulse Response Debugger · Click to cycle Phase Engine', inner('strip-impulse-canvas', 'IR', '', ' style="cursor:pointer;"'), 'Drag to resize Impulse Response'),
-      `<div id="strip-meter-mod" class="strip-mod strip-resizable strip-meter-group meter-is-vu" data-strip-mod="meter"><div id="strip-vu-wrap" class="strip-vu-canvas-box"><canvas id="strip-vu-canvas"></canvas></div><div id="strip-bars-wrap" class="strip-vert-canvas-box hidden"><canvas id="strip-vert-meter-canvas"></canvas></div><div id="strip-meter-ctrl-row" class="strip-meter-ctrl-row"><button id="strip-meter-tag" class="meter-mode-tag" type="button">VU+TP</button><button id="strip-lufs-base-chip" class="meter-mode-tag strip-base-tag" type="button">-14</button><button id="strip-clip-btn" class="clip-pill hidden" type="button">CLIP</button></div><div class="strip-mod-handle" data-resize-mod="meter" title="Drag to resize Output Meter · Double-click to reset"><span class="strip-size-badge"></span></div></div>`,
-      modBox('loudness', 'strip-loudness-block hidden', 'ITU-R BS.1770-4 LUFS · 4× dBTP · PLR · Click to cycle LUFS target baseline', '<div class="strip-stat"><span class="strip-stat-lbl">LUFS</span><span id="strip-lufs-val" class="mono strip-stat-val">-∞</span></div><div class="strip-stat"><span class="strip-stat-lbl">dBTP</span><span id="strip-tp-val" class="mono strip-stat-val">-∞</span></div><div class="strip-stat"><span class="strip-stat-lbl">PLR</span><span id="strip-plr-val" class="mono strip-stat-val">--</span></div>'),
+      `<div id="strip-meter-mod" class="strip-mod strip-resizable strip-meter-group meter-is-vu" data-strip-mod="meter"><div id="strip-vu-wrap" class="strip-vu-canvas-box"><canvas id="strip-vu-canvas"></canvas></div><div id="strip-bars-wrap" class="strip-vert-canvas-box hidden"><canvas id="strip-vert-meter-canvas"></canvas></div><div id="strip-meter-ctrl-row" class="strip-meter-ctrl-row"><button id="strip-meter-tag" class="meter-mode-tag" type="button">VU+TP</button><button id="strip-lufs-base-chip" class="meter-mode-tag strip-base-tag" type="button">-14</button><button id="strip-meter-decay-chip" class="meter-mode-tag strip-base-tag" type="button" title="Cycle Meter Decay Speed (Fast / Norm / Slow)">Norm</button><button id="strip-clip-btn" class="clip-pill hidden" type="button">CLIP</button></div><div class="strip-mod-handle" data-resize-mod="meter" title="Drag to resize Output Meter · Double-click to reset"><span class="strip-size-badge"></span></div></div>`,
+      modBox('loudness', 'strip-loudness-block hidden', 'ITU-R BS.1770-4 LUFS · 4× dBTP · PLR · Live Threshold Strip · Click to cycle LUFS target baseline', '<div class="strip-loudness-stats"><div class="strip-stat"><span class="strip-stat-lbl">LUFS</span><span id="strip-lufs-val" class="mono strip-stat-val">-∞</span></div><div class="strip-stat"><span class="strip-stat-lbl">dBTP</span><span id="strip-tp-val" class="mono strip-stat-val">-∞</span></div><div class="strip-stat"><span class="strip-stat-lbl">PLR</span><span id="strip-plr-val" class="mono strip-stat-val">--</span></div></div><div class="strip-loudness-strip-box"><canvas id="strip-loudness-strip-canvas"></canvas></div><div class="strip-inline-bar"><button id="strip-decay-chip" class="strip-chip" type="button" title="Cycle Meter Decay Speed (Fast / Norm / Slow)">Norm</button></div>'),
       modBox('corr', 'strip-corr-group', 'Pearson Stereo Phase Correlation (-1 out-of-phase to +1 mono)', '<div class="corr-track" style="width:48px;"><div class="corr-center"></div><div id="strip-corr-dot" class="corr-dot" style="left:100%"></div></div><span id="strip-corr-val" class="mono corr-val" style="min-width:34px;">+1.00</span>'),
       modBox('controls', 'strip-controls-mod hidden', 'Quick Mix & Trim', '<div class="strip-mini-ctrl"><span class="strip-stat-lbl">MIX</span><input id="strip-mix-slider" class="slider-med strip-micro-slider" type="range" min="0" max="100" step="1" value="100" /><span id="strip-mix-val" class="mono strip-micro-val">100%</span></div><div class="strip-mini-ctrl"><span class="strip-stat-lbl">TRIM</span><input id="strip-trim-slider" class="slider-med strip-micro-slider" type="range" min="-12" max="12" step="0.1" value="0" /><span id="strip-trim-val" class="mono strip-micro-val">0.0</span></div>'),
       modBox('ab_phase', 'strip-ab-mod hidden', 'Instant A/B & Phase Engine', '<button id="strip-ab-btn" class="btn strip-mini-pill" type="button">A</button><button id="strip-phase-btn" class="btn strip-mini-pill" type="button">NAT</button>'),
@@ -334,6 +338,12 @@ const PREFS = {
   notchExpW: 'flatline_notch_exp_w_v1', notchExpH: 'flatline_notch_exp_h_v1',
   notchContentMode: 'flatline_notch_content_mode_v1', notchRightIdle: 'flatline_notch_right_idle_v1',
   notchReplaceVolOsd: 'flatline_notch_replace_vol_osd_v1',
+  notchSpaceMode: 'flatline_notch_space_mode_v1',
+  meteringSplit: 'flatline_metering_split_v1',
+  customPresets: 'flatline_metering_custom_presets_v1',
+  meterDecay: 'flatline_meter_decay_v1',
+  magneticSnap: 'flatline_magnetic_snap_v1',
+  magneticFollow: 'flatline_magnetic_follow_v1',
   ecoMode: 'flatline_eco_mode_v1',
   autoSwitchDevice: 'flatline_auto_switch_device_v1', deviceBindings: 'flatline_device_bindings_v1',
   excludedApps: 'flatline_excluded_apps_v1', stripOrder: 'flatline_strip_order_v1',
@@ -397,6 +407,12 @@ const state = {
   notchContentMode: lsGet(PREFS.notchContentMode, 'both'),
   notchRightIdle: lsGet(PREFS.notchRightIdle, 'status_dot'),
   notchReplaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false),
+  notchSpaceMode: lsGet(PREFS.notchSpaceMode, 'flatline_only'),
+  meteringSplit: lsJson(PREFS.meteringSplit, { col: 54, row: 58 }),
+  customPresets: (() => { try { const a = JSON.parse(localStorage.getItem(PREFS.customPresets) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } })(),
+  meterDecay: lsGet(PREFS.meterDecay, 'normal'),
+  magneticSnap: lsBool(PREFS.magneticSnap, true),
+  magneticFollow: lsBool(PREFS.magneticFollow, true),
   ecoMode: lsBool(PREFS.ecoMode, false),
   autoSwitchDevice: lsBool(PREFS.autoSwitchDevice, true),
   deviceBindings: lsJson(PREFS.deviceBindings, {}),
@@ -431,7 +447,7 @@ const state = {
 
 const webAudio = new WebAudioEngine();
 let proqCanvas = null, stripCanvas = null, stripRtaCanvas = null, stripGonioCanvas = null;
-let stripWaveCanvas = null, stripVuCanvas = null, stripVertMeterCanvas = null;
+let stripWaveCanvas = null, stripVuCanvas = null, stripVertMeterCanvas = null, stripLoudnessStripCanvas = null;
 let stripSpecCanvas = null, stripPanCanvas = null, stripImpulseCanvas = null, stripHudCanvas = null;
 let stripMacroCanvas = null, stripRadarCanvas = null;
 let notchCanvases = null, notchExpanded = false, notchLeaveTimer = null, notchVolTimer = null;
@@ -686,7 +702,7 @@ function applyPhaseMode(mode, announce = false) {
 // ============================================================
 // Strip Window, Metering, Waveform & Notch Controls
 // ============================================================
-const resizeAllStripCanvases = () => [stripCanvas, stripRtaCanvas, stripGonioCanvas, stripWaveCanvas, stripVuCanvas, stripVertMeterCanvas, stripSpecCanvas, stripPanCanvas, stripImpulseCanvas, stripHudCanvas, stripMacroCanvas, stripRadarCanvas].forEach((c) => c?.resize());
+const resizeAllStripCanvases = () => [stripCanvas, stripRtaCanvas, stripGonioCanvas, stripWaveCanvas, stripVuCanvas, stripVertMeterCanvas, stripLoudnessStripCanvas, stripSpecCanvas, stripPanCanvas, stripImpulseCanvas, stripHudCanvas, stripMacroCanvas, stripRadarCanvas].forEach((c) => c?.resize());
 const saveStripLayout = () => { try { localStorage.setItem(PREFS.stripLayout, JSON.stringify({ widths: state.stripWidths, height: state.stripHeight })); } catch {} };
 const getModulePalette = (modId) => resolveStripPalette(state.stripModuleColors[modId] || state.stripColorMode || 'spectral_pro', state.stripCustomColors);
 
@@ -747,6 +763,14 @@ function syncStripInlineChips() {
   if ($('settings-spec-style-select')) $('settings-spec-style-select').value = state.stripSpecStyle;
   $('settings-spec-link-wf-switch')?.classList.toggle('on', !!state.stripSpecLinkWf);
   if ($('strip-preset-sel')) $('strip-preset-sel').value = state.meteringPreset;
+  const decayLbl = { fast: 'Fast', normal: 'Norm', slow: 'Slow' }[state.meterDecay] || 'Norm';
+  setTxt('strip-decay-chip', decayLbl);
+  setTxt('strip-meter-decay-chip', decayLbl);
+  if ($('settings-meter-decay')) $('settings-meter-decay').value = state.meterDecay;
+  if ($('settings-notch-space-mode')) $('settings-notch-space-mode').value = state.notchSpaceMode;
+  $('settings-mag-snap-switch')?.classList.toggle('on', !!state.magneticSnap);
+  $('settings-mag-follow-switch')?.classList.toggle('on', !!state.magneticFollow);
+  $('strip-del-preset-btn')?.classList.toggle('hidden', !state.customPresets.some((p) => p.id === state.meteringPreset));
   if ($('delta-target-select')) $('delta-target-select').value = state.deltaTargetMode;
   $('strip-radar-mono-btn')?.classList.toggle('active', !!state.monoCheck);
   document.querySelectorAll('.strip-trans-btn').forEach((b) => b.classList.toggle('active', b.dataset.trans === state.translationMode));
@@ -835,7 +859,37 @@ function syncParentDependencies() {
   $('notch-settings-body')?.classList.toggle('is-disabled', !nOn);
   const osdSw = $('settings-notch-vol-osd-switch');
   if (osdSw) { osdSw.classList.toggle('on', !!state.notchReplaceVolOsd); osdSw.disabled = !nOn; }
-  ['settings-notch-idle', 'settings-notch-right-idle', 'settings-notch-trigger', 'settings-notch-content-mode', 'settings-notch-mod', 'settings-notch-idle-w', 'settings-notch-exp-w', 'settings-notch-exp-h'].forEach((id) => { if ($(id)) $(id).disabled = !nOn; });
+  ['settings-notch-space-mode', 'settings-notch-idle', 'settings-notch-right-idle', 'settings-notch-trigger', 'settings-notch-content-mode', 'settings-notch-mod', 'settings-notch-idle-w', 'settings-notch-exp-w', 'settings-notch-exp-h'].forEach((id) => { if ($(id)) $(id).disabled = !nOn; });
+  const followSw = $('settings-mag-follow-switch');
+  if (followSw) { followSw.disabled = !state.magneticSnap; followSw.style.opacity = state.magneticSnap ? '1' : '0.45'; }
+}
+
+function applyMeterDecay(speed, announce = false) {
+  const valid = ['fast', 'normal', 'slow'];
+  state.meterDecay = valid.includes(speed) ? speed : 'normal';
+  localStorage.setItem(PREFS.meterDecay, state.meterDecay);
+  syncStripInlineChips();
+  if (announce) {
+    const names = { fast: 'Fast (24 dB/s · 250ms hold)', normal: 'Normal (12 dB/s · 650ms hold)', slow: 'Slow (4.5 dB/s · 1400ms hold)' };
+    showToast(`Meter Decay: ${names[state.meterDecay]}`);
+  }
+}
+
+function applyMagneticSettings(patch = {}, announce = false) {
+  if (patch.snap !== undefined) {
+    state.magneticSnap = !!patch.snap;
+    localStorage.setItem(PREFS.magneticSnap, String(state.magneticSnap));
+  }
+  if (patch.follow !== undefined) {
+    state.magneticFollow = !!patch.follow;
+    localStorage.setItem(PREFS.magneticFollow, String(state.magneticFollow));
+  }
+  syncParentDependencies();
+  postNativeWindow({ action: 'setMagneticWindows', enabled: state.magneticSnap, groupFollow: state.magneticFollow });
+  if (announce) {
+    if (patch.snap !== undefined) showToast(state.magneticSnap ? 'Magnetic 4-Edge Snapping ON' : 'Magnetic Snapping OFF');
+    else showToast(state.magneticFollow ? 'Magnetic Group Follow ON' : 'Magnetic Group Follow OFF');
+  }
 }
 
 function updateSettingsNotchPreview() {
@@ -1068,26 +1122,43 @@ window.__onNowPlayingUpdate = (info) => {
   const row = $('notch-now-playing'); if (!row) return;
   const cm = state.notchContentMode || 'both';
   if (cm === 'metering') { row.classList.add('hidden'); return; }
-  if (!info || !info.title) {
+  const permBtn = $('notch-np-perm-btn');
+  let eff = info;
+  if ((!eff || (!eff.playing && !eff.blocked)) && remoteStandaloneTelemetry?.active && remoteStandaloneTelemetry.trackTitle) {
+    eff = {
+      app: 'FlatLine Pro', source: 'Standalone Player', playing: true,
+      title: remoteStandaloneTelemetry.trackTitle, artist: 'FlatLine Pro Reference Engine',
+      pos: remoteStandaloneTelemetry.trackPos || 0, dur: remoteStandaloneTelemetry.trackDur || 1,
+      art: '', blocked: false,
+    };
+  }
+  if (!eff || !eff.title) {
+    if (permBtn) permBtn.classList.add('hidden');
     if (cm === 'now_playing') row.classList.remove('hidden');
     else row.classList.add('hidden');
     return;
   }
   row.classList.remove('hidden');
-  if ($('notch-np-title')) $('notch-np-title').textContent = info.title;
-  const srcLabel = info.source || info.app || '';
+  if (permBtn) {
+    permBtn.classList.toggle('hidden', !eff.blocked);
+    permBtn.dataset.bundleId = eff.blockedBundleId || '';
+    if (eff.blocked && eff.blockedApp) permBtn.textContent = `Grant ${eff.blockedApp} →`;
+    else if (eff.blocked) permBtn.textContent = 'Grant Automation →';
+  }
+  if ($('notch-np-title')) $('notch-np-title').textContent = eff.title;
+  const srcLabel = eff.source || eff.app || '';
   const srcEl = $('notch-np-source');
   if (srcEl) {
     srcEl.textContent = srcLabel;
     srcEl.classList.toggle('hidden', !srcLabel);
   }
-  if ($('notch-np-sub')) $('notch-np-sub').textContent = info.artist || srcLabel || '';
-  if ($('notch-np-play')) $('notch-np-play').textContent = info.playing ? '❚❚' : '▶';
-  if ($('notch-np-prog')) $('notch-np-prog').style.width = `${Math.max(0, Math.min(100, ((info.pos || 0) / Math.max(1, info.dur || 1)) * 100)).toFixed(1)}%`;
+  if ($('notch-np-sub')) $('notch-np-sub').textContent = eff.artist || srcLabel || '';
+  if ($('notch-np-play')) $('notch-np-play').textContent = eff.playing ? '❚❚' : '▶';
+  if ($('notch-np-prog')) $('notch-np-prog').style.width = `${Math.max(0, Math.min(100, ((eff.pos || 0) / Math.max(1, eff.dur || 1)) * 100)).toFixed(1)}%`;
   const artImg = $('notch-np-art-img'), artGlyph = $('notch-np-art-glyph'), artBox = $('notch-np-art');
   if (artImg && artGlyph) {
-    if (info.art && typeof info.art === 'string' && info.art.startsWith('data:image/')) {
-      if (artImg.getAttribute('src') !== info.art) artImg.src = info.art;
+    if (eff.art && typeof eff.art === 'string' && eff.art.startsWith('data:image/')) {
+      if (artImg.getAttribute('src') !== eff.art) artImg.src = eff.art;
       artImg.classList.remove('hidden');
       artGlyph.classList.add('hidden');
     } else {
@@ -1099,6 +1170,7 @@ window.__onNowPlayingUpdate = (info) => {
         artBox.style.background = s.includes('spotify') ? 'linear-gradient(135deg,#1db954,#0f766e)' :
           s.includes('apple music') ? 'linear-gradient(135deg,#fb7185,#e11d48)' :
           s.includes('youtube') ? 'linear-gradient(135deg,#ef4444,#991b1b)' :
+          s.includes('standalone') ? 'linear-gradient(135deg,#10b981,#0284c7)' :
           'linear-gradient(135deg,#38bdf8,#818cf8,#fb7185)';
       }
     }
@@ -1142,11 +1214,12 @@ function applyNotchSettings(patch = {}, announce = false, syncNative = true) {
   setP('expWidth', 'notchExpWidth', PREFS.notchExpW, null, (v) => Math.max(360, Math.min(680, Math.round(Number(v) || 484))));
   setP('expHeight', 'notchExpHeight', PREFS.notchExpH, null, (v) => Math.max(136, Math.min(340, Math.round(Number(v) || 208))));
   setP('replaceVolOsd', 'notchReplaceVolOsd', PREFS.notchReplaceVolOsd, null, Boolean);
+  setP('spaceMode', 'notchSpaceMode', PREFS.notchSpaceMode, 'settings-notch-space-mode');
   syncParentDependencies(); syncNotchModuleUI(); updateSettingsNotchPreview();
   if (syncNative) {
     postNativeWindow({
       action: 'setNotchIsland', enabled: state.notchEnabled, idleMode: state.notchIdleMode,
-      trigger: state.notchTrigger, contentMode: state.notchContentMode,
+      trigger: state.notchTrigger, contentMode: state.notchContentMode, spaceMode: state.notchSpaceMode,
       idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, expHeight: state.notchExpHeight,
       replaceVolOsd: state.notchReplaceVolOsd,
     });
@@ -1171,44 +1244,188 @@ function applyTranslationMode(mode, announce = false) {
   if (announce) showToast(`Translation Check: ${TRANSLATION_PROFILES[key].name}`);
 }
 
+function renderPresetSelectorOptions() {
+  const sel = $('strip-preset-sel'); if (!sel) return;
+  const builtins = Object.entries(METERING_PRESETS).map(([id, p]) => `<option value="${id}">${p.name.replace(' Workstation', '').replace('Compact ', '')}</option>`).join('');
+  const customs = state.customPresets.length
+    ? `<optgroup label="Custom Presets">${state.customPresets.map((p) => `<option value="${p.id}">${p.name.replace(/</g, '&lt;')}</option>`).join('')}</optgroup>`
+    : '';
+  sel.innerHTML = builtins + customs;
+  sel.value = state.meteringPreset;
+  if (!sel.value) sel.value = 'strip';
+  $('strip-del-preset-btn')?.classList.toggle('hidden', !state.customPresets.some((p) => p.id === state.meteringPreset));
+}
+
 function applyMeteringPreset(presetId, announce = true) {
-  const preset = METERING_PRESETS[presetId]; if (!preset) return;
+  const preset = METERING_PRESETS[presetId] || state.customPresets.find((p) => p.id === presetId);
+  if (!preset) return;
   state.meteringPreset = presetId;
   localStorage.setItem(PREFS.meteringPreset, presetId);
   Object.keys(state.stripModules).forEach((k) => { state.stripModules[k] = !!preset.modules[k]; });
-  state.stripHeight = preset.height;
+  state.stripHeight = Math.max(68, Math.min(640, Number(preset.height) || 84));
+  if (Array.isArray(preset.order) && preset.order.length) {
+    state.stripModuleOrder = [...preset.order];
+    localStorage.setItem(PREFS.stripOrder, JSON.stringify(state.stripModuleOrder));
+  }
+  if (preset.split && typeof preset.split.col === 'number' && typeof preset.split.row === 'number') {
+    state.meteringSplit = { col: Math.max(25, Math.min(75, preset.split.col)), row: Math.max(25, Math.min(75, preset.split.row)) };
+    localStorage.setItem(PREFS.meteringSplit, JSON.stringify(state.meteringSplit));
+  }
+  renderPresetSelectorOptions();
   applyStripModulesLayout(true, true);
   syncStripInlineChips();
   if (announce) showToast(`Metering Preset: ${preset.name}`);
 }
 
+const isWorkstationMode = () => (VIEW_MODE === 'strip' && window.innerHeight > 180) || state.stripHeight > 180;
 function updateWorkstationMorphClass() {
   const sw = $('strip-window'); if (!sw) return;
-  const isWorkstation = (VIEW_MODE === 'strip' && window.innerHeight > 180) || state.stripHeight > 180;
-  sw.classList.toggle('is-workstation', isWorkstation);
+  sw.classList.toggle('is-workstation', isWorkstationMode());
+}
+
+const BENTO_TOP_PRIORITY = new Set(['waveform', 'spectrogram', 'eq', 'rta', 'macro_lufs', 'pan_field', 'impulse', 'goniometer']);
+const BENTO_COMPACT_MODS = new Set(['loudness', 'corr', 'controls', 'ab_phase', 'target', 'dsp_hud', 'translation', 'meter']);
+let _stripModNodeMap = null;
+function getStripModNodeMap() {
+  if (_stripModNodeMap && _stripModNodeMap.size) return _stripModNodeMap;
+  const map = new Map();
+  document.querySelectorAll('#strip-modules-scroll .strip-mod').forEach((el) => map.set(el.dataset.stripMod, el));
+  if (map.size) _stripModNodeMap = map;
+  return map;
+}
+
+function getOrderedModIds() {
+  const all = STRIP_MODULE_DEFS.map((m) => m.id);
+  const ord = Array.isArray(state.stripModuleOrder) ? state.stripModuleOrder.filter((id) => all.includes(id)) : [];
+  const rest = all.filter((id) => !ord.includes(id));
+  return [...ord, ...rest];
+}
+
+function buildRowTemplate(rowMods, colPct) {
+  const n = rowMods.length;
+  if (n <= 1) return '1fr';
+  const c = Math.max(25, Math.min(75, Number(colPct) || 54));
+  if (n === 2) return `${c.toFixed(1)}fr ${(100 - c).toFixed(1)}fr`;
+  const pivot = Math.ceil(n / 2);
+  const leftMods = rowMods.slice(0, pivot), rightMods = rowMods.slice(pivot);
+  const weightOf = (id) => BENTO_COMPACT_MODS.has(id) ? 0.72 : 1.15;
+  const lSum = leftMods.reduce((a, id) => a + weightOf(id), 0) || 1;
+  const rSum = rightMods.reduce((a, id) => a + weightOf(id), 0) || 1;
+  const tracks = [
+    ...leftMods.map((id) => `${((c * weightOf(id)) / lSum).toFixed(2)}fr`),
+    ...rightMods.map((id) => `${(((100 - c) * weightOf(id)) / rSum).toFixed(2)}fr`),
+  ];
+  return tracks.join(' ');
+}
+
+function positionCenterPuck(show) {
+  const puck = $('strip-center-puck'), sw = $('strip-window'), scroller = $('strip-modules-scroll');
+  if (!puck || !sw || !scroller) return;
+  if (!show) { puck.classList.add('hidden'); return; }
+  const sr = scroller.getBoundingClientRect(), wr = sw.getBoundingClientRect();
+  if (sr.width < 100 || sr.height < 100) { puck.classList.add('hidden'); return; }
+  const col = Math.max(25, Math.min(75, Number(state.meteringSplit.col) || 54));
+  const row = Math.max(25, Math.min(75, Number(state.meteringSplit.row) || 58));
+  const x = sr.left - wr.left + (sr.width * col) / 100;
+  const y = sr.top - wr.top + (sr.height * row) / 100;
+  puck.style.left = `${x.toFixed(1)}px`;
+  puck.style.top = `${y.toFixed(1)}px`;
+  puck.classList.remove('hidden');
+}
+
+function updateStripModuleOrientations() {
+  document.querySelectorAll('#strip-modules-scroll .strip-mod:not(.hidden)').forEach((el) => {
+    const id = el.dataset.stripMod;
+    const r = el.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return;
+    const ratio = r.width / Math.max(1, r.height);
+    const isVert = ratio < (id === 'meter' ? 1.35 : 1.15);
+    el.classList.toggle('is-vert', isVert);
+    el.classList.toggle('is-horiz', !isVert);
+  });
+}
+
+function layoutWorkstationBento(scroller, modMap) {
+  const orderedIds = getOrderedModIds();
+  const visibleIds = orderedIds.filter((id) => !!state.stripModules[id] && modMap.has(id));
+  const hiddenIds = orderedIds.filter((id) => !state.stripModules[id] && modMap.has(id));
+
+  let topRow = scroller.querySelector(':scope > .strip-bento-row.is-top');
+  let botRow = scroller.querySelector(':scope > .strip-bento-row.is-bot');
+  if (!topRow) { topRow = document.createElement('div'); topRow.className = 'strip-bento-row is-top'; scroller.appendChild(topRow); }
+  if (!botRow) { botRow = document.createElement('div'); botRow.className = 'strip-bento-row is-bot'; scroller.appendChild(botRow); }
+
+  let topIds = [], botIds = [];
+  if (visibleIds.length <= 1) {
+    topIds = visibleIds;
+  } else {
+    const visualIds = visibleIds.filter((id) => BENTO_TOP_PRIORITY.has(id));
+    const utilIds = visibleIds.filter((id) => !BENTO_TOP_PRIORITY.has(id));
+    const pool = [...visualIds, ...utilIds];
+    const splitAt = Math.ceil(pool.length / 2);
+    topIds = pool.slice(0, splitAt);
+    botIds = pool.slice(splitAt);
+  }
+
+  topIds.forEach((id) => { const el = modMap.get(id); el.style.width = ''; el.style.minWidth = ''; el.style.flex = ''; topRow.appendChild(el); });
+  botIds.forEach((id) => { const el = modMap.get(id); el.style.width = ''; el.style.minWidth = ''; el.style.flex = ''; botRow.appendChild(el); });
+  hiddenIds.forEach((id) => scroller.appendChild(modMap.get(id)));
+
+  const hasBot = botIds.length > 0;
+  const colPct = Math.max(25, Math.min(75, Number(state.meteringSplit.col) || 54));
+  const rowPct = Math.max(25, Math.min(75, Number(state.meteringSplit.row) || 58));
+  topRow.style.display = topIds.length ? 'grid' : 'none';
+  topRow.style.flex = hasBot ? `${rowPct} 1 0%` : '1 1 0%';
+  topRow.style.gridTemplateColumns = buildRowTemplate(topIds, colPct);
+  botRow.style.display = hasBot ? 'grid' : 'none';
+  botRow.style.flex = `${100 - rowPct} 1 0%`;
+  botRow.style.gridTemplateColumns = buildRowTemplate(botIds, colPct);
+  positionCenterPuck(hasBot && topIds.length > 0);
 }
 
 function applyStripModulesLayout(resizeWindow = false, animate = false) {
   updateWorkstationMorphClass();
+  const wsMode = isWorkstationMode();
+  const scroller = $('strip-modules-scroll');
+  const modMap = getStripModNodeMap();
+
   for (const m of STRIP_MODULE_DEFS) {
     const on = !!state.stripModules[m.id];
-    const el = document.querySelector(`.strip-mod[data-strip-mod="${m.id}"]`);
-    if (el) {
-      el.classList.toggle('hidden', !on);
-      if (on && STRIP_RESIZE_LIMITS[m.id]) {
+    const el = modMap.get(m.id);
+    if (el) el.classList.toggle('hidden', !on);
+    document.querySelector(`.strip-mod-switch[data-strip-mod="${m.id}"]`)?.classList.toggle('on', on);
+  }
+
+  if (scroller && modMap.size) {
+    if (wsMode) {
+      layoutWorkstationBento(scroller, modMap);
+    } else {
+      scroller.querySelectorAll(':scope > .strip-bento-row').forEach((r) => {
+        while (r.firstChild) scroller.appendChild(r.firstChild);
+        r.remove();
+      });
+      getOrderedModIds().forEach((id) => { const el = modMap.get(id); if (el) scroller.appendChild(el); });
+      for (const m of STRIP_MODULE_DEFS) {
+        const el = modMap.get(m.id);
+        if (!el || !state.stripModules[m.id] || !STRIP_RESIZE_LIMITS[m.id]) continue;
         const lim = STRIP_RESIZE_LIMITS[m.id], w = Math.max(lim.min, Math.min(lim.max, state.stripWidths[m.id] || lim.def));
         if (m.stretch) { el.style.flex = `${Math.max(0.6, +(w / 140).toFixed(2))} 0 ${Math.round(w)}px`; el.style.width = 'auto'; el.style.minWidth = `${lim.min}px`; }
         else { el.style.width = `${Math.round(w)}px`; el.style.flex = `0 0 ${Math.round(w)}px`; }
       }
+      positionCenterPuck(false);
     }
-    document.querySelector(`.strip-mod-switch[data-strip-mod="${m.id}"]`)?.classList.toggle('on', on);
   }
+
   syncParentDependencies();
   localStorage.setItem(PREFS.stripModules, JSON.stringify(state.stripModules));
   saveStripLayout();
   if (resizeWindow && state.stripMode) postNativeWindow({ action: 'updateStripLayout', idealHeight: Math.round(state.stripHeight), resizeWindow: true, animate });
-  requestAnimationFrame(resizeAllStripCanvases);
-  if (animate) setTimeout(resizeAllStripCanvases, 240);
+  requestAnimationFrame(() => {
+    updateStripModuleOrientations();
+    if (wsMode) positionCenterPuck(!!scroller?.querySelector(':scope > .strip-bento-row.is-bot')?.childElementCount);
+    resizeAllStripCanvases();
+  });
+  if (animate) setTimeout(() => { updateStripModuleOrientations(); if (wsMode) positionCenterPuck(true); resizeAllStripCanvases(); }, 260);
 }
 
 function toggleStripModule(modId, announce = false) {
@@ -2133,6 +2350,8 @@ function bindAllEvents() {
   [
     ['strip-meter-tag', cycleMeter], ['meter-mode-tag', cycleMeter],
     ['strip-lufs-base-chip', cycleLufs], ['strip-phase-btn', cyclePhase],
+    ['strip-decay-chip', () => { const d = ['fast', 'normal', 'slow']; applyMeterDecay(d[(d.indexOf(state.meterDecay) + 1) % 3], true); }],
+    ['strip-meter-decay-chip', () => { const d = ['fast', 'normal', 'slow']; applyMeterDecay(d[(d.indexOf(state.meterDecay) + 1) % 3], true); }],
     ['strip-eq-scale-chip', () => { if (!stripCanvas) return; const s = [12, 18, 24]; stripCanvas.dbRange = s[(s.indexOf(stripCanvas.dbRange) + 1) % 3]; syncStripInlineChips(); showToast(`Strip EQ Scale: ±${stripCanvas.dbRange} dB`); }],
     ['strip-rta-speed-chip', () => { const o = ['fast', 'normal', 'slow']; state.stripRtaSpeed = o[(o.indexOf(state.stripRtaSpeed) + 1) % 3]; localStorage.setItem(PREFS.rtaSpeed, state.stripRtaSpeed); syncStripInlineChips(); showToast(`FFT History Speed: ${state.stripRtaSpeed}`); }],
     ['strip-rta-style-chip', () => { const o = ['bars', 'curve', 'led', 'mirror', 'ribbon']; state.stripRtaStyle = o[(o.indexOf(state.stripRtaStyle) + 1) % 5]; localStorage.setItem(PREFS.rtaStyle, state.stripRtaStyle); if ($('settings-fft-style')) $('settings-fft-style').value = state.stripRtaStyle; syncStripInlineChips(); showToast(`FFT Visual Style: ${state.stripRtaStyle}`); }],
@@ -2241,15 +2460,135 @@ function bindAllEvents() {
   bindDragResize($('strip-height-handle'), { axis: 'y', getStart: () => state.stripHeight, min: 68, max: 640, badge: $('strip-height-badge'), onUpdate: (nh) => { state.stripHeight = nh; applyStripModulesLayout(true, false); } });
   on('strip-height-handle', 'dblclick', (e) => { e.stopPropagation(); state.stripHeight = state.stripHeight > 180 ? 84 : 340; applyStripModulesLayout(true, true); showToast(state.stripHeight > 180 ? 'Morphed to Metering Workstation' : 'Morphed to Compact Strip'); });
   on('strip-preset-sel', 'change', (e) => applyMeteringPreset(e.target.value, true));
+  on('strip-save-preset-btn', 'click', (e) => {
+    e.stopPropagation();
+    const pop = $('strip-custom-preset-pop'), btn = e.currentTarget;
+    if (!pop) return;
+    const rect = btn.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - 236, rect.left - 120))}px`;
+    pop.style.top = `${Math.max(8, Math.min(window.innerHeight - 110, rect.bottom + 6))}px`;
+    pop.classList.toggle('hidden');
+    if (!pop.classList.contains('hidden')) { $('strip-custom-preset-name').value = ''; $('strip-custom-preset-name').focus(); }
+  });
+  on('strip-cp-cancel', 'click', () => $('strip-custom-preset-pop')?.classList.add('hidden'));
+  on('strip-cp-save', 'click', () => {
+    const raw = ($('strip-custom-preset-name')?.value || '').trim();
+    if (!raw) { $('strip-custom-preset-name')?.focus(); return; }
+    const id = `custom_${Date.now()}`;
+    state.customPresets.push({
+      id, name: raw, height: Math.round(state.stripHeight),
+      modules: { ...state.stripModules }, order: getOrderedModIds(),
+      split: { col: Number(state.meteringSplit.col) || 54, row: Number(state.meteringSplit.row) || 58 },
+    });
+    localStorage.setItem(PREFS.customPresets, JSON.stringify(state.customPresets));
+    state.meteringPreset = id;
+    localStorage.setItem(PREFS.meteringPreset, id);
+    $('strip-custom-preset-pop')?.classList.add('hidden');
+    renderPresetSelectorOptions();
+    syncStripInlineChips();
+    showToast(`Saved custom preset "${raw}"`);
+  });
+  on('strip-custom-preset-name', 'keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') $('strip-cp-save')?.click();
+    else if (e.key === 'Escape') $('strip-custom-preset-pop')?.classList.add('hidden');
+  });
+  on('strip-del-preset-btn', 'click', (e) => {
+    e.stopPropagation();
+    const idx = state.customPresets.findIndex((p) => p.id === state.meteringPreset);
+    if (idx < 0) return;
+    const removed = state.customPresets.splice(idx, 1)[0];
+    localStorage.setItem(PREFS.customPresets, JSON.stringify(state.customPresets));
+    state.meteringPreset = 'strip';
+    localStorage.setItem(PREFS.meteringPreset, 'strip');
+    renderPresetSelectorOptions();
+    syncStripInlineChips();
+    showToast(`Deleted preset "${removed.name}"`);
+  });
+
+  // MasterBar-style Universal Center Crosshair Puck
+  const centerPuck = $('strip-center-puck');
+  if (centerPuck) {
+    let puckDrag = null, puckRaf = 0;
+    const gH = $('strip-split-guide-h'), gV = $('strip-split-guide-v'), sBadge = $('strip-split-badge');
+    const showGuides = (onFlag) => { gH?.classList.toggle('hidden', !onFlag); gV?.classList.toggle('hidden', !onFlag); sBadge?.classList.toggle('hidden', !onFlag); };
+    centerPuck.addEventListener('dblclick', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      state.meteringSplit = { col: 54, row: 58 };
+      localStorage.setItem(PREFS.meteringSplit, JSON.stringify(state.meteringSplit));
+      applyStripModulesLayout(false, false);
+      showToast('Bento Split Reset (54% / 58%)');
+    });
+    centerPuck.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !isWorkstationMode()) return;
+      e.preventDefault(); e.stopPropagation();
+      const scroller = $('strip-modules-scroll'), sw = $('strip-window');
+      if (!scroller || !sw) return;
+      puckDrag = { sr: scroller.getBoundingClientRect(), wr: sw.getBoundingClientRect(), col: Number(state.meteringSplit.col) || 54, row: Number(state.meteringSplit.row) || 58 };
+      centerPuck.classList.add('dragging');
+      centerPuck.setPointerCapture?.(e.pointerId);
+      showGuides(true);
+    });
+    centerPuck.addEventListener('pointermove', (e) => {
+      if (!puckDrag) return;
+      puckDrag.col = Math.max(25, Math.min(75, Math.round(((e.clientX - puckDrag.sr.left) / Math.max(1, puckDrag.sr.width)) * 100)));
+      puckDrag.row = Math.max(25, Math.min(75, Math.round(((e.clientY - puckDrag.sr.top) / Math.max(1, puckDrag.sr.height)) * 100)));
+      if (puckRaf) return;
+      puckRaf = requestAnimationFrame(() => {
+        puckRaf = 0;
+        if (!puckDrag) return;
+        state.meteringSplit = { col: puckDrag.col, row: puckDrag.row };
+        const px = puckDrag.sr.left - puckDrag.wr.left + (puckDrag.sr.width * puckDrag.col) / 100;
+        const py = puckDrag.sr.top - puckDrag.wr.top + (puckDrag.sr.height * puckDrag.row) / 100;
+        centerPuck.style.left = `${px.toFixed(1)}px`; centerPuck.style.top = `${py.toFixed(1)}px`;
+        if (gH) gH.style.top = `${py.toFixed(1)}px`;
+        if (gV) gV.style.left = `${px.toFixed(1)}px`;
+        if (sBadge) { sBadge.style.left = `${px.toFixed(1)}px`; sBadge.style.top = `${py.toFixed(1)}px`; sBadge.textContent = `${puckDrag.col}% × ${puckDrag.row}%`; }
+        const scroller = $('strip-modules-scroll');
+        const tRow = scroller?.querySelector(':scope > .strip-bento-row.is-top');
+        const bRow = scroller?.querySelector(':scope > .strip-bento-row.is-bot');
+        if (tRow && bRow) {
+          tRow.style.flex = `${puckDrag.row} 1 0%`;
+          bRow.style.flex = `${100 - puckDrag.row} 1 0%`;
+          const tIds = Array.from(tRow.children).map((c) => c.dataset.stripMod);
+          const bIds = Array.from(bRow.children).map((c) => c.dataset.stripMod);
+          tRow.style.gridTemplateColumns = buildRowTemplate(tIds, puckDrag.col);
+          bRow.style.gridTemplateColumns = buildRowTemplate(bIds, puckDrag.col);
+        }
+        updateStripModuleOrientations();
+        resizeAllStripCanvases();
+      });
+    });
+    const endPuck = () => {
+      if (!puckDrag) return;
+      puckDrag = null;
+      centerPuck.classList.remove('dragging');
+      showGuides(false);
+      localStorage.setItem(PREFS.meteringSplit, JSON.stringify(state.meteringSplit));
+      updateStripModuleOrientations();
+      resizeAllStripCanvases();
+    };
+    centerPuck.addEventListener('pointerup', endPuck);
+    centerPuck.addEventListener('pointercancel', endPuck);
+  }
+
   on('delta-target-select', 'change', (e) => { state.deltaTargetMode = e.target.value; localStorage.setItem(PREFS.deltaTargetMode, state.deltaTargetMode); showToast(state.deltaTargetMode === 'off' ? 'Delta EQ Target OFF' : `Delta EQ Target: ${state.deltaTargetMode.replace('_', ' ')}`); });
   on('settings-spec-style-select', 'change', (e) => { state.stripSpecStyle = e.target.value; localStorage.setItem(PREFS.specStyle, state.stripSpecStyle); syncStripInlineChips(); showToast(`Spectrogram Style: ${e.target.value}`); });
   on('settings-spec-link-wf-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); state.stripSpecLinkWf = !state.stripSpecLinkWf; localStorage.setItem(PREFS.specLinkWf, String(state.stripSpecLinkWf)); syncStripInlineChips(); showToast(state.stripSpecLinkWf ? 'Spectrogram linked to Waveform speed' : 'Spectrogram speed detached'); });
   document.querySelectorAll('.strip-trans-btn').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); applyTranslationMode(b.dataset.trans, true); }));
   if ($('strip-window') && typeof ResizeObserver !== 'undefined') {
-    let stripResizeRaf = 0;
+    let stripResizeRaf = 0, lastWasWs = isWorkstationMode();
     new ResizeObserver(() => {
       if (!state.stripMode || stripResizeRaf) return;
-      stripResizeRaf = requestAnimationFrame(() => { stripResizeRaf = 0; updateWorkstationMorphClass(); resizeAllStripCanvases(); });
+      stripResizeRaf = requestAnimationFrame(() => {
+        stripResizeRaf = 0;
+        const nowWs = isWorkstationMode();
+        if (nowWs !== lastWasWs) { lastWasWs = nowWs; applyStripModulesLayout(false, false); return; }
+        updateWorkstationMorphClass();
+        updateStripModuleOrientations();
+        if (nowWs) positionCenterPuck(!!$('strip-modules-scroll')?.querySelector(':scope > .strip-bento-row.is-bot')?.childElementCount);
+        resizeAllStripCanvases();
+      });
     }).observe($('strip-window'));
   }
 
@@ -2259,11 +2598,19 @@ function bindAllEvents() {
   on('strip-modules-btn', 'click', (e) => { e.stopPropagation(); openStripModulesMenu(e.currentTarget); });
   on('strip-mix-slider', 'input', (e) => { state.dryWet = Number(e.target.value); syncControlsToState(); syncDspAll(); });
   on('strip-trim-slider', 'input', (e) => { state.outputGainDb = Number(e.target.value); syncControlsToState(); syncDspAll(); });
-  on('strip-window', 'mousedown', (e) => { if (!e.target.closest('button, select, input, .strip-mod-handle, .strip-height-handle, .strip-drag-grip')) postNativeWindow({ action: 'startDrag' }); });
+  on('strip-window', 'mousedown', (e) => { if (!e.target.closest('button, select, input, .strip-mod-handle, .strip-height-handle, .strip-drag-grip, .strip-center-puck, .strip-custom-preset-pop')) postNativeWindow({ action: 'startDrag' }); });
 
   // Settings controls
   on('settings-lufs-baseline', 'change', (e) => applyLufsBaseline(Number(e.target.value), true));
   on('settings-dbtp-ceiling', 'change', (e) => applyDbtpCeiling(Number(e.target.value), true));
+  on('settings-meter-decay', 'change', (e) => applyMeterDecay(e.target.value, true));
+  on('settings-mag-snap-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyMagneticSettings({ snap: !state.magneticSnap }, true); });
+  on('settings-mag-follow-switch', 'click', (e) => { e.preventDefault(); e.stopPropagation(); applyMagneticSettings({ follow: !state.magneticFollow }, true); });
+  on('settings-notch-space-mode', 'change', (e) => applyNotchSettings({ spaceMode: e.target.value }, true));
+  on('notch-np-perm-btn', 'click', (e) => {
+    e.stopPropagation();
+    postNativeWindow({ action: 'requestAutomationPermission', bundleId: e.currentTarget.dataset.bundleId || '' });
+  });
   on('settings-wf-channels', 'change', (e) => applyWaveformSettings({ channels: e.target.value }, true));
   on('settings-wf-zoom', 'change', (e) => applyWaveformSettings({ zoomSec: Number(e.target.value) }, true));
   on('settings-wf-shape', 'change', (e) => applyWaveformSettings({ shape: e.target.value }, true));
@@ -2425,6 +2772,7 @@ function bindAllEvents() {
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.popover-anchor')) closeAllPopovers();
     if (!e.target.closest('#strip-web-popover, #strip-profile-btn, #strip-modules-btn')) closeStripWebPopover();
+    if (!e.target.closest('#strip-custom-preset-pop, #strip-save-preset-btn')) $('strip-custom-preset-pop')?.classList.add('hidden');
   });
 
   // Theme pickers & swatches
@@ -2593,12 +2941,12 @@ function bindAllEvents() {
   window.addEventListener('resize', () => {
     if (VIEW_MODE === 'notch') { if (notchCanvases) Object.values(notchCanvases).forEach((c) => c?.resize?.()); }
     else if (state.stripMode) {
-      const h = Math.max(68, Math.min(200, Math.round(window.innerHeight)));
+      const h = Math.max(68, Math.min(720, Math.round(window.innerHeight)));
       if (Math.abs(h - state.stripHeight) >= 2) {
         state.stripHeight = h;
         saveStripLayout();
       }
-      resizeAllStripCanvases();
+      applyStripModulesLayout(false, false);
     } else proqCanvas?.resize();
   });
 }
@@ -2690,7 +3038,7 @@ function renderSharedMeter(mod, target, m, telem, bandEnergies, wfChannels) {
   if (mod === 'waveform') target.render({ outL: m.outL, outR: m.outR, rmsL: m.rmsL, rmsR: m.rmsR, corr: m.corr, isClip: m.clipOver > 0.05 || m.maxTp > -0.1, wfSlices: m.wfSlices, seq: m.seq }, m.active, getModulePalette('waveform'), bandEnergies, { channels: wfChannels, zoomSec: state.wfZoomSec, trimDb: state.wfTrimDb, shape: state.wfShape, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast, rtaBins: m.rta });
   else if (mod === 'rta') target.render(m.rta, m.active, getModulePalette('rta'), state.stripRtaSpeed, state.stripRtaStyle);
   else if (mod === 'spectrogram') target.render(m.rta, m.active, getModulePalette('spectrogram'), { floorDb: state.stripSpecFloorDb, seq: m.seq, style: state.stripSpecStyle, linkWfSpeed: state.stripSpecLinkWf, wfZoomSec: state.wfZoomSec, speed: state.stripSpecSpeed });
-  else if (mod === 'vu') target.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline);
+  else if (mod === 'vu') target.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline, state.meterDecay);
   else if (mod === 'eq') target.render(state, { ...(telem || {}), stripPalette: getModulePalette('eq') });
   else if (mod === 'goniometer') target.render(m.vec, m.corr, m.active, getModulePalette('goniometer'), bandEnergies, { autoGain: state.stripGonioAutoGain, gainDb: state.stripGonioGainDb, lufsBaseline: state.lufsBaseline, mode: state.stripGonioMode, seq: m.seq });
 }
@@ -2717,12 +3065,14 @@ function tickFrame(now = performance.now()) {
     const t = webAudio.getLiveTelemetry();
     const sSeq = t.active ? ++standaloneSeq : standaloneSeq;
     telemetry = { mode: 'standalone', _seq: sSeq, ...t };
-    if (t.active) broadcastSync({ type: 'standalone_telemetry', data: { active: true, _seq: sSeq, outL: t.outL, outR: t.outR, tpL: t.tpL, tpR: t.tpR, vuL: t.vuL, vuR: t.vuR, rmsL: t.rmsL, rmsR: t.rmsR, lufs: t.lufs, corr: t.corr, clipOverDb: t.clipOverDb, rta: t.rta, vec: t.vec, wf_slices: t.wf_slices, sampleRate: t.sampleRate } });
-    else if (remoteStandaloneTelemetry?.active) broadcastSync({ type: 'standalone_telemetry', data: { active: false } });
+    const prog = webAudio.getProgress();
+    if (t.active) {
+      const trk = $('track-label')?.textContent || ($('standalone-source-select')?.value === 'groove' ? 'Reference Groove Synth' : 'FlatLine Standalone Audio');
+      broadcastSync({ type: 'standalone_telemetry', data: { active: true, _seq: sSeq, outL: t.outL, outR: t.outR, tpL: t.tpL, tpR: t.tpR, vuL: t.vuL, vuR: t.vuR, rmsL: t.rmsL, rmsR: t.rmsR, lufs: t.lufs, corr: t.corr, clipOverDb: t.clipOverDb, rta: t.rta, vec: t.vec, wf_slices: t.wf_slices, sampleRate: t.sampleRate, trackTitle: trk, trackPos: prog.current || 0, trackDur: prog.duration || 1 } });
+    } else if (remoteStandaloneTelemetry?.active) broadcastSync({ type: 'standalone_telemetry', data: { active: false } });
     m = normTelem(telemetry);
     updateClipBadge(m.clipOver);
     updateMeters(m, m.active ? (state.masterBypass ? 'BYPASSED' : 'PURE DSP') : 'IDLE', `${(m.sampleRate / 1000).toFixed(1)} kHz`, shouldUpdateText);
-    const prog = webAudio.getProgress();
     if (shouldUpdateText && prog.duration > 0) {
       _setTextIf('tTime', $('track-time'), `${formatTime(prog.current)} / ${formatTime(prog.duration)}`);
       const sk = Math.round(prog.ratio * 1000);
@@ -2790,17 +3140,21 @@ function tickFrame(now = performance.now()) {
       stripHudCanvas?.render(load, hp);
     }
     if (state.stripModules.meter) {
-      if (state.meterMode === 'vu_tp' && stripVuCanvas) stripVuCanvas.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline);
+      if (state.meterMode === 'vu_tp' && stripVuCanvas) stripVuCanvas.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline, state.meterDecay);
       else if (stripVertMeterCanvas) {
         const isL = state.meterMode === 'lufs';
-        stripVertMeterCanvas.render(isL ? m.lufs : m.tpL, isL ? m.lufs : m.tpR, state.meterMode, isL ? state.lufsBaseline : state.dbtpCeiling, getModulePalette('meter'));
+        stripVertMeterCanvas.render(isL ? m.lufs : m.tpL, isL ? m.lufs : m.tpR, state.meterMode, isL ? state.lufsBaseline : state.dbtpCeiling, getModulePalette('meter'), state.meterDecay);
       }
     }
-    if (shouldUpdateText && state.stripModules.loudness) {
-      const lp = getModulePalette('loudness'), plr = m.maxTp > -60 && m.lufs > -60 ? Math.max(0, m.maxTp - m.lufs) : null;
-      if ($('strip-lufs-val')) { _setTextIf('sLufs', $('strip-lufs-val'), m.active && m.lufs > -60 ? m.lufs.toFixed(1) : '-∞'); _setStyleIf('sLufsC', $('strip-lufs-val'), 'color', m.active && m.lufs > state.lufsBaseline + 1.5 ? lp.clip : lp.mid); }
-      if ($('strip-tp-val')) { _setTextIf('sTp', $('strip-tp-val'), m.active && m.maxTp > -60 ? m.maxTp.toFixed(1) : '-∞'); _setStyleIf('sTpC', $('strip-tp-val'), 'color', m.maxTp > -0.3 ? lp.clip : lp.high); }
-      if ($('strip-plr-val')) { _setTextIf('sPlr', $('strip-plr-val'), m.active && plr !== null ? plr.toFixed(1) : '--'); _setStyleIf('sPlrC', $('strip-plr-val'), 'color', lp.low); }
+    if (state.stripModules.loudness) {
+      const lp = getModulePalette('loudness');
+      if (stripLoudnessStripCanvas) stripLoudnessStripCanvas.render(m.active ? m.lufs : -60, state.lufsBaseline, lp, state.meterDecay);
+      if (shouldUpdateText) {
+        const plr = m.maxTp > -60 && m.lufs > -60 ? Math.max(0, m.maxTp - m.lufs) : null;
+        if ($('strip-lufs-val')) { _setTextIf('sLufs', $('strip-lufs-val'), m.active && m.lufs > -60 ? m.lufs.toFixed(1) : '-∞'); _setStyleIf('sLufsC', $('strip-lufs-val'), 'color', m.active && m.lufs > state.lufsBaseline + 1.5 ? lp.clip : lp.mid); }
+        if ($('strip-tp-val')) { _setTextIf('sTp', $('strip-tp-val'), m.active && m.maxTp > -60 ? m.maxTp.toFixed(1) : '-∞'); _setStyleIf('sTpC', $('strip-tp-val'), 'color', m.maxTp > -0.3 ? lp.clip : lp.high); }
+        if ($('strip-plr-val')) { _setTextIf('sPlr', $('strip-plr-val'), m.active && plr !== null ? plr.toFixed(1) : '--'); _setStyleIf('sPlrC', $('strip-plr-val'), 'color', lp.low); }
+      }
     }
     if (state.stripModules.corr && $('strip-corr-dot') && $('strip-corr-val')) {
       const cp = getModulePalette('corr'), cCol = m.corr < 0 ? cp.clip : cp.high;
@@ -2867,7 +3221,11 @@ async function init() {
       else if (ev.key === PREFS.deltaTargetMode) { state.deltaTargetMode = lsGet(PREFS.deltaTargetMode, 'off'); syncStripInlineChips(); }
       else if (ev.key === PREFS.phaseOverlay) applyPhaseOverlay(lsBool(PREFS.phaseOverlay, false), false);
       else if (ev.key === PREFS.tonalSlope || ev.key === PREFS.tonalSlopeVal) applyTonalSlope(lsBool(PREFS.tonalSlope, false), lsNum(PREFS.tonalSlopeVal, -4.5), false);
-      else if (ev.key.startsWith('flatline_notch_')) applyNotchSettings({ enabled: lsBool(PREFS.notchEnabled, false), idleMode: lsGet(PREFS.notchIdle, 'ears'), rightIdle: lsGet(PREFS.notchRightIdle, 'status_dot'), trigger: lsGet(PREFS.notchTrigger, 'hover'), contentMode: lsGet(PREFS.notchContentMode, 'both'), module: lsGet(PREFS.notchMod, 'waveform'), idleWidth: lsNum(PREFS.notchIdleW, 348), expWidth: lsNum(PREFS.notchExpW, 484), expHeight: lsNum(PREFS.notchExpH, 208), replaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false) }, false, false);
+      else if (ev.key.startsWith('flatline_notch_')) applyNotchSettings({ enabled: lsBool(PREFS.notchEnabled, false), idleMode: lsGet(PREFS.notchIdle, 'ears'), rightIdle: lsGet(PREFS.notchRightIdle, 'status_dot'), trigger: lsGet(PREFS.notchTrigger, 'hover'), contentMode: lsGet(PREFS.notchContentMode, 'both'), spaceMode: lsGet(PREFS.notchSpaceMode, 'flatline_only'), module: lsGet(PREFS.notchMod, 'waveform'), idleWidth: lsNum(PREFS.notchIdleW, 348), expWidth: lsNum(PREFS.notchExpW, 484), expHeight: lsNum(PREFS.notchExpH, 208), replaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false) }, false, false);
+      else if (ev.key === PREFS.meterDecay) applyMeterDecay(lsGet(PREFS.meterDecay, 'normal'), false);
+      else if (ev.key === PREFS.meteringSplit) { state.meteringSplit = lsJson(PREFS.meteringSplit, { col: 54, row: 58 }); applyStripModulesLayout(false, false); }
+      else if (ev.key === PREFS.customPresets) { try { const a = JSON.parse(localStorage.getItem(PREFS.customPresets) || '[]'); state.customPresets = Array.isArray(a) ? a : []; } catch { state.customPresets = []; } renderPresetSelectorOptions(); syncStripInlineChips(); }
+      else if (ev.key === PREFS.magneticSnap || ev.key === PREFS.magneticFollow) applyMagneticSettings({ snap: lsBool(PREFS.magneticSnap, true), follow: lsBool(PREFS.magneticFollow, true) }, false);
       else if (ev.key === PREFS.gonioMode) { state.stripGonioMode = lsGet(PREFS.gonioMode, 'classic'); syncStripInlineChips(); }
     } catch {}
     _suppressSyncBroadcast = false;
@@ -2883,6 +3241,7 @@ async function init() {
     stripWaveCanvas = $('strip-waveform-canvas') ? new WaveformCanvas($('strip-waveform-canvas')) : null;
     stripVuCanvas = $('strip-vu-canvas') ? new StereoVuCanvas($('strip-vu-canvas')) : null;
     stripVertMeterCanvas = $('strip-vert-meter-canvas') ? new VerticalMeterCanvas($('strip-vert-meter-canvas')) : null;
+    stripLoudnessStripCanvas = $('strip-loudness-strip-canvas') ? new LoudnessStripCanvas($('strip-loudness-strip-canvas')) : null;
     stripSpecCanvas = $('strip-spectrogram-canvas') ? new SpectrogramCanvas($('strip-spectrogram-canvas')) : null;
     stripPanCanvas = $('strip-pan-canvas') ? new StereoPanFieldCanvas($('strip-pan-canvas')) : null;
     stripMacroCanvas = $('strip-macro-lufs-canvas') ? new MacroDynamicsCanvas($('strip-macro-lufs-canvas')) : null;
@@ -2897,7 +3256,9 @@ async function init() {
   applyLufsBaseline(state.lufsBaseline, false); applyDbtpCeiling(state.dbtpCeiling, false);
   applyWaveformSettings({ channels: state.wfChannels, zoomSec: state.wfZoomSec, trimDb: state.wfTrimDb, shape: state.wfShape, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast }, false);
   if ($('settings-fft-style')) $('settings-fft-style').value = state.stripRtaStyle;
-  applyNotchSettings({ enabled: state.notchEnabled, idleMode: state.notchIdleMode, rightIdle: state.notchRightIdle, trigger: state.notchTrigger, contentMode: state.notchContentMode, module: state.notchModule, idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, expHeight: state.notchExpHeight, replaceVolOsd: state.notchReplaceVolOsd }, false, VIEW_MODE === 'main');
+  applyNotchSettings({ enabled: state.notchEnabled, idleMode: state.notchIdleMode, rightIdle: state.notchRightIdle, trigger: state.notchTrigger, contentMode: state.notchContentMode, spaceMode: state.notchSpaceMode, module: state.notchModule, idleWidth: state.notchIdleWidth, expWidth: state.notchExpWidth, expHeight: state.notchExpHeight, replaceVolOsd: state.notchReplaceVolOsd }, false, VIEW_MODE === 'main');
+  if (VIEW_MODE === 'main') applyMagneticSettings({ snap: state.magneticSnap, follow: state.magneticFollow }, false);
+  renderPresetSelectorOptions();
   syncStripInlineChips(); syncParentDependencies(); renderSettingsStripModules(); applyStripModuleOrder(); applyStripModulesLayout(false, false);
   $('settings-autoswitch-switch')?.classList.toggle('on', state.autoSwitchDevice);
   updateDeviceBindingsSummary();

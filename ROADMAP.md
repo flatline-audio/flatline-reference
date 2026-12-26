@@ -106,6 +106,34 @@
 
 ---
 
+## Shipped in v1.3.18 (Smart Bento Grid, Crosshair Resizer, 4-Edge Magnetic Windows, Loudness Strip & Notch Space Fix)
+
+1. **[x] Shipped in v1.3.18 — Fix Notch UI Behavior During Desktop Space Switching:**
+   - Added **Notch Desktop Space Behavior** (`FlatLine Space Only` vs `Pinned to Camera Bezel (All Spaces)`) in `Settings → Appearance → Dynamic Studio Island`, with `NSWorkspace.activeSpaceDidChangeNotification` hiding on other Spaces and `.screenSaver` pinning on all Spaces.
+
+2. **[x] Shipped in v1.3.18 — Aspect-Aware 2D Bento Layout Engine for Metering Window:**
+   - Replaced fixed-height `flex-wrap` rows with a 100%-height 2-row CSS Grid Bento engine (`#strip-modules-scroll`), eliminating dead black voids and auto-adapting internal orientation (`is-vert` / `is-horiz`), including vertically stacked **L / R** dials on `StereoVuCanvas` when `w / h < 1.35`.
+
+3. **[x] Shipped in v1.3.18 — MasterBar-Style Universal Center Crosshair Resizer (`✥`):**
+   - Added draggable `#strip-center-puck` (`✥`) at `(colSplit%, rowSplit%)` with guide lines and live percentage badge to resize all active modules universally at 60fps (double-click resets `54% × 58%`).
+
+4. **[x] Shipped in v1.3.18 — Custom User Metering Presets (Save / Load / Delete):**
+   - Added `+` / `×` controls next to `#strip-preset-sel` with `#strip-custom-preset-pop` saving module selection, order, window height, and Bento split persistently in `flatline_metering_custom_presets_v1`.
+
+5. **[x] Shipped in v1.3.18 — Fix Now Playing Detection (Spotify, Apple Music, YouTube & Browsers):**
+   - Active-tab-first browser scanning (+ Edge & Vivaldi), explicit `-1743` (`errAEEventNotPermitted`) detection, inline **`Grant Automation →`** button triggering `AEDeterminePermissionToAutomateTarget(..., askUserIfNeeded: true)`, and FlatLine Standalone track fallback.
+
+6. **[x] Shipped in v1.3.18 — Fix Dynamic Studio Island (Notch UI) Proportions & Top Alignment:**
+   - Rebalanced padding, artwork sizing, and `effectiveExpandedHeight()` across `Both`, `Now Playing Only`, and `Metering Only`.
+
+7. **[x] Shipped in v1.3.18 — 4-Edge Magnetic Window Snapping + Main Window Higher Layer:**
+   - Added native AppKit `15 px` 4-edge magnetic snapping (`above`, `below`, `left`, `right`, flush alignments, screen edges) + optional **Magnetic Group Follow**, and `enforceWindowZOrder()` keeping Main Window on a higher Z-layer than Metering Window while active (and restoring Metering `.floating` when pinned and inactive).
+
+8. **[x] Shipped in v1.3.18 — Loudness Strip Inside `STATS` + Fast / Normal / Slow Decay:**
+   - Added adaptive `LoudnessStripCanvas` (`H`/`V`) inside `STATS` with target threshold line & peak-hold tick, plus selectable `Fast` (`24 dB/s`), `Normal` (`12 dB/s`), and `Slow` (`4.5 dB/s`) ballistics across `STATS`, `VU+TP`, and Vertical `dBTP` / `LUFS` meters.
+
+---
+
 ## Planned for v2.0 (Major Milestone)
 
 1. **WebGL2 / GPU-Accelerated Analyzer Rewrite:**

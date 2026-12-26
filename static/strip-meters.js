@@ -602,26 +602,41 @@ export class WaveformCanvas extends BaseMeterCanvas {
   }
 }
 
+export const METER_DECAY_PRESETS = {
+  fast:   { fallDbSec: 24.0, holdMs: 250,  smoothFall: 0.30, label: 'Fast' },
+  normal: { fallDbSec: 12.0, holdMs: 650,  smoothFall: 0.16, label: 'Norm' },
+  slow:   { fallDbSec: 4.5,  holdMs: 1400, smoothFall: 0.065, label: 'Slow' },
+};
+
 export class VerticalMeterCanvas extends BaseMeterCanvas {
   constructor(canvas) {
     super(canvas, 56, 50);
     this.smoothL = this.smoothR = this.peakL = this.peakR = -60;
+    this._holdUntilL = 0;
+    this._holdUntilR = 0;
+    this._lastTs = performance.now();
     this._grad = null;
     this._gradKey = '';
   }
-  render(valL, valR, mode, thresholdDb, pal) {
-    this._lastArgs = [valL, valR, mode, thresholdDb, pal];
+  render(valL, valR, mode, thresholdDb, pal, decaySpeed = 'normal') {
+    this._lastArgs = [valL, valR, mode, thresholdDb, pal, decaySpeed];
+    const now = performance.now();
+    const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTs) / 1000));
+    this._lastTs = now;
+    const dp = METER_DECAY_PRESETS[decaySpeed] || METER_DECAY_PRESETS.normal;
     const minDb = mode === 'lufs' ? -42 : -48, norm = (db) => clamp01((db - minDb) / -minDb);
     const vL = isFinite(valL) ? Math.max(minDb, Math.min(0, valL)) : minDb;
     const vR = isFinite(valR) ? Math.max(minDb, Math.min(0, valR)) : minDb;
-    this.smoothL += (vL - this.smoothL) * (vL > this.smoothL ? 0.55 : 0.16);
-    this.smoothR += (vR - this.smoothR) * (vR > this.smoothR ? 0.55 : 0.16);
-    this.peakL = Math.max(this.smoothL, this.peakL - 0.18);
-    this.peakR = Math.max(this.smoothR, this.peakR - 0.18);
+    this.smoothL += (vL - this.smoothL) * (vL > this.smoothL ? 0.55 : dp.smoothFall);
+    this.smoothR += (vR - this.smoothR) * (vR > this.smoothR ? 0.55 : dp.smoothFall);
+    if (this.smoothL >= this.peakL) { this.peakL = this.smoothL; this._holdUntilL = now + dp.holdMs; }
+    else if (now >= this._holdUntilL) this.peakL = Math.max(this.smoothL, this.peakL - dp.fallDbSec * dt);
+    if (this.smoothR >= this.peakR) { this.peakR = this.smoothR; this._holdUntilR = now + dp.holdMs; }
+    else if (now >= this._holdUntilR) this.peakR = Math.max(this.smoothR, this.peakR - dp.fallDbSec * dt);
 
     const ctx = this._begin(), w = this.width, h = this.height;
     const padT = 3, padB = h >= 66 ? 12 : 3, plotH = Math.max(16, h - padT - padB);
-    const barW = Math.max(8, Math.min(15, (w - 14) / 2)), gap = 5, startX = (w - (barW * 2 + gap)) * 0.5;
+    const barW = Math.max(8, Math.min(18, (w - 14) / 2)), gap = 5, startX = (w - (barW * 2 + gap)) * 0.5;
     const gKey = `${padT}|${plotH}|${pal.mid}|${pal.clip}`;
     if (!this._grad || this._gradKey !== gKey) {
       const g = ctx.createLinearGradient(0, padT + plotH, 0, padT);
@@ -644,18 +659,48 @@ export class VerticalMeterCanvas extends BaseMeterCanvas {
 }
 
 export class StereoVuCanvas extends BaseMeterCanvas {
-  constructor(canvas) { super(canvas, 152, 50); }
-  render(vuL, vuR, pal, refBaselineDb = -14) {
-    this._lastArgs = [vuL, vuR, pal, refBaselineDb];
-    const ctx = this._begin(), p = pal.base, w = this.width, h = this.height, tall = h >= 88;
-    const offset = Math.abs(refBaselineDb || -14), gap = 6, dialW = Math.max(40, (w - gap * 3) / 2);
-    const r = Math.min(dialW * 0.54, h * 0.62), cy = (h - r * 0.72) * 0.5 + r;
-    [vuL, vuR].forEach((raw, idx) => {
-      const ox = gap + idx * (dialW + gap), cx = ox + dialW * 0.5;
-      const vu = Math.max(-20, Math.min(3, (isFinite(raw) ? raw : -90) + offset));
+  constructor(canvas) {
+    super(canvas, 152, 50);
+    this.smoothL = this.smoothR = -20;
+    this.peakL = this.peakR = -20;
+    this._holdUntilL = 0;
+    this._holdUntilR = 0;
+    this._lastTs = performance.now();
+  }
+  render(vuL, vuR, pal, refBaselineDb = -14, decaySpeed = 'normal') {
+    this._lastArgs = [vuL, vuR, pal, refBaselineDb, decaySpeed];
+    const now = performance.now();
+    const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTs) / 1000));
+    this._lastTs = now;
+    const dp = METER_DECAY_PRESETS[decaySpeed] || METER_DECAY_PRESETS.normal;
+    const offset = Math.abs(refBaselineDb || -14);
+    const tL = Math.max(-20, Math.min(3, (isFinite(vuL) ? vuL : -90) + offset));
+    const tR = Math.max(-20, Math.min(3, (isFinite(vuR) ? vuR : -90) + offset));
+    this.smoothL += (tL - this.smoothL) * (tL > this.smoothL ? 0.55 : dp.smoothFall);
+    this.smoothR += (tR - this.smoothR) * (tR > this.smoothR ? 0.55 : dp.smoothFall);
+    if (this.smoothL >= this.peakL) { this.peakL = this.smoothL; this._holdUntilL = now + dp.holdMs; }
+    else if (now >= this._holdUntilL) this.peakL = Math.max(this.smoothL, this.peakL - dp.fallDbSec * dt);
+    if (this.smoothR >= this.peakR) { this.peakR = this.smoothR; this._holdUntilR = now + dp.holdMs; }
+    else if (now >= this._holdUntilR) this.peakR = Math.max(this.smoothR, this.peakR - dp.fallDbSec * dt);
+
+    const ctx = this._begin(), p = pal.base, w = this.width, h = this.height;
+    const stacked = (w / Math.max(1, h)) < 1.35;
+    const gap = stacked ? 4 : 6;
+    const vals = [this.smoothL, this.smoothR], peaks = [this.peakL, this.peakR];
+    vals.forEach((vu, idx) => {
+      const ox = stacked ? 3 : gap + idx * (Math.max(40, (w - gap * 3) / 2) + gap);
+      const dialW = stacked ? Math.max(36, w - 6) : Math.max(40, (w - gap * 3) / 2);
+      const dialH = stacked ? Math.max(24, (h - gap * 3) / 2) : Math.max(24, h - 6);
+      const oy = stacked ? gap + idx * (dialH + gap) : 3;
+      const tall = dialH >= 74;
+      const cx = ox + dialW * 0.5;
+      const r = stacked
+        ? Math.max(14, Math.min(dialW * 0.48, dialH * 0.72))
+        : Math.max(14, Math.min(dialW * 0.54, dialH * 0.68));
+      const cy = oy + (dialH - r * 0.68) * 0.5 + r * 0.88;
       ctx.save();
-      ctx.beginPath(); ctx.roundRect(ox, 3, dialW, h - 6, 7); ctx.clip();
-      ctx.fillStyle = p.grid; ctx.globalAlpha = 0.25; ctx.fillRect(ox, 3, dialW, h - 6);
+      ctx.beginPath(); ctx.roundRect(ox, oy, dialW, dialH, 7); ctx.clip();
+      ctx.fillStyle = p.grid; ctx.globalAlpha = 0.25; ctx.fillRect(ox, oy, dialW, dialH);
       ctx.lineCap = 'round';
       for (const [col, alpha, lw, a0, a1] of [[pal.mid, 0.55, tall ? 2.2 : 1.7, -0.76, -0.37], [pal.clip, 0.92, tall ? 2.6 : 2.1, -0.355, -0.24]]) {
         ctx.strokeStyle = col; ctx.globalAlpha = alpha; ctx.lineWidth = lw;
@@ -667,13 +712,80 @@ export class StereoVuCanvas extends BaseMeterCanvas {
           ctx.fillText(String(txt), cx + Math.cos(af * Math.PI) * (r + 9), cy + Math.sin(af * Math.PI) * (r + 9) + 3);
         }
       }
+      const pkAng = (-0.76 + ((peaks[idx] + 20) / 23) * 0.52) * Math.PI;
+      ctx.strokeStyle = peaks[idx] > 0 ? pal.clip : '#fbbf24'; ctx.globalAlpha = 0.72; ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(pkAng) * (r - 4), cy + Math.sin(pkAng) * (r - 4));
+      ctx.lineTo(cx + Math.cos(pkAng) * (r + 4), cy + Math.sin(pkAng) * (r + 4));
+      ctx.stroke();
       const ang = (-0.76 + ((vu + 20) / 23) * 0.52) * Math.PI;
       ctx.strokeStyle = vu > 0 ? pal.clip : pal.peak; ctx.globalAlpha = 0.96; ctx.lineWidth = tall ? 1.8 : 1.45;
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang) * (r + 3), cy + Math.sin(ang) * (r + 3)); ctx.stroke();
-      ctx.fillStyle = p.muted; ctx.globalAlpha = 0.72; ctx.font = `700 ${tall ? 9.5 : 8}px ${MONO_FONT}`; ctx.textAlign = 'left';
-      ctx.fillText(idx ? 'R' : 'L', ox + 5, h - 6);
+      ctx.fillStyle = p.muted; ctx.globalAlpha = 0.78; ctx.font = `700 ${tall ? 9.5 : 8}px ${MONO_FONT}`; ctx.textAlign = 'left';
+      ctx.fillText(idx ? 'R' : 'L', ox + 5, oy + dialH - 4);
       ctx.restore();
     });
+    ctx.restore();
+  }
+}
+
+export class LoudnessStripCanvas extends BaseMeterCanvas {
+  constructor(canvas) {
+    super(canvas, 120, 14);
+    this.smooth = -60;
+    this.peak = -60;
+    this._holdUntil = 0;
+    this._lastTs = performance.now();
+    this._grad = null;
+    this._gradKey = '';
+  }
+  render(lufs, baselineDb = -14, pal = {}, decaySpeed = 'normal') {
+    this._lastArgs = [lufs, baselineDb, pal, decaySpeed];
+    const now = performance.now();
+    const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTs) / 1000));
+    this._lastTs = now;
+    const dp = METER_DECAY_PRESETS[decaySpeed] || METER_DECAY_PRESETS.normal;
+    const minDb = -42, maxDb = 0, norm = (db) => clamp01((db - minDb) / (maxDb - minDb));
+    const v = isFinite(lufs) ? Math.max(minDb, Math.min(maxDb, lufs)) : minDb;
+    this.smooth += (v - this.smooth) * (v > this.smooth ? 0.45 : dp.smoothFall);
+    if (this.smooth >= this.peak) { this.peak = this.smooth; this._holdUntil = now + dp.holdMs; }
+    else if (now >= this._holdUntil) this.peak = Math.max(this.smooth, this.peak - dp.fallDbSec * dt);
+
+    const ctx = this._begin(), w = this.width, h = this.height;
+    const isVert = h > w * 1.15;
+    const gKey = `${isVert ? 'v' : 'h'}|${w}|${h}|${pal.mid}|${pal.clip}`;
+    if (!this._grad || this._gradKey !== gKey) {
+      const g = isVert ? ctx.createLinearGradient(0, h, 0, 0) : ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, pal.mid || '#22c55e'); g.addColorStop(0.72, '#f59e0b'); g.addColorStop(1, pal.clip || '#fb7185');
+      this._grad = g; this._gradKey = gKey;
+    }
+    const r = Math.min(4, Math.min(w, h) * 0.35);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath(); ctx.roundRect(0, 0, w, h, r); ctx.fill();
+
+    const fillFrac = norm(this.smooth), pkFrac = norm(this.peak), baseFrac = norm(baselineDb);
+    ctx.fillStyle = this._grad;
+    if (isVert) {
+      const fh = Math.max(0, fillFrac * h);
+      if (fh > 0.5) { ctx.beginPath(); ctx.roundRect(0, h - fh, w, fh, r); ctx.fill(); }
+      const ty = Math.round(h * (1 - baseFrac)) + 0.5;
+      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.4; ctx.setLineDash([2, 2]);
+      ctx.beginPath(); ctx.moveTo(0, ty); ctx.lineTo(w, ty); ctx.stroke(); ctx.setLineDash([]);
+      if (pkFrac > 0.01) {
+        ctx.fillStyle = this.peak > baselineDb + 1.5 ? (pal.clip || '#fb7185') : '#ffffff';
+        ctx.fillRect(0, Math.max(0, Math.min(h - 2, h - pkFrac * h - 1)), w, 2);
+      }
+    } else {
+      const fw = Math.max(0, fillFrac * w);
+      if (fw > 0.5) { ctx.beginPath(); ctx.roundRect(0, 0, fw, h, r); ctx.fill(); }
+      const tx = Math.round(w * baseFrac) + 0.5;
+      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.4; ctx.setLineDash([2, 2]);
+      ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, h); ctx.stroke(); ctx.setLineDash([]);
+      if (pkFrac > 0.01) {
+        ctx.fillStyle = this.peak > baselineDb + 1.5 ? (pal.clip || '#fb7185') : '#ffffff';
+        ctx.fillRect(Math.max(0, Math.min(w - 2, pkFrac * w - 1)), 0, 2, h);
+      }
+    }
     ctx.restore();
   }
 }

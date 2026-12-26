@@ -5,6 +5,19 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.18] — 2026-12-26 — 2D Bento Metering Grid, Crosshair Resizer, 4-Edge Magnetic Snapping, STATS Loudness Strip & Notch Space Fix
+
+### Layout, Native Windowing, Metering & Now Playing Fixes
+- **Aspect-Aware 2D Bento Metering Grid:** Replaced fixed-height workstation `flex-wrap` rows with a 100%-height 2-row CSS Grid Bento engine (`#strip-modules-scroll`), eliminating dead bottom void across all presets and auto-adapting internal layouts (`is-vert` ↔ `is-horiz`), including vertically stacked **L / R** dials on `StereoVuCanvas` when `w / h < 1.35`.
+- **MasterBar-Style Universal Center Crosshair Resizer (`✥`):** Added `#strip-center-puck` (`✥`) at `(colSplit%, rowSplit%)` with alignment guide lines and a live `% × %` badge to resize all active modules universally at 60fps (double-click resets to `54% × 58%`).
+- **Custom User Metering Presets:** Save, load, and delete named Metering Window layouts (active modules, order, height, Bento split) directly in the Metering Window preset switcher (`flatline_metering_custom_presets_v1`).
+- **Adaptive `STATS` Loudness Strip + Fast / Normal / Slow Decay:** Added `LoudnessStripCanvas` (auto `H`/`V` with target baseline threshold line and floating peak-hold tick) inside `STATS`, plus selectable **Fast** (`24 dB/s · 250ms`), **Normal** (`12 dB/s · 650ms`), and **Slow** (`4.5 dB/s · 1400ms`) ballistics across `STATS`, `VU+TP`, and Vertical `dBTP` / `LUFS` meters.
+- **4-Edge Magnetic Window Snapping + Higher-Layer Main Z-Order:** Added native AppKit `15 px` edge snapping across all 4 sides (`above`, `below`, `left`, `right`) plus flush alignment and screen borders with optional **Magnetic Group Follow**. Main Window now stays on the higher Z-layer than Metering Window whenever FlatLine Pro is active (never covering Close/Minimize/Fullscreen traffic lights), while Metering still floats above other apps when pinned.
+- **Notch Desktop Space Policy & Proportion Rebalance:** Added **Notch Desktop Space Behavior** (`FlatLine Space Only` vs `Pinned to Camera Bezel (All Spaces)` with `.screenSaver` pinning so it never drifts sideways during 3-finger swipes) and rebalanced padding/artwork heights across `Both`, `Now Playing Only`, and `Metering Only`.
+- **Now Playing `-1743` Recovery & Browser Media Fix:** Added active-tab-first scanning (plus Microsoft Edge & Vivaldi), explicit macOS Automation `-1743` (`errAEEventNotPermitted`) detection with inline **`Grant Automation →`** recovery via documented `AEDeterminePermissionToAutomateTarget`, and FlatLine Pro Standalone track fallback.
+
+---
+
 ## [v1.3.17] — 2026-12-25 — Adaptive Metering Window & Signature DSP Suite
 
 ### Adaptive Metering Window, Visual Polish & Signature Active-DSP Features (Part 3 of 3)

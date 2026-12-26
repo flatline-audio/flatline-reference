@@ -464,6 +464,8 @@
         <option value="mixing">Mixing</option>
         <option value="transient">Transient</option>
       </select>
+      <button id="strip-save-preset-btn" class="btn strip-preset-mini-btn" type="button" title="Save Current Metering Layout as Custom Preset">+</button>
+      <button id="strip-del-preset-btn" class="btn strip-preset-mini-btn hidden" type="button" title="Delete Active Custom Preset">×</button>
       <button id="strip-profile-btn" class="btn strip-profile-pill" type="button" title="Switch Headphone Profile or Saved Preset"><span id="strip-profile-label" class="strip-profile-text">Shure SE215</span><span class="strip-caret">▾</span></button>
       <button id="strip-bypass-btn" class="btn btn-master active strip-bypass-btn" type="button" title="Toggle Calibration ON/OFF">ON</button>
       <button id="strip-modules-btn" class="btn btn-icon strip-icon-btn" type="button" title="Toggle Metering Window Modules">
@@ -475,6 +477,18 @@
       <button id="strip-expand-btn" class="btn strip-eq-toggle-btn active-tool" type="button" title="Toggle Main Studio EQ Window (⌘1)">EQ</button>
     </div>
     <div id="strip-height-handle" class="strip-height-handle" title="Drag vertically to morph Strip ↔ Full Metering Workstation (68–640 px) · Double-click to toggle"><span id="strip-height-badge" class="strip-size-badge"></span></div>
+    <div id="strip-split-guide-h" class="strip-split-guide is-h hidden"></div>
+    <div id="strip-split-guide-v" class="strip-split-guide is-v hidden"></div>
+    <button id="strip-center-puck" class="strip-center-puck hidden" type="button" title="Drag to resize all Metering modules universally · Double-click to reset">✥</button>
+    <span id="strip-split-badge" class="strip-split-badge mono hidden"></span>
+    <div id="strip-custom-preset-pop" class="strip-web-popover strip-custom-preset-pop hidden">
+      <div class="strip-cp-title">Save Metering Preset</div>
+      <input id="strip-custom-preset-name" class="input-clean strip-cp-input" type="text" maxlength="32" placeholder="e.g. Vocal Chain" />
+      <div class="strip-cp-actions">
+        <button id="strip-cp-cancel" class="btn btn-sm" type="button">Cancel</button>
+        <button id="strip-cp-save" class="btn btn-sm btn-primary" type="button">Save</button>
+      </div>
+    </div>
   </div>
 
   <div id="notch-outer-wrap" class="notch-outer-wrap hidden">
@@ -514,6 +528,7 @@
               <span id="notch-np-source" class="notch-np-source mono hidden"></span>
             </div>
             <div id="notch-np-sub" class="notch-np-sub mono"></div>
+            <button id="notch-np-perm-btn" class="notch-np-perm-btn hidden" type="button">Grant Automation →</button>
             <div class="notch-np-track"><div id="notch-np-prog" class="notch-np-prog"></div></div>
           </div>
           <div class="notch-np-ctrls">
@@ -563,6 +578,6 @@
   <div id="drop-overlay" class="drop-overlay hidden">Drop FLAC, WAV, MP3, or M4A to load into Calibration Player</div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/app.js?v=30"></script>
+  <script type="module" src="/static/app.js?v=31"></script>
 </body>
 </html>

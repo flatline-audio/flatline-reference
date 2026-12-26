@@ -1192,36 +1192,78 @@ body.strip-mode .horizon-app, body.strip-mode #topbar-hover-zone { display: none
 }
 .strip-mod-handle.dragging .strip-size-badge, .strip-height-handle.dragging .strip-size-badge { opacity: 1; }
 
-/* Adaptive Morphing Metering Window (Strip ↔ Full Metering Workstation) */
+/* Adaptive Morphing Metering Window (Strip ↔ 2D Bento Metering Workstation) */
 .strip-preset-sel {
-  font-size: 10.5px; font-weight: 600; padding: 3px 6px; border-radius: 7px; max-width: 92px;
+  font-size: 10.5px; font-weight: 600; padding: 3px 6px; border-radius: 7px; max-width: 106px;
+}
+.strip-preset-mini-btn {
+  width: 22px; height: 22px; padding: 0; border-radius: 7px; font-size: 13px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
 .strip-window.is-workstation {
   flex-direction: column-reverse; align-items: stretch; justify-content: flex-start;
-  padding: 8px 10px 12px; gap: 8px;
+  padding: 8px 10px 10px; gap: 6px; overflow: hidden;
 }
 .strip-window.is-workstation .strip-actions {
-  justify-content: flex-end; width: 100%; padding-bottom: 4px; border-bottom: 1px solid var(--border);
+  justify-content: flex-end; width: 100%; padding-bottom: 5px; border-bottom: 1px solid var(--border); flex: 0 0 auto;
 }
 .strip-window.is-workstation > .strip-modules-scroll {
-  flex-wrap: wrap; align-content: flex-start; align-items: stretch;
-  overflow-x: hidden; overflow-y: auto; gap: 10px; padding-right: 0;
+  display: flex; flex-direction: column; gap: 6px; flex: 1 1 0%; min-height: 0;
+  overflow: hidden; padding-right: 0; position: relative;
+}
+.strip-bento-row {
+  display: grid; gap: 6px; min-height: 0; min-width: 0; width: 100%;
 }
 .strip-window.is-workstation .strip-mod {
-  height: 136px; min-height: 92px; flex-grow: 1 !important;
+  height: 100% !important; min-height: 0 !important; width: 100% !important;
+  min-width: 0 !important; flex: none !important; overflow: hidden;
 }
-.strip-window.is-workstation .strip-mod[data-strip-mod="goniometer"] {
-  height: 168px; min-width: 168px;
+.strip-window.is-workstation .strip-mod-handle { display: none; }
+
+/* Universal Center Crosshair Resizer (MasterBar-style Bento puck) */
+.strip-center-puck {
+  position: fixed; width: 22px; height: 22px; padding: 0; border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(15, 23, 42, 0.86);
+  color: #e2e8f0; font-size: 12px; line-height: 1; cursor: move; z-index: 45;
+  display: flex; align-items: center; justify-content: center;
+  transform: translate(-50%, -50%); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); opacity: 0.72;
+  transition: opacity 140ms ease, background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
-.strip-window.is-workstation .strip-mod[data-strip-mod="loudness"],
-.strip-window.is-workstation .strip-mod[data-strip-mod="corr"],
-.strip-window.is-workstation .strip-mod[data-strip-mod="controls"],
-.strip-window.is-workstation .strip-mod[data-strip-mod="ab_phase"],
-.strip-window.is-workstation .strip-mod[data-strip-mod="target"],
-.strip-window.is-workstation .strip-mod[data-strip-mod="dsp_hud"],
-.strip-window.is-workstation .strip-mod[data-strip-mod="translation"] {
-  height: 76px; min-height: 68px; flex-grow: 0 !important;
+.strip-center-puck:hover, .strip-center-puck.dragging {
+  opacity: 1; background: rgba(37, 99, 235, 0.9); border-color: rgba(147, 197, 253, 0.8);
+  color: #ffffff; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.28), 0 4px 16px rgba(0, 0, 0, 0.5);
 }
+.strip-split-guide {
+  position: fixed; pointer-events: none; z-index: 42; background: rgba(56, 189, 248, 0.55);
+}
+.strip-split-guide.is-h { height: 1px; left: 10px; right: 10px; }
+.strip-split-guide.is-v { width: 1px; top: 44px; bottom: 10px; }
+.strip-split-badge {
+  position: fixed; z-index: 46; padding: 2px 7px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #bae6fd; font-size: 9.5px; font-weight: 700; pointer-events: none;
+  transform: translate(-50%, calc(-100% - 14px)); white-space: nowrap;
+}
+.strip-custom-preset-pop {
+  min-width: 210px; max-width: 240px; padding: 9px; display: flex; flex-direction: column; gap: 7px; z-index: 1020;
+}
+.strip-cp-title { font-size: 11px; font-weight: 700; color: var(--text); }
+.strip-cp-input { width: 100%; font-size: 11.5px; padding: 5px 8px; border-radius: 7px; }
+.strip-cp-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* Adaptive vertical/horizontal layouts for Metering & Debug modules */
+.strip-mod.is-vert .strip-corr-group, .strip-corr-group.is-vert {
+  flex-direction: column; justify-content: center; gap: 6px; width: 100%; height: 100%;
+}
+.strip-mod.is-vert .strip-trans-grid { grid-template-columns: repeat(2, 1fr); width: 100%; }
+.strip-mod.is-vert .strip-translation-mod { width: 100%; justify-content: center; }
+.strip-mod.is-vert .strip-dsp-hud {
+  flex-direction: column; justify-content: space-evenly; align-items: stretch; gap: 4px; width: 100%;
+}
+.strip-mod.is-vert .strip-hud-spark { width: 100%; height: 28px; flex: 0 0 28px; }
+.strip-mod.is-vert .strip-controls-mod { gap: 6px; padding: 6px 8px; width: 100%; height: 100%; }
+.strip-mod.is-vert .strip-micro-slider { width: 100% !important; min-width: 36px; flex: 1 1 0%; }
 .strip-translation-mod {
   display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px;
   border-radius: 10px; background: var(--bg-elevated); height: 100%;
@@ -1266,12 +1308,54 @@ body.strip-mode .horizon-app, body.strip-mode #topbar-hover-zone { display: none
   cursor: pointer;
 }
 .strip-loudness-block {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 9px;
   border-radius: 10px;
   background: var(--bg-elevated);
+  width: 100%;
+  height: 100%;
+}
+.strip-loudness-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 6px;
+  width: 100%;
+}
+.strip-loudness-strip-box {
+  width: 100%;
+  height: 12px;
+  flex: 0 0 12px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--bg-graph);
+}
+.strip-loudness-strip-box canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.strip-mod.is-vert .strip-loudness-block,
+.strip-loudness-block.is-vert {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px 8px;
+}
+.strip-mod.is-vert .strip-loudness-stats,
+.strip-loudness-block.is-vert .strip-loudness-stats {
+  flex-direction: column;
+  justify-content: space-evenly;
+  flex: 1 1 0%;
+}
+.strip-mod.is-vert .strip-loudness-strip-box,
+.strip-loudness-block.is-vert .strip-loudness-strip-box {
+  width: 14px;
+  flex: 0 0 14px;
+  height: 100%;
 }
 .strip-stat { display: flex; flex-direction: column; align-items: center; min-width: 40px; }
 .strip-stat-lbl {
@@ -1642,32 +1726,38 @@ body.native-macos.glass-on .settings-modal {
 
 .notch-body {
   flex: 1 1 0%; min-height: 0; overflow: hidden;
-  display: flex; flex-direction: column; gap: 6px; padding: 3px 12px 10px;
+  display: flex; flex-direction: column; gap: 7px; padding: 4px 14px 11px;
   opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
 }
 .notch-island.expanded .notch-body { opacity: 1; pointer-events: auto; }
 .notch-now-playing {
-  height: 36px; flex: 0 0 36px; display: flex; align-items: center; gap: 8px;
-  padding: 3px 7px; border-radius: 10px; background: rgba(255, 255, 255, 0.06);
+  height: 44px; flex: 0 0 44px; display: flex; align-items: center; gap: 9px;
+  padding: 5px 9px; border-radius: 10px; background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.08); transition: padding 180ms ease;
 }
 .notch-np-art {
   position: relative; overflow: hidden;
-  width: 28px; height: 28px; flex: 0 0 28px; border-radius: 6px;
+  width: 34px; height: 34px; flex: 0 0 34px; border-radius: 7px;
   background: linear-gradient(135deg, #38bdf8, #818cf8, #fb7185);
   display: flex; align-items: center; justify-content: center;
 }
 .notch-np-art-img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.notch-np-art-glyph { font-size: 13px; color: rgba(255, 255, 255, 0.92); line-height: 1; }
+.notch-np-art-glyph { font-size: 15px; color: rgba(255, 255, 255, 0.92); line-height: 1; }
 .notch-np-meta { flex: 1 1 0%; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .notch-np-title-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.notch-np-title { font-size: 10px; font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; flex: 1 1 auto; min-width: 0; }
+.notch-np-title { font-size: 10.5px; font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; flex: 1 1 auto; min-width: 0; }
 .notch-np-source {
   font-size: 7.5px; font-weight: 700; color: #93c5fd; background: rgba(59, 130, 246, 0.2);
   border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 99px; padding: 0.5px 5px;
   white-space: nowrap; flex: 0 0 auto; line-height: 1.3;
 }
 .notch-np-sub { font-size: 8.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+.notch-np-perm-btn {
+  font-size: 9px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+  background: rgba(59, 130, 246, 0.24); border: 1px solid rgba(59, 130, 246, 0.52);
+  color: #93c5fd; cursor: pointer; align-self: flex-start; margin-top: 2px; line-height: 1.25;
+}
+.notch-np-perm-btn:hover { background: rgba(59, 130, 246, 0.42); color: #ffffff; }
 .notch-np-track { height: 2px; border-radius: 99px; background: rgba(255,255,255,0.14); overflow: hidden; margin-top: 1px; }
 .notch-np-prog { height: 100%; width: 0%; background: #38bdf8; transition: width 0.4s linear; }
 .notch-np-ctrls { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; }
@@ -1686,7 +1776,7 @@ body.native-macos.glass-on .settings-modal {
 .notch-island[data-content-mode="now_playing"] .notch-controls { justify-content: flex-end; }
 .notch-island[data-content-mode="now_playing"] .notch-now-playing {
   display: flex !important; flex: 1 1 0%; height: auto; min-height: 0;
-  padding: 10px 12px; gap: 12px; border-radius: 14px;
+  padding: 10px 14px; gap: 12px; border-radius: 14px; align-items: center;
 }
 .notch-island[data-content-mode="now_playing"] .notch-np-art {
   width: clamp(46px, 36vh, 80px); height: clamp(46px, 36vh, 80px); flex: 0 0 auto; border-radius: 10px;

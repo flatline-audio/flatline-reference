@@ -97,6 +97,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var notchIdleMode = "ears"
     private var notchTrigger = "hover"
     private var notchContentMode = "both"
+    private var notchSpaceMode = "flatline_only"
     private var notchIdleWidth: CGFloat = 348
     private var notchExpWidth: CGFloat = 484
     private var notchExpHeight: CGFloat = 208
@@ -123,8 +124,15 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var volOsdRetryCount = 0
     private var serverProcess: Process?
     private var port = 8765
-    private var appVersion = "1.3.17"
+    private var appVersion = "1.3.18"
     private var stripExplicitlyClosed = false
+    private var magneticSnapEnabled = true
+    private var magneticGroupFollow = true
+    private var isApplyingMagnet = false
+    private var magneticDockEdge: String?
+    private var magneticDockOffset: NSPoint = .zero
+    private var lastMainOrigin: NSPoint = .zero
+    private var spaceChangeObserver: NSObjectProtocol?
     private var lastTrayCloseTs: CFAbsoluteTime = 0
     private var trayPopoverPanel: NSPanel?
     private var trayPopoverWebView: WKWebView?
@@ -277,6 +285,13 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         nc.addObserver(self, selector: #selector(handleAppBecomeActive), name: NSApplication.didBecomeActiveNotification, object: nil)
         nc.addObserver(self, selector: #selector(handleScreenChange), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(handleSystemWake), name: NSWorkspace.didWakeNotification, object: nil)
+        spaceChangeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleActiveSpaceChanged()
+        }
         startSystemVolumeMonitor()
         setupGlobalHotkeys()
         startBackendAndLoad()
@@ -286,10 +301,38 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if notchEnabled { updateNotchFrame(expanded: notchExpandedState, idleMode: notchIdleMode, animated: false) }
     }
 
-    @objc private func handleAppResignActive() { closeCustomStripMenuPanel(); closeTrayPopover() }
+    private func handleActiveSpaceChanged() {
+        guard notchEnabled else { return }
+        if notchSpaceMode == "all_spaces" {
+            applyNotchSpacePolicy()
+            updateNotchFrame(expanded: notchExpandedState, idleMode: notchIdleMode, animated: false)
+            return
+        }
+        let anyFlatLineOnSpace = (window?.isVisible == true && window.isOnActiveSpace)
+            || (stripWindow?.isVisible == true && stripWindow?.isOnActiveSpace == true)
+            || (settingsWindow?.isVisible == true && settingsWindow?.isOnActiveSpace == true)
+        if anyFlatLineOnSpace {
+            updateNotchFrame(expanded: notchExpandedState, idleMode: notchIdleMode, animated: false)
+            notchWindow?.orderFrontRegardless()
+        } else {
+            if notchExpandedState { setNotchExpandedFromNative(false) }
+            notchWindow?.orderOut(nil)
+        }
+    }
+
+    @objc private func handleAppResignActive() {
+        closeCustomStripMenuPanel()
+        closeTrayPopover()
+        enforceWindowZOrder()
+    }
 
     @objc private func handleAppBecomeActive() {
         if notchEnabled && notchReplaceVolOsd { updateVolumeKeyTap(promptIfNeeded: false) }
+        enforceWindowZOrder()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        enforceWindowZOrder()
     }
 
     @objc private func handleSystemWake() {
@@ -355,6 +398,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         closeTrayPopover()
         teardownGlobalHotkeys()
         removeNotchOutsideClickMonitors()
+        if let obs = spaceChangeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(obs)
+            spaceChangeObserver = nil
+        }
         stopVolumeKeyTap()
         stopSystemVolumeMonitor()
         // Cleanly stop any active CoreAudio Process Tap so macOS coreaudiod never stays muted
@@ -724,6 +771,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         window = win
         effectView = ev
         webView = wv
+        lastMainOrigin = win.frame.origin
+        enforceWindowZOrder()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -731,6 +780,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func showMainWindow() {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        enforceWindowZOrder()
         syncMainWindowState(true)
     }
 
@@ -909,6 +959,17 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             case "mediaControl":
                 self.sendMediaControl((body["cmd"] as? String) ?? "playpause")
 
+            case "requestAutomationPermission":
+                self.requestAutomationPermission(bundleId: body["bundleId"] as? String)
+
+            case "setMagneticWindows":
+                if let en = body["enabled"] as? Bool {
+                    self.magneticSnapEnabled = en
+                    if !en { self.magneticDockEdge = nil }
+                }
+                if let gf = body["groupFollow"] as? Bool { self.magneticGroupFollow = gf }
+                self.enforceWindowZOrder()
+
             case "getRunningApps":
                 let selfPID = ProcessInfo.processInfo.processIdentifier
                 let apps = NSWorkspace.shared.runningApplications
@@ -968,7 +1029,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             case "setAlwaysOnTop":
                 let onTop = (body["enabled"] as? Bool) ?? true
                 self.stripAlwaysOnTop = onTop
-                self.stripWindow?.level = onTop ? .floating : .normal
+                self.enforceWindowZOrder()
 
             case "setMinimizeToStrip":
                 self.minimizeToStrip = (body["enabled"] as? Bool) ?? true
@@ -1104,13 +1165,28 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             if cm == "metering" { stopNowPlayingTimer() }
             else if notchEnabled && notchExpandedState && nowPlayingTimer == nil { startNowPlayingTimer() }
         }
+        if let sm = body["spaceMode"] as? String, (sm == "flatline_only" || sm == "all_spaces") {
+            notchSpaceMode = sm
+            applyNotchSpacePolicy()
+        }
+    }
+
+    private func applyNotchSpacePolicy() {
+        guard let panel = notchWindow else { return }
+        if notchSpaceMode == "all_spaces" {
+            panel.level = .screenSaver
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        } else {
+            panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
+            panel.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
+        }
     }
 
     private func effectiveExpandedHeight() -> CGFloat {
         switch notchContentMode {
-        case "now_playing": return max(128, min(220, notchExpHeight))
-        case "metering": return max(140, min(320, notchExpHeight))
-        default: return max(168, min(340, notchExpHeight))
+        case "now_playing": return max(122, min(192, notchExpHeight))
+        case "metering": return max(146, min(320, notchExpHeight))
+        default: return max(186, min(340, notchExpHeight))
         }
     }
 
@@ -1173,8 +1249,6 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             panel.backgroundColor = .clear
             panel.hasShadow = false
             panel.acceptsMouseMovedEvents = true
-            panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             let container = NotchHoverContainerView(frame: NSRect(origin: .zero, size: rect.size))
             container.wantsLayer = true
             container.layer?.backgroundColor = NSColor.clear.cgColor
@@ -1207,11 +1281,17 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             panel.contentView = container
             notchWindow = panel
             notchWebView = wv
+            applyNotchSpacePolicy()
             if let url = URL(string: "http://127.0.0.1:\(port)/?view=notch") { wv.load(URLRequest(url: url)) }
         } else {
+            applyNotchSpacePolicy()
             updateNotchFrame(expanded: notchExpandedState, idleMode: idleMode, animated: !notchIsResizing)
         }
-        notchWindow?.orderFrontRegardless()
+        if notchSpaceMode == "flatline_only" {
+            handleActiveSpaceChanged()
+        } else {
+            notchWindow?.orderFrontRegardless()
+        }
     }
 
     private func setNotchExpandedFromNative(_ expanded: Bool) {
@@ -1239,6 +1319,12 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func updateNotchFrame(expanded: Bool, idleMode: String, animated: Bool = true) {
         guard notchEnabled, let panel = notchWindow else { return }
         guard let screen = findNotchedScreen() else { panel.orderOut(nil); return }
+        if notchSpaceMode == "flatline_only" {
+            let anyFlatLineOnSpace = (window?.isVisible == true && window.isOnActiveSpace)
+                || (stripWindow?.isVisible == true && stripWindow?.isOnActiveSpace == true)
+                || (settingsWindow?.isVisible == true && settingsWindow?.isOnActiveSpace == true)
+            if !anyFlatLineOnSpace { panel.orderOut(nil); return }
+        }
         let targetRect = notchRect(on: screen, expanded: expanded, idleMode: idleMode, volPeeking: notchVolPeeking)
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
@@ -1382,45 +1468,28 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func browserScript(appName: String, label: String, isSafari: Bool) -> String {
-        if isSafari {
-            return """
-            tell application "\(appName)"
-              if (count of windows) > 0 then
-                set fallbackTitle to ""
-                set fallbackURL to ""
-                repeat with w in windows
-                  repeat with tb in tabs of w
-                    try
-                      set tu to URL of tb
-                      set tt to name of tb
-                      if fallbackTitle is "" then
-                        set fallbackTitle to tt
-                        set fallbackURL to tu
-                      end if
-                      if tu contains "youtube.com" or tu contains "music.youtube" or tu contains "open.spotify" or tu contains "music.apple" or tu contains "soundcloud.com" or tu contains "tidal.com" or tu contains "bandcamp.com" or tu contains "twitch.tv" or tu contains "vimeo.com" or tu contains "netflix.com" then
-                        return "\(label)||true||" & tt & "||" & tu & "||0||1||"
-                      end if
-                    end try
-                  end repeat
-                end repeat
-                if fallbackTitle is not "" then
-                  return "\(label)||true||" & fallbackTitle & "||" & fallbackURL & "||0||1||"
-                end if
-              end if
-            end tell
-            return ""
-            """
-        }
+        let titleProp = isSafari ? "name" : "title"
+        let activeTabCheck = isSafari
+            ? "set at to current tab of front window"
+            : "set at to active tab of front window"
         return """
         tell application "\(appName)"
           if (count of windows) > 0 then
             set fallbackTitle to ""
             set fallbackURL to ""
+            try
+              \(activeTabCheck)
+              set au to URL of at
+              set aTitle to \(titleProp) of at
+              if au contains "youtube.com" or au contains "music.youtube" or au contains "open.spotify" or au contains "music.apple" or au contains "soundcloud.com" or au contains "tidal.com" or au contains "bandcamp.com" or au contains "twitch.tv" or au contains "vimeo.com" or au contains "netflix.com" then
+                return "\(label)||true||" & aTitle & "||" & au & "||0||1||"
+              end if
+            end try
             repeat with w in windows
               repeat with tb in tabs of w
                 try
                   set tu to URL of tb
-                  set tt to title of tb
+                  set tt to \(titleProp) of tb
                   if fallbackTitle is "" then
                     set fallbackTitle to tt
                     set fallbackURL to tu
@@ -1440,6 +1509,36 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         """
     }
 
+    private func requestAutomationPermission(bundleId: String?) {
+        let preferred = ["com.spotify.client", "com.apple.Music", "com.google.Chrome", "company.thebrowser.Browser", "com.apple.Safari", "com.brave.Browser", "com.microsoft.edgemac", "com.vivaldi.Vivaldi"]
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
+        let targetBid = (bundleId?.isEmpty == false ? bundleId! : nil)
+            ?? preferred.first(where: { running.contains($0) })
+            ?? "com.spotify.client"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var desc = AEAddressDesc()
+            var status: OSStatus = OSStatus(errAEEventNotPermitted)
+            if let data = targetBid.data(using: .utf8) {
+                let createErr = data.withUnsafeBytes { rawBuf -> OSErr in
+                    guard let ptr = rawBuf.baseAddress else { return OSErr(paramErr) }
+                    return AECreateDesc(DescType(typeApplicationBundleID), ptr, rawBuf.count, &desc)
+                }
+                if createErr == noErr {
+                    status = AEDeterminePermissionToAutomateTarget(&desc, AEEventClass(typeWildCard), AEEventID(typeWildCard), true)
+                    AEDisposeDesc(&desc)
+                }
+            }
+            DispatchQueue.main.async {
+                if status == OSStatus(errAEEventNotPermitted) || status == OSStatus(procNotFound) {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self?.pollNowPlaying() }
+            }
+        }
+    }
+
     private func pollNowPlaying() {
         guard notchEnabled && notchExpandedState && notchContentMode != "metering" else {
             stopNowPlayingTimer()
@@ -1448,8 +1547,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self = self else { return }
             let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
-            let candidates: [(String, String, Bool)] = [
-                ("com.spotify.client", """
+            let candidates: [(String, String, String, Bool)] = [
+                ("com.spotify.client", "Spotify", """
                 tell application "Spotify"
                   if player state is playing or player state is paused then
                     set st to (player state is playing)
@@ -1462,7 +1561,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 end tell
                 return ""
                 """, false),
-                ("com.apple.Music", """
+                ("com.apple.Music", "Apple Music", """
                 tell application "Music"
                   if player state is playing or player state is paused then
                     set st to (player state is playing)
@@ -1471,16 +1570,28 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 end tell
                 return ""
                 """, false),
-                ("com.google.Chrome", self.browserScript(appName: "Google Chrome", label: "Chrome", isSafari: false), true),
-                ("company.thebrowser.Browser", self.browserScript(appName: "Arc", label: "Arc", isSafari: false), true),
-                ("com.apple.Safari", self.browserScript(appName: "Safari", label: "Safari", isSafari: true), true),
-                ("com.brave.Browser", self.browserScript(appName: "Brave Browser", label: "Brave", isSafari: false), true),
+                ("com.google.Chrome", "Chrome", self.browserScript(appName: "Google Chrome", label: "Chrome", isSafari: false), true),
+                ("company.thebrowser.Browser", "Arc", self.browserScript(appName: "Arc", label: "Arc", isSafari: false), true),
+                ("com.apple.Safari", "Safari", self.browserScript(appName: "Safari", label: "Safari", isSafari: true), true),
+                ("com.brave.Browser", "Brave", self.browserScript(appName: "Brave Browser", label: "Brave", isSafari: false), true),
+                ("com.microsoft.edgemac", "Microsoft Edge", self.browserScript(appName: "Microsoft Edge", label: "Edge", isSafari: false), true),
+                ("com.vivaldi.Vivaldi", "Vivaldi", self.browserScript(appName: "Vivaldi", label: "Vivaldi", isSafari: false), true),
             ]
             var raw = ""
             var isBrowser = false
-            for (bid, scriptText, browserFlag) in candidates where running.contains(bid) {
+            var blockedApp = ""
+            var blockedBundleId = ""
+            for (bid, appLabel, scriptText, browserFlag) in candidates where running.contains(bid) {
                 var err: NSDictionary?
                 let out = NSAppleScript(source: scriptText)?.executeAndReturnError(&err).stringValue ?? ""
+                if let errDict = err {
+                    let errNum = errDict[NSAppleScript.errorNumber] as? Int ?? 0
+                    let errMsg = errDict[NSAppleScript.errorMessage] as? String ?? ""
+                    if (errNum == -1743 || errMsg.lowercased().contains("not authorized")) && blockedApp.isEmpty {
+                        blockedApp = appLabel
+                        blockedBundleId = bid
+                    }
+                }
                 if !out.isEmpty { raw = out; isBrowser = browserFlag; break }
             }
             let parts = raw.components(separatedBy: "||")
@@ -1504,13 +1615,21 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 let artURI = isBrowser ? "" : self.resolveArtworkDataURI(app: appName, title: title, artist: artist, artHint: artHint)
                 payload = [
                     "app": appName, "source": sourceLabel, "playing": parts[1] == "true",
-                    "title": title, "artist": artist, "pos": posVal, "dur": durVal, "art": artURI,
+                    "title": title, "artist": artist, "pos": posVal, "dur": durVal, "art": artURI, "blocked": false,
+                ]
+            } else if !blockedApp.isEmpty {
+                payload = [
+                    "app": blockedApp, "source": blockedApp, "playing": false,
+                    "title": "Automation Permission Needed",
+                    "artist": "Allow FlatLine Pro to read \(blockedApp) in macOS Automation",
+                    "pos": 0.0, "dur": 1.0, "art": "", "blocked": true,
+                    "blockedApp": blockedApp, "blockedBundleId": blockedBundleId,
                 ]
             } else {
                 payload = [
                     "app": "System Media", "source": "System Media", "playing": false,
                     "title": "Nothing Playing", "artist": "Play music in Apple Music, Spotify, or a browser",
-                    "pos": 0.0, "dur": 1.0, "art": "",
+                    "pos": 0.0, "dur": 1.0, "art": "", "blocked": false,
                 ]
             }
             DispatchQueue.main.async {
@@ -1964,18 +2083,34 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if let url = URL(string: "http://127.0.0.1:\(port)/?view=strip") { wv.load(URLRequest(url: url)) }
     }
 
+    private func enforceWindowZOrder() {
+        guard let mainWin = window else { return }
+        if NSApp.isActive {
+            let base: NSWindow.Level = stripAlwaysOnTop ? .floating : .normal
+            stripWindow?.level = base
+            mainWin.level = NSWindow.Level(rawValue: base.rawValue + 1)
+            settingsWindow?.level = NSWindow.Level(rawValue: base.rawValue + 2)
+        } else {
+            mainWin.level = .normal
+            settingsWindow?.level = .normal
+            stripWindow?.level = stripAlwaysOnTop ? .floating : .normal
+        }
+    }
+
     private func setStripWindowVisible(_ visible: Bool) {
         if visible {
             closeCustomStripMenuPanel()
             stripExplicitlyClosed = false
             isStripMode = true
             ensureStripWindow()
-            stripWindow?.level = stripAlwaysOnTop ? .floating : .normal
+            enforceWindowZOrder()
             stripWindow?.orderFront(nil)
             syncStripWindowState(true)
             NSApp.activate(ignoringOtherApps: true)
+            enforceWindowZOrder()
         } else {
             destroyStripWindow()
+            enforceWindowZOrder()
         }
     }
 
@@ -2000,6 +2135,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             let safeTab = tab.replacingOccurrences(of: "'", with: "")
             settingsWebView?.evaluateJavaScript("window.__switchSettingsTab && window.__switchSettingsTab('\(safeTab)');", completionHandler: nil)
         }
+        enforceWindowZOrder()
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -2018,7 +2154,91 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         return r
     }
 
-    func windowDidMove(_ notification: Notification) { handleStripFrameChange(notification) }
+    private func snapFrame(_ frame: NSRect, against mainFrame: NSRect?, screenFrame sf: NSRect) -> (origin: NSPoint, dockEdge: String?) {
+        let snapDist: CGFloat = 15
+        let gap: CGFloat = 6
+        var f = frame
+        var dock: String?
+
+        if let mf = mainFrame {
+            let xNear = f.maxX >= mf.minX - 40 && f.minX <= mf.maxX + 40
+            let yNear = f.maxY >= mf.minY - 40 && f.minY <= mf.maxY + 40
+
+            // 4-edge magnetic docking (above, below, left, right)
+            if xNear {
+                if abs(f.minY - (mf.maxY + gap)) <= snapDist { f.origin.y = mf.maxY + gap; dock = "top" }
+                else if abs(f.maxY - (mf.minY - gap)) <= snapDist { f.origin.y = mf.minY - gap - f.height; dock = "bottom" }
+            }
+            if yNear {
+                if abs(f.maxX - (mf.minX - gap)) <= snapDist { f.origin.x = mf.minX - gap - f.width; dock = "left" }
+                else if abs(f.minX - (mf.maxX + gap)) <= snapDist { f.origin.x = mf.maxX + gap; dock = "right" }
+            }
+
+            // Flush edge & center alignment within snap threshold
+            if xNear {
+                if abs(f.minX - mf.minX) <= snapDist { f.origin.x = mf.minX }
+                else if abs(f.maxX - mf.maxX) <= snapDist { f.origin.x = mf.maxX - f.width }
+                else if abs(f.midX - mf.midX) <= snapDist { f.origin.x = mf.midX - f.width * 0.5 }
+            }
+            if yNear {
+                if abs(f.minY - mf.minY) <= snapDist { f.origin.y = mf.minY }
+                else if abs(f.maxY - mf.maxY) <= snapDist { f.origin.y = mf.maxY - f.height }
+            }
+        }
+
+        // Screen edge magnetism
+        let screenSnap: CGFloat = 14
+        if abs(f.minX - (sf.minX + 4)) <= screenSnap { f.origin.x = sf.minX + 4 }
+        else if abs(f.maxX - (sf.maxX - 4)) <= screenSnap { f.origin.x = sf.maxX - f.width - 4 }
+        if abs(f.minY - (sf.minY + 4)) <= screenSnap { f.origin.y = sf.minY + 4 }
+        else if abs(f.maxY - (sf.maxY - 4)) <= screenSnap { f.origin.y = sf.maxY - f.height - 4 }
+
+        return (f.origin, dock)
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard !isApplyingMagnet, let moved = notification.object as? NSWindow else { return }
+        let sf = visibleScreenFrame(for: moved)
+        if moved === stripWindow {
+            closeCustomStripMenuPanel()
+            if magneticSnapEnabled {
+                let mf: NSRect? = (window?.isVisible == true) ? window.frame : nil
+                let snapped = snapFrame(moved.frame, against: mf, screenFrame: sf)
+                magneticDockEdge = snapped.dockEdge
+                if let mf = mf, snapped.dockEdge != nil {
+                    magneticDockOffset = NSPoint(x: snapped.origin.x - mf.minX, y: snapped.origin.y - mf.minY)
+                }
+                if abs(snapped.origin.x - moved.frame.minX) >= 0.5 || abs(snapped.origin.y - moved.frame.minY) >= 0.5 {
+                    isApplyingMagnet = true
+                    moved.setFrameOrigin(snapped.origin)
+                    isApplyingMagnet = false
+                }
+            }
+            persistStripFrame(moved.frame)
+        } else if moved === window {
+            let cur = moved.frame.origin
+            lastMainOrigin = cur
+            if magneticSnapEnabled && magneticGroupFollow && magneticDockEdge != nil,
+               let sw = stripWindow, sw.isVisible {
+                var target = NSPoint(x: cur.x + magneticDockOffset.x, y: cur.y + magneticDockOffset.y)
+                target.x = max(sf.minX + 4, min(sf.maxX - sw.frame.width - 4, target.x))
+                target.y = max(sf.minY + 4, min(sf.maxY - sw.frame.height - 4, target.y))
+                isApplyingMagnet = true
+                sw.setFrameOrigin(target)
+                isApplyingMagnet = false
+                persistStripFrame(sw.frame)
+            }
+        } else if moved === settingsWindow && magneticSnapEnabled {
+            let mf: NSRect? = (window?.isVisible == true) ? window.frame : nil
+            let snapped = snapFrame(moved.frame, against: mf, screenFrame: sf)
+            if abs(snapped.origin.x - moved.frame.minX) >= 0.5 || abs(snapped.origin.y - moved.frame.minY) >= 0.5 {
+                isApplyingMagnet = true
+                moved.setFrameOrigin(snapped.origin)
+                isApplyingMagnet = false
+            }
+        }
+    }
+
     func windowDidResize(_ notification: Notification) { handleStripFrameChange(notification) }
 
     private func handleStripFrameChange(_ notification: Notification) {
