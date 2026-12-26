@@ -5,6 +5,22 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.19] — 2026-12-26 — Metering Window Overhaul, Individual Resizing, Crash Fixes & Instant Now Playing
+
+### Root-Cause Fixes (Crash Reports, Now Playing, Per-Module Bento Resizing & Compact Strip)
+- **Fixed Unexpected Quit Crashes (`SIGSEGV` + `SIGABRT`):**
+  - Replaced `window.performMiniaturize(nil)` with `window.miniaturize(nil)` inside `handleYellowMinimize()` — fixes the infinite recursion stack overflow crash (`FlatLineApp-2026-12-26-152009.ips` & `FlatLineApp-2026-12-25-194758.ips`) whenever minimizing with Metering closed or disabled.
+  - Added recursive `sanitizeForJSON()` + `JSONSerialization.isValidJSONObject()` guard inside `jsonLiteral()` — fixes the `NSJSONSerialization` `SIGABRT` crash (`FlatLineApp-2026-12-20-202541.ips`).
+- **Fixed Now Playing Detection (Dual-Layer Spotify & Apple Music + Timeout-Safe `osascript`):**
+  - Fixed the AppleScript `-2741` syntax error (`set st to ...` → `set isPlaying to ...`) that silently broke Spotify & Apple Music detection, switched scripts to `tell application id "<bundleId>"` wrapped in `with timeout of 1 seconds`, and moved execution to timeout-guarded `/usr/bin/osascript` (zero off-main-thread `NSAppleScript` hangs/crashes).
+  - Added instant `DistributedNotificationCenter` observers for `com.spotify.client.PlaybackStateChanged`, `com.apple.Music.playerInfo`, and `com.apple.iTunes.playerInfo` so streaming track changes update immediately without waiting on polls or Automation permission.
+- **Individual Per-Module Resizing (Fluid Neighbors) + Row Divider:** Restored per-module drag handles across **all 17 modules** in both Compact Strip and Workstation Bento modes (surrounding modules follow fluidly, double-click resets row/module width) and added a draggable horizontal `.strip-row-divider` seam alongside the center `✥` crosshair puck.
+- **Proportional Module Cards:** Fixed cramped/wonky proportions on **Correlation Phase**, **Translation Check Matrix**, **DSP HUD**, **STATS Loudness**, **Output Metering**, and **Quick Controls** so every card scales cleanly inside any cell aspect ratio (`H` and `V`).
+- **Compact Strip Default Size + Preset Width & Height Snap:** Tightened Compact Strip default size from `1040×110` to `760×80` and added per-preset width+height snapping (`Strip` `760×80`, `Mastering` `1020×360`, `Mixing` `980×340`, `Transient` `920×310`).
+- **Direct Minimize Button on Metering Window:** Added a dedicated `—` minimize/hide button (`#strip-minimize-btn`) directly in the Metering Window header bar.
+
+---
+
 ## [v1.3.18] — 2026-12-26 — 2D Bento Metering Grid, Crosshair Resizer, 4-Edge Magnetic Snapping, STATS Loudness Strip & Notch Space Fix
 
 ### Layout, Native Windowing, Metering & Now Playing Fixes

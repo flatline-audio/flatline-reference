@@ -213,7 +213,7 @@ function hydrateStaticDom() {
     $('spane-about').innerHTML = `
       <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div><div class="shortcut-grid">${shortcuts}</div>
       <div class="settings-group-lbl" style="margin-top:6px;">About</div>
-      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.18</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
+      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.19</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
   }
   if ($('strip-modules-scroll') && !$('strip-modules-scroll').childElementCount) {
     const wfShapeOpts = optHtml([['bipolar_hd', 'Bipolar HD'], ['dual_hd', 'Dual-Env HD'], ['silk_hd', 'Silk Core'], ['mastering_hd', 'Mastering'], ['multiband_hd', '3-Band HD'], ['crest_hd', 'Crest Dyn'], ['ms_overlay_hd', 'M/S Width'], ['sub_iso_hd', 'Sub Iso']], 'bipolar_hd');
@@ -224,18 +224,18 @@ function hydrateStaticDom() {
       modBox('spectrogram', 'strip-spec-box hidden', 'Live Scrolling Spectrogram · Alt+Scroll Contrast Floor · Instant Full-History Recolor', inner('strip-spectrogram-canvas', 'SPEC', '<button id="strip-spec-style-chip" class="strip-chip" type="button" title="Cycle 5 Spectrogram styles">HD</button><button id="strip-spec-link-chip" class="strip-chip" type="button" title="Link / Detach scroll speed to Waveform">Free</button><button id="strip-spec-color-chip" class="strip-chip" type="button" title="Cycle Spectrogram palette">Therm</button>'), 'Drag to resize Spectrogram'),
       modBox('macro_lufs', 'strip-macro-box hidden', 'Macro-Dynamics Short-Term LUFS + PSR Timeline & LRA (~45s)', inner('strip-macro-lufs-canvas', 'LUFS/PSR'), 'Drag to resize LUFS + PSR Timeline'),
       modBox('stereo_radar', 'strip-radar-box hidden', '3-Band Stereo Width & Sub-Phase Safety Radar', inner('strip-stereo-radar-canvas', '3-BAND', '<button id="strip-radar-mono-btn" class="strip-mono-mini-btn" type="button" title="Toggle Mono Check (⌃⌥M)">MONO</button>'), 'Drag to resize 3-Band Width Radar'),
-      modBox('translation', 'strip-translation-mod hidden', '1-Click Active DSP Translation Check Matrix', '<div class="strip-trans-grid"><button class="strip-trans-btn active" data-trans="flat" type="button">Flat</button><button class="strip-trans-btn" data-trans="ns10" type="button">NS-10</button><button class="strip-trans-btn" data-trans="car" type="button">Car</button><button class="strip-trans-btn" data-trans="phone" type="button">Phone</button><button class="strip-trans-btn" data-trans="club" type="button">Club</button><button class="strip-trans-btn" data-trans="airpods" type="button">AirPods</button></div>'),
+      modBox('translation', 'strip-translation-mod hidden', '1-Click Active DSP Translation Check Matrix', '<div class="strip-trans-grid"><button class="strip-trans-btn active" data-trans="flat" type="button">Flat</button><button class="strip-trans-btn" data-trans="ns10" type="button">NS-10</button><button class="strip-trans-btn" data-trans="car" type="button">Car</button><button class="strip-trans-btn" data-trans="phone" type="button">Phone</button><button class="strip-trans-btn" data-trans="club" type="button">Club</button><button class="strip-trans-btn" data-trans="airpods" type="button">AirPods</button></div>', 'Drag to resize Translation Check'),
       modBox('goniometer', 'strip-gonio-box hidden', '5-Mode Stereo Goniometer · Scroll to trim zoom · Double-click to reset', inner('strip-goniometer-canvas', '', '<button id="strip-gonio-mode-chip" class="strip-chip" type="button" title="Cycle 5 Goniometer modes">Phos</button><button id="strip-gonio-agc-chip" class="strip-chip active" type="button" title="Toggle LUFS-calibrated Auto-Gain">AGC</button>'), 'Drag to resize Stereo Goniometer'),
       modBox('pan_field', 'strip-pan-box hidden', 'Stereo Pan & Driver-Balance Field · Double-click to clear drift hold', inner('strip-pan-canvas', 'PAN', '<button id="strip-pan-hold-chip" class="strip-chip active" type="button" title="Toggle peak-drift hold line">Hold</button>'), 'Drag to resize Stereo Pan Field'),
       modBox('waveform', 'strip-wave-box hidden', 'Dual-Envelope & Spectral RGB Waveform · Alt+Scroll Visual Trim · Double-click reset', inner('strip-waveform-canvas', 'WAVE', `<select id="strip-wf-shape-sel" class="strip-chip strip-chip-select" title="Switch HD Waveform Mode">${wfShapeOpts}</select><button id="strip-wf-trim-dec" class="strip-chip" type="button">−</button><button id="strip-wf-trim-val" class="strip-chip" type="button">0dB</button><button id="strip-wf-trim-inc" class="strip-chip" type="button">+</button><button id="strip-wf-zoom-chip" class="strip-chip" type="button">3s</button><button id="strip-wf-ch-chip" class="strip-chip" type="button">L·R</button>`), 'Drag to resize Waveform'),
       modBox('impulse', 'strip-ir-box hidden', 'Impulse Response Debugger · Click to cycle Phase Engine', inner('strip-impulse-canvas', 'IR', '', ' style="cursor:pointer;"'), 'Drag to resize Impulse Response'),
       `<div id="strip-meter-mod" class="strip-mod strip-resizable strip-meter-group meter-is-vu" data-strip-mod="meter"><div id="strip-vu-wrap" class="strip-vu-canvas-box"><canvas id="strip-vu-canvas"></canvas></div><div id="strip-bars-wrap" class="strip-vert-canvas-box hidden"><canvas id="strip-vert-meter-canvas"></canvas></div><div id="strip-meter-ctrl-row" class="strip-meter-ctrl-row"><button id="strip-meter-tag" class="meter-mode-tag" type="button">VU+TP</button><button id="strip-lufs-base-chip" class="meter-mode-tag strip-base-tag" type="button">-14</button><button id="strip-meter-decay-chip" class="meter-mode-tag strip-base-tag" type="button" title="Cycle Meter Decay Speed (Fast / Norm / Slow)">Norm</button><button id="strip-clip-btn" class="clip-pill hidden" type="button">CLIP</button></div><div class="strip-mod-handle" data-resize-mod="meter" title="Drag to resize Output Meter · Double-click to reset"><span class="strip-size-badge"></span></div></div>`,
-      modBox('loudness', 'strip-loudness-block hidden', 'ITU-R BS.1770-4 LUFS · 4× dBTP · PLR · Live Threshold Strip · Click to cycle LUFS target baseline', '<div class="strip-loudness-stats"><div class="strip-stat"><span class="strip-stat-lbl">LUFS</span><span id="strip-lufs-val" class="mono strip-stat-val">-∞</span></div><div class="strip-stat"><span class="strip-stat-lbl">dBTP</span><span id="strip-tp-val" class="mono strip-stat-val">-∞</span></div><div class="strip-stat"><span class="strip-stat-lbl">PLR</span><span id="strip-plr-val" class="mono strip-stat-val">--</span></div></div><div class="strip-loudness-strip-box"><canvas id="strip-loudness-strip-canvas"></canvas></div><div class="strip-inline-bar"><button id="strip-decay-chip" class="strip-chip" type="button" title="Cycle Meter Decay Speed (Fast / Norm / Slow)">Norm</button></div>'),
-      modBox('corr', 'strip-corr-group', 'Pearson Stereo Phase Correlation (-1 out-of-phase to +1 mono)', '<div class="corr-track" style="width:48px;"><div class="corr-center"></div><div id="strip-corr-dot" class="corr-dot" style="left:100%"></div></div><span id="strip-corr-val" class="mono corr-val" style="min-width:34px;">+1.00</span>'),
-      modBox('controls', 'strip-controls-mod hidden', 'Quick Mix & Trim', '<div class="strip-mini-ctrl"><span class="strip-stat-lbl">MIX</span><input id="strip-mix-slider" class="slider-med strip-micro-slider" type="range" min="0" max="100" step="1" value="100" /><span id="strip-mix-val" class="mono strip-micro-val">100%</span></div><div class="strip-mini-ctrl"><span class="strip-stat-lbl">TRIM</span><input id="strip-trim-slider" class="slider-med strip-micro-slider" type="range" min="-12" max="12" step="0.1" value="0" /><span id="strip-trim-val" class="mono strip-micro-val">0.0</span></div>'),
-      modBox('ab_phase', 'strip-ab-mod hidden', 'Instant A/B & Phase Engine', '<button id="strip-ab-btn" class="btn strip-mini-pill" type="button">A</button><button id="strip-phase-btn" class="btn strip-mini-pill" type="button">NAT</button>'),
-      modBox('target', 'strip-target-mod hidden', 'Target / Simulation Quick Cycle', '<button id="strip-target-btn" class="btn strip-mini-pill strip-target-pill" type="button">Flat 0 dB</button>'),
-      modBox('dsp_hud', 'strip-dsp-hud hidden', 'Real-Time DSP & Latency Diagnostics', '<div class="strip-stat"><span class="strip-stat-lbl">LAT</span><span id="strip-hud-lat" class="mono strip-stat-val">2.7ms</span></div><div class="strip-stat"><span class="strip-stat-lbl">LOAD</span><span id="strip-hud-cpu" class="mono strip-stat-val">2.1%</span></div><div class="strip-stat"><span class="strip-stat-lbl">XRUN</span><span id="strip-hud-xrun" class="mono strip-stat-val">0</span></div><div class="strip-hud-spark"><canvas id="strip-hud-canvas"></canvas></div>'),
+      modBox('loudness', 'strip-loudness-block hidden', 'ITU-R BS.1770-4 LUFS · 4× dBTP · PLR · Live Threshold Strip · Click to cycle LUFS target baseline', '<div class="strip-loudness-stats"><div class="strip-stat"><span class="strip-stat-lbl">LUFS</span><span id="strip-lufs-val" class="mono strip-stat-val">-∞</span></div><div class="strip-stat"><span class="strip-stat-lbl">dBTP</span><span id="strip-tp-val" class="mono strip-stat-val">-∞</span></div><div class="strip-stat"><span class="strip-stat-lbl">PLR</span><span id="strip-plr-val" class="mono strip-stat-val">--</span></div></div><div class="strip-loudness-strip-box"><canvas id="strip-loudness-strip-canvas"></canvas></div><div class="strip-inline-bar"><button id="strip-decay-chip" class="strip-chip" type="button" title="Cycle Meter Decay Speed (Fast / Norm / Slow)">Norm</button></div>', 'Drag to resize Studio Loudness Block'),
+      modBox('corr', 'strip-corr-group', 'Pearson Stereo Phase Correlation (-1 out-of-phase to +1 mono)', '<span class="strip-canvas-tag">PHASE</span><div class="corr-track"><div class="corr-center"></div><div id="strip-corr-dot" class="corr-dot" style="left:100%"></div></div><span id="strip-corr-val" class="mono corr-val" style="min-width:34px;">+1.00</span>', 'Drag to resize Phase Correlation'),
+      modBox('controls', 'strip-controls-mod hidden', 'Quick Mix & Trim', '<div class="strip-mini-ctrl"><span class="strip-stat-lbl">MIX</span><input id="strip-mix-slider" class="slider-med strip-micro-slider" type="range" min="0" max="100" step="1" value="100" /><span id="strip-mix-val" class="mono strip-micro-val">100%</span></div><div class="strip-mini-ctrl"><span class="strip-stat-lbl">TRIM</span><input id="strip-trim-slider" class="slider-med strip-micro-slider" type="range" min="-12" max="12" step="0.1" value="0" /><span id="strip-trim-val" class="mono strip-micro-val">0.0</span></div>', 'Drag to resize Quick Controls'),
+      modBox('ab_phase', 'strip-ab-mod hidden', 'Instant A/B & Phase Engine', '<button id="strip-ab-btn" class="btn strip-mini-pill" type="button">A</button><button id="strip-phase-btn" class="btn strip-mini-pill" type="button">NAT</button>', 'Drag to resize A/B & Phase'),
+      modBox('target', 'strip-target-mod hidden', 'Target / Simulation Quick Cycle', '<button id="strip-target-btn" class="btn strip-mini-pill strip-target-pill" type="button">Flat 0 dB</button>', 'Drag to resize Target Switcher'),
+      modBox('dsp_hud', 'strip-dsp-hud hidden', 'Real-Time DSP & Latency Diagnostics', '<div class="strip-hud-stats"><div class="strip-stat"><span class="strip-stat-lbl">LAT</span><span id="strip-hud-lat" class="mono strip-stat-val">2.7ms</span></div><div class="strip-stat"><span class="strip-stat-lbl">LOAD</span><span id="strip-hud-cpu" class="mono strip-stat-val">2.1%</span></div><div class="strip-stat"><span class="strip-stat-lbl">XRUN</span><span id="strip-hud-xrun" class="mono strip-stat-val">0</span></div></div><div class="strip-hud-spark"><canvas id="strip-hud-canvas"></canvas></div>', 'Drag to resize DSP HUD'),
     ].join('');
   }
 }
@@ -265,11 +265,15 @@ const STRIP_MODULE_DEFS = [
   { id: 'target', cat: 'controls', name: 'Target / Simulation Quick Cycle', algo: '1-click cycle across Flat 0 dB, Harman, Warm, Bright & Simulated Headphone', defaultOn: false, stretch: false, minW: 96, idealW: 102, maxW: 102 },
 ];
 const STRIP_RESIZE_LIMITS = {
-  eq: { min: 100, def: 162, max: 640 }, rta: { min: 110, def: 170, max: 720 },
-  spectrogram: { min: 120, def: 180, max: 760 }, goniometer: { min: 72, def: 110, max: 460 },
-  pan_field: { min: 110, def: 160, max: 520 }, waveform: { min: 140, def: 260, max: 1600 },
-  impulse: { min: 110, def: 160, max: 520 }, meter: { min: 148, def: 176, max: 320 },
-  macro_lufs: { min: 160, def: 220, max: 760 }, stereo_radar: { min: 150, def: 186, max: 520 },
+  eq: { min: 88, def: 124, max: 640 }, rta: { min: 96, def: 132, max: 720 },
+  spectrogram: { min: 110, def: 170, max: 760 }, goniometer: { min: 72, def: 110, max: 460 },
+  pan_field: { min: 100, def: 150, max: 520 }, waveform: { min: 130, def: 240, max: 1600 },
+  impulse: { min: 100, def: 150, max: 520 }, meter: { min: 132, def: 158, max: 360 },
+  macro_lufs: { min: 140, def: 210, max: 760 }, stereo_radar: { min: 130, def: 176, max: 520 },
+  loudness: { min: 120, def: 168, max: 420 }, corr: { min: 78, def: 104, max: 320 },
+  translation: { min: 124, def: 176, max: 420 }, controls: { min: 132, def: 172, max: 420 },
+  ab_phase: { min: 76, def: 96, max: 240 }, target: { min: 86, def: 112, max: 280 },
+  dsp_hud: { min: 164, def: 220, max: 520 },
 };
 const TRANSLATION_PROFILES = {
   flat: { name: 'Flat 0 dB', filters: [] },
@@ -280,10 +284,10 @@ const TRANSLATION_PROFILES = {
   airpods: { name: 'AirPods Pro', filters: [{ type: 'low_shelf', freq: 75, gain: 2.2, q: 0.71 }, { type: 'bell', freq: 3000, gain: 1.8, q: 1.2 }, { type: 'high_shelf', freq: 11000, gain: -1.5, q: 0.71 }] },
 };
 const METERING_PRESETS = {
-  strip: { name: 'Compact Strip', height: 84, modules: { eq: true, rta: true, meter: true, corr: true } },
-  mastering: { name: 'Mastering Workstation', height: 348, modules: { waveform: true, spectrogram: true, macro_lufs: true, goniometer: true, stereo_radar: true, meter: true, loudness: true, corr: true, translation: true } },
-  mixing: { name: 'Mixing Workstation', height: 332, modules: { eq: true, rta: true, pan_field: true, stereo_radar: true, goniometer: true, meter: true, corr: true, controls: true, translation: true } },
-  transient: { name: 'Transient Lab', height: 304, modules: { waveform: true, spectrogram: true, impulse: true, rta: true, meter: true, dsp_hud: true } },
+  strip: { name: 'Compact Strip', width: 760, height: 80, modules: { eq: true, rta: true, meter: true, corr: true } },
+  mastering: { name: 'Mastering Workstation', width: 1020, height: 360, modules: { waveform: true, spectrogram: true, macro_lufs: true, goniometer: true, stereo_radar: true, meter: true, loudness: true, corr: true, translation: true } },
+  mixing: { name: 'Mixing Workstation', width: 980, height: 340, modules: { eq: true, rta: true, pan_field: true, stereo_radar: true, goniometer: true, meter: true, corr: true, controls: true, translation: true } },
+  transient: { name: 'Transient Lab', width: 920, height: 310, modules: { waveform: true, spectrogram: true, impulse: true, rta: true, meter: true, dsp_hud: true } },
 };
 const TYPE_LABELS = { bell: 'Bell', low_shelf: 'Low Shelf', high_shelf: 'High Shelf', low_cut: 'Low Cut', high_cut: 'High Cut', notch: 'Notch', band_pass: 'Band Pass', tilt: 'Tilt' };
 const TARGET_NAMES = { flat: 'Flat Reference (0 dB)', harman: 'Harman Target', warm: 'Warm Tilt (-1 dB/oct)', bright: 'Bright Check (+1 dB/oct)' };
@@ -314,7 +318,7 @@ const lsNum = (k, d) => Number(localStorage.getItem(k) ?? d);
 const lsJson = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const DEF_MOD_ON = Object.fromEntries(STRIP_MODULE_DEFS.map((m) => [m.id, m.defaultOn]));
 const DEF_MOD_COLS = { eq: 'spectral_pro', rta: 'spectral_pro', waveform: 'spectral_pro', spectrogram: 'thermal', goniometer: 'spectral_pro', pan_field: 'spectral_pro', meter: 'spectral_pro', loudness: 'spectral_pro', impulse: 'spectral_pro', corr: 'spectral_pro', dsp_hud: 'spectral_pro', macro_lufs: 'spectral_pro', stereo_radar: 'spectral_pro' };
-const DEF_WIDTHS = { eq: 162, rta: 170, spectrogram: 180, goniometer: 110, pan_field: 160, waveform: 220, impulse: 160, meter: 204, macro_lufs: 220, stereo_radar: 186 };
+const DEF_WIDTHS = { eq: 124, rta: 132, spectrogram: 170, goniometer: 110, pan_field: 150, waveform: 240, impulse: 150, meter: 158, macro_lufs: 210, stereo_radar: 176, loudness: 168, corr: 86, translation: 176, controls: 172, ab_phase: 96, target: 112, dsp_hud: 220 };
 const DEF_CUST_COLS = { low: '#f43f5e', mid: '#a855f7', high: '#38bdf8', peak: '#fde047' };
 
 // Declarative registry documenting all 45 localStorage keys
@@ -340,6 +344,7 @@ const PREFS = {
   notchReplaceVolOsd: 'flatline_notch_replace_vol_osd_v1',
   notchSpaceMode: 'flatline_notch_space_mode_v1',
   meteringSplit: 'flatline_metering_split_v1',
+  bentoWeights: 'flatline_bento_weights_v1',
   customPresets: 'flatline_metering_custom_presets_v1',
   meterDecay: 'flatline_meter_decay_v1',
   magneticSnap: 'flatline_magnetic_snap_v1',
@@ -409,6 +414,7 @@ const state = {
   notchReplaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false),
   notchSpaceMode: lsGet(PREFS.notchSpaceMode, 'flatline_only'),
   meteringSplit: lsJson(PREFS.meteringSplit, { col: 54, row: 58 }),
+  bentoWeights: lsJson(PREFS.bentoWeights, {}),
   customPresets: (() => { try { const a = JSON.parse(localStorage.getItem(PREFS.customPresets) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } })(),
   meterDecay: lsGet(PREFS.meterDecay, 'normal'),
   magneticSnap: lsBool(PREFS.magneticSnap, true),
@@ -1262,7 +1268,7 @@ function applyMeteringPreset(presetId, announce = true) {
   state.meteringPreset = presetId;
   localStorage.setItem(PREFS.meteringPreset, presetId);
   Object.keys(state.stripModules).forEach((k) => { state.stripModules[k] = !!preset.modules[k]; });
-  state.stripHeight = Math.max(68, Math.min(640, Number(preset.height) || 84));
+  state.stripHeight = Math.max(68, Math.min(640, Number(preset.height) || 80));
   if (Array.isArray(preset.order) && preset.order.length) {
     state.stripModuleOrder = [...preset.order];
     localStorage.setItem(PREFS.stripOrder, JSON.stringify(state.stripModuleOrder));
@@ -1271,8 +1277,10 @@ function applyMeteringPreset(presetId, announce = true) {
     state.meteringSplit = { col: Math.max(25, Math.min(75, preset.split.col)), row: Math.max(25, Math.min(75, preset.split.row)) };
     localStorage.setItem(PREFS.meteringSplit, JSON.stringify(state.meteringSplit));
   }
+  state.bentoWeights = (preset.bentoWeights && typeof preset.bentoWeights === 'object') ? { ...preset.bentoWeights } : {};
+  localStorage.setItem(PREFS.bentoWeights, JSON.stringify(state.bentoWeights));
   renderPresetSelectorOptions();
-  applyStripModulesLayout(true, true);
+  applyStripModulesLayout(true, true, preset.width || null);
   syncStripInlineChips();
   if (announce) showToast(`Metering Preset: ${preset.name}`);
 }
@@ -1301,21 +1309,30 @@ function getOrderedModIds() {
   return [...ord, ...rest];
 }
 
+function getBentoBaseWeight(id) {
+  const userMul = Math.max(0.35, Math.min(3.5, Number(state.bentoWeights?.[id]) || 1.0));
+  return (BENTO_COMPACT_MODS.has(id) ? 0.78 : 1.15) * userMul;
+}
+
 function buildRowTemplate(rowMods, colPct) {
   const n = rowMods.length;
   if (n <= 1) return '1fr';
+  const weights = rowMods.map((id) => getBentoBaseWeight(id));
+  const hasCustomWeights = rowMods.some((id) => state.bentoWeights && typeof state.bentoWeights[id] === 'number');
+  if (hasCustomWeights) {
+    const sum = weights.reduce((a, b) => a + b, 0) || 1;
+    return weights.map((w) => `${((w / sum) * 100).toFixed(2)}fr`).join(' ');
+  }
   const c = Math.max(25, Math.min(75, Number(colPct) || 54));
-  if (n === 2) return `${c.toFixed(1)}fr ${(100 - c).toFixed(1)}fr`;
+  if (n === 2) return `${(c * weights[0]).toFixed(1)}fr ${((100 - c) * weights[1]).toFixed(1)}fr`;
   const pivot = Math.ceil(n / 2);
-  const leftMods = rowMods.slice(0, pivot), rightMods = rowMods.slice(pivot);
-  const weightOf = (id) => BENTO_COMPACT_MODS.has(id) ? 0.72 : 1.15;
-  const lSum = leftMods.reduce((a, id) => a + weightOf(id), 0) || 1;
-  const rSum = rightMods.reduce((a, id) => a + weightOf(id), 0) || 1;
-  const tracks = [
-    ...leftMods.map((id) => `${((c * weightOf(id)) / lSum).toFixed(2)}fr`),
-    ...rightMods.map((id) => `${(((100 - c) * weightOf(id)) / rSum).toFixed(2)}fr`),
-  ];
-  return tracks.join(' ');
+  const leftW = weights.slice(0, pivot), rightW = weights.slice(pivot);
+  const lSum = leftW.reduce((a, b) => a + b, 0) || 1;
+  const rSum = rightW.reduce((a, b) => a + b, 0) || 1;
+  return [
+    ...leftW.map((w) => `${((c * w) / lSum).toFixed(2)}fr`),
+    ...rightW.map((w) => `${(((100 - c) * w) / rSum).toFixed(2)}fr`),
+  ].join(' ');
 }
 
 function positionCenterPuck(show) {
@@ -1351,9 +1368,52 @@ function layoutWorkstationBento(scroller, modMap) {
   const hiddenIds = orderedIds.filter((id) => !state.stripModules[id] && modMap.has(id));
 
   let topRow = scroller.querySelector(':scope > .strip-bento-row.is-top');
+  let rowDiv = scroller.querySelector(':scope > .strip-row-divider');
   let botRow = scroller.querySelector(':scope > .strip-bento-row.is-bot');
   if (!topRow) { topRow = document.createElement('div'); topRow.className = 'strip-bento-row is-top'; scroller.appendChild(topRow); }
+  if (!rowDiv) {
+    rowDiv = document.createElement('div'); rowDiv.className = 'strip-row-divider';
+    rowDiv.title = 'Drag vertically to resize row heights · Double-click to reset';
+    scroller.appendChild(rowDiv);
+    let rDrag = null, rRaf = 0;
+    rowDiv.addEventListener('dblclick', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      state.meteringSplit.row = 58;
+      localStorage.setItem(PREFS.meteringSplit, JSON.stringify(state.meteringSplit));
+      applyStripModulesLayout(false, false);
+      showToast('Row Split Reset (58%)');
+    });
+    rowDiv.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      rDrag = { sr: scroller.getBoundingClientRect() };
+      rowDiv.classList.add('dragging');
+      rowDiv.setPointerCapture?.(e.pointerId);
+    });
+    rowDiv.addEventListener('pointermove', (e) => {
+      if (!rDrag) return;
+      const pct = Math.max(25, Math.min(75, Math.round(((e.clientY - rDrag.sr.top) / Math.max(1, rDrag.sr.height)) * 100)));
+      if (rRaf) return;
+      rRaf = requestAnimationFrame(() => {
+        rRaf = 0; if (!rDrag) return;
+        state.meteringSplit.row = pct;
+        topRow.style.flex = `${pct} 1 0%`;
+        botRow.style.flex = `${100 - pct} 1 0%`;
+        positionCenterPuck(true);
+        updateStripModuleOrientations();
+        resizeAllStripCanvases();
+      });
+    });
+    const endR = () => {
+      if (!rDrag) return;
+      rDrag = null; rowDiv.classList.remove('dragging');
+      localStorage.setItem(PREFS.meteringSplit, JSON.stringify(state.meteringSplit));
+    };
+    rowDiv.addEventListener('pointerup', endR);
+    rowDiv.addEventListener('pointercancel', endR);
+  }
   if (!botRow) { botRow = document.createElement('div'); botRow.className = 'strip-bento-row is-bot'; scroller.appendChild(botRow); }
+  scroller.insertBefore(rowDiv, botRow);
 
   let topIds = [], botIds = [];
   if (visibleIds.length <= 1) {
@@ -1377,13 +1437,14 @@ function layoutWorkstationBento(scroller, modMap) {
   topRow.style.display = topIds.length ? 'grid' : 'none';
   topRow.style.flex = hasBot ? `${rowPct} 1 0%` : '1 1 0%';
   topRow.style.gridTemplateColumns = buildRowTemplate(topIds, colPct);
+  rowDiv.style.display = (hasBot && topIds.length > 0) ? 'flex' : 'none';
   botRow.style.display = hasBot ? 'grid' : 'none';
   botRow.style.flex = `${100 - rowPct} 1 0%`;
   botRow.style.gridTemplateColumns = buildRowTemplate(botIds, colPct);
   positionCenterPuck(hasBot && topIds.length > 0);
 }
 
-function applyStripModulesLayout(resizeWindow = false, animate = false) {
+function applyStripModulesLayout(resizeWindow = false, animate = false, idealWidth = null) {
   updateWorkstationMorphClass();
   const wsMode = isWorkstationMode();
   const scroller = $('strip-modules-scroll');
@@ -1400,6 +1461,7 @@ function applyStripModulesLayout(resizeWindow = false, animate = false) {
     if (wsMode) {
       layoutWorkstationBento(scroller, modMap);
     } else {
+      scroller.querySelectorAll(':scope > .strip-row-divider').forEach((d) => d.remove());
       scroller.querySelectorAll(':scope > .strip-bento-row').forEach((r) => {
         while (r.firstChild) scroller.appendChild(r.firstChild);
         r.remove();
@@ -1409,7 +1471,7 @@ function applyStripModulesLayout(resizeWindow = false, animate = false) {
         const el = modMap.get(m.id);
         if (!el || !state.stripModules[m.id] || !STRIP_RESIZE_LIMITS[m.id]) continue;
         const lim = STRIP_RESIZE_LIMITS[m.id], w = Math.max(lim.min, Math.min(lim.max, state.stripWidths[m.id] || lim.def));
-        if (m.stretch) { el.style.flex = `${Math.max(0.6, +(w / 140).toFixed(2))} 0 ${Math.round(w)}px`; el.style.width = 'auto'; el.style.minWidth = `${lim.min}px`; }
+        if (m.stretch) { el.style.flex = `${Math.max(0.6, +(w / 140).toFixed(2))} 1 ${Math.round(w)}px`; el.style.width = 'auto'; el.style.minWidth = `${lim.min}px`; }
         else { el.style.width = `${Math.round(w)}px`; el.style.flex = `0 0 ${Math.round(w)}px`; }
       }
       positionCenterPuck(false);
@@ -1419,7 +1481,11 @@ function applyStripModulesLayout(resizeWindow = false, animate = false) {
   syncParentDependencies();
   localStorage.setItem(PREFS.stripModules, JSON.stringify(state.stripModules));
   saveStripLayout();
-  if (resizeWindow && state.stripMode) postNativeWindow({ action: 'updateStripLayout', idealHeight: Math.round(state.stripHeight), resizeWindow: true, animate });
+  if (resizeWindow && state.stripMode) {
+    const payload = { action: 'updateStripLayout', idealHeight: Math.round(state.stripHeight), resizeWindow: true, animate };
+    if (idealWidth && isFinite(idealWidth)) { payload.idealWidth = Math.round(idealWidth); payload.resizeWidth = true; }
+    postNativeWindow(payload);
+  }
   requestAnimationFrame(() => {
     updateStripModuleOrientations();
     if (wsMode) positionCenterPuck(!!scroller?.querySelector(':scope > .strip-bento-row.is-bot')?.childElementCount);
@@ -2451,14 +2517,107 @@ function bindAllEvents() {
     e.preventDefault(); e.stopPropagation(); applyWaveformSettings({ trimDb: state.wfTrimDb + (e.deltaY < 0 ? 1 : -1) }, false);
   }, { passive: false });
 
-  // Strip resize handles + ResizeObserver
+  // Strip & Bento per-module resize handles (surrounding modules follow fluidly)
   document.querySelectorAll('.strip-mod-handle').forEach((h) => {
     const modId = h.dataset.resizeMod, lim = STRIP_RESIZE_LIMITS[modId]; if (!lim) return;
-    bindDragResize(h, { axis: 'x', getStart: () => state.stripWidths[modId] || lim.def, min: lim.min, max: lim.max, badge: h.querySelector('.strip-size-badge'), onUpdate: (w) => { state.stripWidths[modId] = w; applyStripModulesLayout(false, false); } });
-    h.addEventListener('dblclick', (e) => { e.stopPropagation(); state.stripWidths[modId] = lim.def; applyStripModulesLayout(false, false); showToast(`Reset ${modId.toUpperCase()} width to ${lim.def} px`); });
+    const badge = h.querySelector('.strip-size-badge');
+    let drag = null, raf = 0;
+    h.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      h.classList.add('dragging');
+      h.setPointerCapture?.(e.pointerId);
+      const modEl = h.closest('.strip-mod');
+      if (isWorkstationMode() && modEl?.parentElement?.classList.contains('strip-bento-row')) {
+        const row = modEl.parentElement;
+        const kids = Array.from(row.children);
+        const idx = kids.indexOf(modEl);
+        const nextEl = kids[idx + 1];
+        if (!nextEl) { h.classList.remove('dragging'); return; }
+        const nextId = nextEl.dataset.stripMod;
+        const w1Start = modEl.getBoundingClientRect().width;
+        const w2Start = nextEl.getBoundingClientRect().width;
+        const rowIds = kids.map((c) => c.dataset.stripMod);
+        const rowW = Math.max(1, row.getBoundingClientRect().width);
+        const curWeights = kids.map((c) => Math.max(0.35, (c.getBoundingClientRect().width / rowW) * rowIds.length));
+        drag = { mode: 'bento', sx: e.clientX, row, rowIds, idx, modId, nextId, w1Start, w2Start, pairPx: w1Start + w2Start, pairW: curWeights[idx] + curWeights[idx + 1], curWeights };
+      } else {
+        const startW = state.stripWidths[modId] || lim.def;
+        const siblings = Array.from(modEl?.parentElement?.children || []).filter((c) => c.classList?.contains('strip-mod') && !c.classList.contains('hidden'));
+        const nextEl = siblings[siblings.indexOf(modEl) + 1];
+        const nextId = nextEl?.dataset?.stripMod || null;
+        const nextStart = nextId ? (state.stripWidths[nextId] || STRIP_RESIZE_LIMITS[nextId]?.def || 120) : 0;
+        drag = { mode: 'strip', sx: e.clientX, startW, nextId, nextStart };
+      }
+    });
+    h.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.sx;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0; if (!drag) return;
+        if (drag.mode === 'bento') {
+          const minPx = 76;
+          const nw1 = Math.max(minPx, Math.min(drag.pairPx - minPx, drag.w1Start + dx));
+          const frac1 = nw1 / Math.max(1, drag.pairPx);
+          drag.curWeights[drag.idx] = Math.max(0.35, drag.pairW * frac1);
+          drag.curWeights[drag.idx + 1] = Math.max(0.35, drag.pairW * (1 - frac1));
+          const sum = drag.curWeights.reduce((a, b) => a + b, 0) || 1;
+          drag.row.style.gridTemplateColumns = drag.curWeights.map((w) => `${((w / sum) * 100).toFixed(2)}fr`).join(' ');
+          if (badge) badge.textContent = `${Math.round(nw1)}px`;
+          updateStripModuleOrientations();
+          resizeAllStripCanvases();
+        } else {
+          const nw = Math.round(Math.max(lim.min, Math.min(lim.max, drag.startW + dx)));
+          const delta = nw - drag.startW;
+          state.stripWidths[modId] = nw;
+          if (drag.nextId && STRIP_RESIZE_LIMITS[drag.nextId]) {
+            const nl = STRIP_RESIZE_LIMITS[drag.nextId];
+            state.stripWidths[drag.nextId] = Math.round(Math.max(nl.min, Math.min(nl.max, drag.nextStart - delta)));
+          }
+          if (badge) badge.textContent = `${nw}px`;
+          applyStripModulesLayout(false, false);
+        }
+      });
+    });
+    const endDrag = () => {
+      if (!drag) return;
+      h.classList.remove('dragging');
+      if (drag.mode === 'bento') {
+        const nextWeights = { ...(state.bentoWeights || {}) };
+        drag.rowIds.forEach((id, i) => {
+          const base = BENTO_COMPACT_MODS.has(id) ? 0.78 : 1.15;
+          nextWeights[id] = +(drag.curWeights[i] / base).toFixed(3);
+        });
+        state.bentoWeights = nextWeights;
+        localStorage.setItem(PREFS.bentoWeights, JSON.stringify(state.bentoWeights));
+      } else {
+        saveStripLayout();
+      }
+      drag = null;
+    };
+    h.addEventListener('pointerup', endDrag);
+    h.addEventListener('pointercancel', endDrag);
+    h.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      if (isWorkstationMode()) {
+        const row = h.closest('.strip-bento-row');
+        if (row) {
+          Array.from(row.children).forEach((c) => { delete state.bentoWeights[c.dataset.stripMod]; });
+          localStorage.setItem(PREFS.bentoWeights, JSON.stringify(state.bentoWeights));
+          applyStripModulesLayout(false, false);
+          showToast('Reset row module widths');
+        }
+      } else {
+        state.stripWidths[modId] = lim.def;
+        applyStripModulesLayout(false, false);
+        showToast(`Reset ${modId.toUpperCase()} width to ${lim.def} px`);
+      }
+    });
   });
   bindDragResize($('strip-height-handle'), { axis: 'y', getStart: () => state.stripHeight, min: 68, max: 640, badge: $('strip-height-badge'), onUpdate: (nh) => { state.stripHeight = nh; applyStripModulesLayout(true, false); } });
-  on('strip-height-handle', 'dblclick', (e) => { e.stopPropagation(); state.stripHeight = state.stripHeight > 180 ? 84 : 340; applyStripModulesLayout(true, true); showToast(state.stripHeight > 180 ? 'Morphed to Metering Workstation' : 'Morphed to Compact Strip'); });
+  on('strip-height-handle', 'dblclick', (e) => { e.stopPropagation(); const toWs = state.stripHeight <= 180; state.stripHeight = toWs ? 340 : 80; applyStripModulesLayout(true, true, toWs ? 980 : 760); showToast(toWs ? 'Morphed to Metering Workstation' : 'Morphed to Compact Strip'); });
+  on('strip-minimize-btn', 'click', (e) => { e.stopPropagation(); postNativeWindow({ action: 'minimizeStripWindow' }); if (!window.__FLATLINE_NATIVE_MACOS__) applyStripWindow(false); });
   on('strip-preset-sel', 'change', (e) => applyMeteringPreset(e.target.value, true));
   on('strip-save-preset-btn', 'click', (e) => {
     e.stopPropagation();
@@ -2476,9 +2635,10 @@ function bindAllEvents() {
     if (!raw) { $('strip-custom-preset-name')?.focus(); return; }
     const id = `custom_${Date.now()}`;
     state.customPresets.push({
-      id, name: raw, height: Math.round(state.stripHeight),
+      id, name: raw, width: Math.round(window.innerWidth || 960), height: Math.round(state.stripHeight),
       modules: { ...state.stripModules }, order: getOrderedModIds(),
       split: { col: Number(state.meteringSplit.col) || 54, row: Number(state.meteringSplit.row) || 58 },
+      bentoWeights: { ...(state.bentoWeights || {}) },
     });
     localStorage.setItem(PREFS.customPresets, JSON.stringify(state.customPresets));
     state.meteringPreset = id;
@@ -2515,7 +2675,9 @@ function bindAllEvents() {
     centerPuck.addEventListener('dblclick', (e) => {
       e.preventDefault(); e.stopPropagation();
       state.meteringSplit = { col: 54, row: 58 };
+      state.bentoWeights = {};
       localStorage.setItem(PREFS.meteringSplit, JSON.stringify(state.meteringSplit));
+      localStorage.setItem(PREFS.bentoWeights, '{}');
       applyStripModulesLayout(false, false);
       showToast('Bento Split Reset (54% / 58%)');
     });
@@ -2550,6 +2712,7 @@ function bindAllEvents() {
         if (tRow && bRow) {
           tRow.style.flex = `${puckDrag.row} 1 0%`;
           bRow.style.flex = `${100 - puckDrag.row} 1 0%`;
+          state.bentoWeights = {};
           const tIds = Array.from(tRow.children).map((c) => c.dataset.stripMod);
           const bIds = Array.from(bRow.children).map((c) => c.dataset.stripMod);
           tRow.style.gridTemplateColumns = buildRowTemplate(tIds, puckDrag.col);
@@ -2565,6 +2728,7 @@ function bindAllEvents() {
       centerPuck.classList.remove('dragging');
       showGuides(false);
       localStorage.setItem(PREFS.meteringSplit, JSON.stringify(state.meteringSplit));
+      localStorage.setItem(PREFS.bentoWeights, JSON.stringify(state.bentoWeights));
       updateStripModuleOrientations();
       resizeAllStripCanvases();
     };
@@ -3224,6 +3388,7 @@ async function init() {
       else if (ev.key.startsWith('flatline_notch_')) applyNotchSettings({ enabled: lsBool(PREFS.notchEnabled, false), idleMode: lsGet(PREFS.notchIdle, 'ears'), rightIdle: lsGet(PREFS.notchRightIdle, 'status_dot'), trigger: lsGet(PREFS.notchTrigger, 'hover'), contentMode: lsGet(PREFS.notchContentMode, 'both'), spaceMode: lsGet(PREFS.notchSpaceMode, 'flatline_only'), module: lsGet(PREFS.notchMod, 'waveform'), idleWidth: lsNum(PREFS.notchIdleW, 348), expWidth: lsNum(PREFS.notchExpW, 484), expHeight: lsNum(PREFS.notchExpH, 208), replaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false) }, false, false);
       else if (ev.key === PREFS.meterDecay) applyMeterDecay(lsGet(PREFS.meterDecay, 'normal'), false);
       else if (ev.key === PREFS.meteringSplit) { state.meteringSplit = lsJson(PREFS.meteringSplit, { col: 54, row: 58 }); applyStripModulesLayout(false, false); }
+      else if (ev.key === PREFS.bentoWeights) { state.bentoWeights = lsJson(PREFS.bentoWeights, {}); applyStripModulesLayout(false, false); }
       else if (ev.key === PREFS.customPresets) { try { const a = JSON.parse(localStorage.getItem(PREFS.customPresets) || '[]'); state.customPresets = Array.isArray(a) ? a : []; } catch { state.customPresets = []; } renderPresetSelectorOptions(); syncStripInlineChips(); }
       else if (ev.key === PREFS.magneticSnap || ev.key === PREFS.magneticFollow) applyMagneticSettings({ snap: lsBool(PREFS.magneticSnap, true), follow: lsBool(PREFS.magneticFollow, true) }, false);
       else if (ev.key === PREFS.gonioMode) { state.stripGonioMode = lsGet(PREFS.gonioMode, 'classic'); syncStripInlineChips(); }

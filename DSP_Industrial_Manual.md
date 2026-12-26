@@ -2,7 +2,7 @@
 
 > **Document Classification:** Technical Reference, System Architecture & Operator Manual  
 > **System Under Documentation:** FlatLine Pro (`com.flatlinereference.studio`)  
-> **Release Baseline:** `v1.3.18` (2D Bento Metering Grid, Crosshair Resizer, 4-Edge Magnetic Windows, Loudness Strip & Notch Space Fix)  
+> **Release Baseline:** `v1.3.19` (Metering Window Overhaul, Per-Module Bento Resizing, Crash Fixes & Instant Now Playing)  
 > **Effective Date:** 2026-12-26
 
 ---
@@ -31,8 +31,8 @@
 | **System Name** | FlatLine Pro |
 | **Bundle Identifier** | `com.flatlinereference.studio` |
 | **Package Identifier** | `com.flatlinereference.studio.pkg` |
-| **Software Version** | `1.3.18` (`CFBundleShortVersionString` / `CFBundleVersion`) |
-| **Source Commit / Tag** | `v1.3.18` |
+| **Software Version** | `1.3.19` (`CFBundleShortVersionString` / `CFBundleVersion`) |
+| **Source Commit / Tag** | `v1.3.19` |
 | **Target Platform** | macOS 14.2+ (`arm64-apple-macosx14.2`, Apple Silicon) + Chromium/WebKit Browser |
 | **Release Date** | 2026-12-26 |
 | **Repository** | `https://github.com/flatline-audio/flatline-reference` |
@@ -642,7 +642,8 @@ Renamed from *Strip Window* to **Metering Window** (`v1.3.17`) with a new **Mini
 | `flatline_fft_peak_hold` | `true` | `flatline_fft_peak_mode` | `'decay'` |
 | `flatline_notch_space_mode_v1` | `'flatline_only'` | `flatline_metering_split_v1` | `{"col":54,"row":58}` |
 | `flatline_metering_custom_presets_v1` | `[]` | `flatline_meter_decay_v1` | `'normal'` |
-| `flatline_magnetic_snap_v1` | `true` | `flatline_magnetic_follow_v1` | `true` |
+| `flatline_bento_weights_v1` | `{}` | `flatline_magnetic_snap_v1` | `true` |
+| `flatline_magnetic_follow_v1` | `true` | | |
 | `flatline_session_v1` | active session JSON | | |
 
 ---
@@ -755,7 +756,8 @@ Base URL: `http://127.0.0.1:8765` (native macOS fallback ports: `18765–18790`)
 | `setStripMode` | `enabled, alwaysOnTop` | Shows/hides single-Space Metering Window (destroys WebView on close). |
 | `setAlwaysOnTop` | `enabled: bool` | Switches Metering Window level `.floating` vs `.normal`. |
 | `setMinimizeToStrip` | `enabled: bool` | Hooks yellow minimize button to morph Main → Metering Window (respects `stripExplicitlyClosed`). |
-| `updateStripLayout` | `idealHeight, resizeWindow, animate` | Clamps & updates Metering Window height (`68–720 px`), preserving top edge. |
+| `updateStripLayout` | `idealWidth?, idealHeight, resizeWidth?, resizeWindow, animate` | Clamps & updates Metering Window width and height (`460–screen × 68–720 px`). |
+| `minimizeStripWindow` | — | Minimizes / hides the Metering Window directly from its header bar. |
 | `showCustomStripMenu` | `payload: obj` | Opens dual-pane floating `NSPanel` Strip menu (`468×296`). |
 | `closeCustomStripMenu` | — | Dismisses floating menu panel & removes event monitors. |
 | `stripMenuSelect` | `kind, id, keepOpen` | Dispatches selection via `window.__onNativePopupSelect`. |

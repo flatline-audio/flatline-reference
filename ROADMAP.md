@@ -106,6 +106,17 @@
 
 ---
 
+## Shipped in v1.3.19 (Metering Window Overhaul, Individual Resizing, Crash Fixes & Instant Now Playing)
+
+1. **[x] Shipped in v1.3.19 — Fixed Unexpected Quit Crashes (`SIGSEGV` + `SIGABRT`):** `window.miniaturize(nil)` eliminates infinite recursion in `handleYellowMinimize()`, and `sanitizeForJSON()` eliminates `NSJSONSerialization` aborts.
+2. **[x] Shipped in v1.3.19 — Dual-Layer Now Playing Engine (Spotify & Apple Music + Timeout-Safe `osascript`):** Fixed the `-2741` AppleScript syntax error (`st` → `isPlaying`), added `DistributedNotificationCenter` instant push listeners, and moved AppleScript calls to timeout-guarded `/usr/bin/osascript` (`tell application id`).
+3. **[x] Shipped in v1.3.19 — Individual Per-Module Resizing + Row Divider:** Restored drag handles across all 17 modules in both Strip and Bento Workstation modes (with fluid neighboring compensation) plus a draggable `.strip-row-divider`.
+4. **[x] Shipped in v1.3.19 — Proportional Module Cards:** Fixed scaling on Correlation Phase, Translation Check Matrix, DSP HUD, STATS Loudness, Output Metering, and Quick Controls across `H` and `V` cells.
+5. **[x] Shipped in v1.3.19 — Compact Strip Start Size & Preset Width/Height Snap:** Default Strip starts compact (`760×80`) and presets snap both width and height cleanly.
+6. **[x] Shipped in v1.3.19 — Metering Window Minimize Button:** Added `#strip-minimize-btn` (`—`) directly in the Metering Window header bar.
+
+---
+
 ## Shipped in v1.3.18 (Smart Bento Grid, Crosshair Resizer, 4-Edge Magnetic Windows, Loudness Strip & Notch Space Fix)
 
 1. **[x] Shipped in v1.3.18 — Fix Notch UI Behavior During Desktop Space Switching:**

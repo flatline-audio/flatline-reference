@@ -124,8 +124,13 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var volOsdRetryCount = 0
     private var serverProcess: Process?
     private var port = 8765
-    private var appVersion = "1.3.18"
+    private var appVersion = "1.3.19"
     private var stripExplicitlyClosed = false
+    private var distributedNowPlaying: [String: Any]?
+    private var spotifyDistObserver: NSObjectProtocol?
+    private var musicDistObserver: NSObjectProtocol?
+    private var itunesDistObserver: NSObjectProtocol?
+    private var nowPlayingPollInFlight = false
     private var magneticSnapEnabled = true
     private var magneticGroupFollow = true
     private var isApplyingMagnet = false
@@ -292,6 +297,16 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         ) { [weak self] _ in
             self?.handleActiveSpaceChanged()
         }
+        let dnc = DistributedNotificationCenter.default()
+        spotifyDistObserver = dnc.addObserver(forName: Notification.Name("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main) { [weak self] note in
+            self?.handleDistributedMediaNotification(note)
+        }
+        musicDistObserver = dnc.addObserver(forName: Notification.Name("com.apple.Music.playerInfo"), object: nil, queue: .main) { [weak self] note in
+            self?.handleDistributedMediaNotification(note)
+        }
+        itunesDistObserver = dnc.addObserver(forName: Notification.Name("com.apple.iTunes.playerInfo"), object: nil, queue: .main) { [weak self] note in
+            self?.handleDistributedMediaNotification(note)
+        }
         startSystemVolumeMonitor()
         setupGlobalHotkeys()
         startBackendAndLoad()
@@ -402,6 +417,11 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
             spaceChangeObserver = nil
         }
+        let dnc = DistributedNotificationCenter.default()
+        for obs in [spotifyDistObserver, musicDistObserver, itunesDistObserver].compactMap({ $0 }) {
+            dnc.removeObserver(obs)
+        }
+        spotifyDistObserver = nil; musicDistObserver = nil; itunesDistObserver = nil
         stopVolumeKeyTap()
         stopSystemVolumeMonitor()
         // Cleanly stop any active CoreAudio Process Tap so macOS coreaudiod never stays muted
@@ -861,7 +881,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             syncMainWindowState(false)
             if !isStripMode { setStripWindowVisible(true) }
         } else {
-            window.performMiniaturize(nil)
+            // Use miniaturize(_:) directly — performMiniaturize(_:) clicks the button and recurses infinitely!
+            window.miniaturize(nil)
         }
     }
 
@@ -1037,7 +1058,11 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             case "updateStripLayout":
                 guard self.isStripMode, let sw = self.stripWindow, (body["resizeWindow"] as? Bool) == true else { return }
                 let idealH = CGFloat((body["idealHeight"] as? Double) ?? Double(sw.frame.height))
-                self.updateStripHeightOnly(idealH: idealH, animate: (body["animate"] as? Bool) ?? false)
+                let idealW: CGFloat? = ((body["resizeWidth"] as? Bool) == true) ? (body["idealWidth"] as? Double).map { CGFloat($0) } : nil
+                self.updateStripFrame(idealW: idealW, idealH: idealH, animate: (body["animate"] as? Bool) ?? false)
+
+            case "minimizeStripWindow":
+                self.setStripWindowVisible(false)
 
             case "showCustomStripMenu":
                 if let payload = body["payload"] as? [String: Any] { self.showCustomStripMenuPanel(payload: payload) }
@@ -1428,16 +1453,77 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 uri = resizedArtworkDataURI(from: img)
             }
         } else if artHint == "music_art" {
-            var err: NSDictionary?
-            let script = "tell application \"Music\" to if (count of artworks of current track) > 0 then return raw data of artwork 1 of current track"
-            if let desc = NSAppleScript(source: script)?.executeAndReturnError(&err),
-               let img = NSImage(data: desc.data) {
-                uri = resizedArtworkDataURI(from: img)
+            let script = """
+            with timeout of 2 seconds
+              tell application id "com.apple.Music"
+                if (count of artworks of current track) > 0 then
+                  set artObj to artwork 1 of current track
+                  set d to raw data of artObj
+                  return d
+                end if
+              end tell
+            end timeout
+            """
+            let artWork = {
+                var err: NSDictionary?
+                if let desc = NSAppleScript(source: script)?.executeAndReturnError(&err),
+                   let img = NSImage(data: desc.data) {
+                    uri = self.resizedArtworkDataURI(from: img)
+                }
             }
+            if Thread.isMainThread { artWork() }
+            else { DispatchQueue.main.sync { artWork() } }
         }
         cachedArtworkKey = key
         cachedArtworkDataURI = uri
         return uri
+    }
+
+    private func handleDistributedMediaNotification(_ note: Notification) {
+        let info = note.userInfo ?? [:]
+        let isSpotify = note.name.rawValue.contains("spotify")
+        let appName = isSpotify ? "Spotify" : "Apple Music"
+        let pState = (info["Player State"] as? String ?? "").lowercased()
+        let title = (info["Name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let artist = (info["Artist"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if pState == "stopped" || title.isEmpty {
+            if (distributedNowPlaying?["app"] as? String) == appName { distributedNowPlaying = nil }
+            return
+        }
+        let rawDur = (info["Duration"] as? NSNumber)?.doubleValue ?? (info["Total Time"] as? NSNumber)?.doubleValue ?? 0
+        let durSec = max(1.0, rawDur > 1000 ? rawDur / 1000.0 : rawDur)
+        let posSec = max(0.0, (info["Playback Position"] as? NSNumber)?.doubleValue ?? 0.0)
+        let snap: [String: Any] = [
+            "app": appName, "source": appName, "playing": pState == "playing",
+            "title": title, "artist": artist, "pos": posSec, "dur": durSec,
+            "art": (cachedArtworkKey.hasPrefix("\(appName)|\(title)|\(artist)|") ? cachedArtworkDataURI : ""),
+            "blocked": false,
+        ]
+        distributedNowPlaying = snap
+        if notchEnabled && notchExpandedState && notchContentMode != "metering" {
+            let json = jsonLiteral(snap, fallback: "null")
+            notchWebView?.evaluateJavaScript("window.__onNowPlayingUpdate && window.__onNowPlayingUpdate(\(json));", completionHandler: nil)
+            pollNowPlaying()
+        }
+    }
+
+    private func runOsaScript(_ script: String, timeoutSec: Double = 1.8) -> (out: String, err: String, exitCode: Int32) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", script]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+        do { try proc.run() }
+        catch { return ("", error.localizedDescription, -1) }
+        let killWork = DispatchWorkItem { if proc.isRunning { proc.terminate() } }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSec, execute: killWork)
+        proc.waitUntilExit()
+        killWork.cancel()
+        let out = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (out, err, proc.terminationStatus)
     }
 
     private func detectBrowserMediaSource(url: String, title: String, browser: String) -> (String, Bool) {
@@ -1467,44 +1553,46 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         return (browser, false)
     }
 
-    private func browserScript(appName: String, label: String, isSafari: Bool) -> String {
+    private func browserScript(bundleId: String, label: String, isSafari: Bool) -> String {
         let titleProp = isSafari ? "name" : "title"
         let activeTabCheck = isSafari
             ? "set at to current tab of front window"
             : "set at to active tab of front window"
         return """
-        tell application "\(appName)"
-          if (count of windows) > 0 then
-            set fallbackTitle to ""
-            set fallbackURL to ""
-            try
-              \(activeTabCheck)
-              set au to URL of at
-              set aTitle to \(titleProp) of at
-              if au contains "youtube.com" or au contains "music.youtube" or au contains "open.spotify" or au contains "music.apple" or au contains "soundcloud.com" or au contains "tidal.com" or au contains "bandcamp.com" or au contains "twitch.tv" or au contains "vimeo.com" or au contains "netflix.com" then
-                return "\(label)||true||" & aTitle & "||" & au & "||0||1||"
-              end if
-            end try
-            repeat with w in windows
-              repeat with tb in tabs of w
-                try
-                  set tu to URL of tb
-                  set tt to \(titleProp) of tb
-                  if fallbackTitle is "" then
-                    set fallbackTitle to tt
-                    set fallbackURL to tu
-                  end if
-                  if tu contains "youtube.com" or tu contains "music.youtube" or tu contains "open.spotify" or tu contains "music.apple" or tu contains "soundcloud.com" or tu contains "tidal.com" or tu contains "bandcamp.com" or tu contains "twitch.tv" or tu contains "vimeo.com" or tu contains "netflix.com" then
-                    return "\(label)||true||" & tt & "||" & tu & "||0||1||"
-                  end if
-                end try
+        with timeout of 1 seconds
+          tell application id "\(bundleId)"
+            if (count of windows) > 0 then
+              set fallbackTitle to ""
+              set fallbackURL to ""
+              try
+                \(activeTabCheck)
+                set au to URL of at
+                set aTitle to \(titleProp) of at
+                if au contains "youtube.com" or au contains "music.youtube" or au contains "open.spotify" or au contains "music.apple" or au contains "soundcloud.com" or au contains "tidal.com" or au contains "bandcamp.com" or au contains "twitch.tv" or au contains "vimeo.com" or au contains "netflix.com" then
+                  return "\(label)||true||" & aTitle & "||" & au & "||0||1||"
+                end if
+              end try
+              repeat with w in windows
+                repeat with tb in tabs of w
+                  try
+                    set tu to URL of tb
+                    set tt to \(titleProp) of tb
+                    if fallbackTitle is "" then
+                      set fallbackTitle to tt
+                      set fallbackURL to tu
+                    end if
+                    if tu contains "youtube.com" or tu contains "music.youtube" or tu contains "open.spotify" or tu contains "music.apple" or tu contains "soundcloud.com" or tu contains "tidal.com" or tu contains "bandcamp.com" or tu contains "twitch.tv" or tu contains "vimeo.com" or tu contains "netflix.com" then
+                      return "\(label)||true||" & tt & "||" & tu & "||0||1||"
+                    end if
+                  end try
+                end repeat
               end repeat
-            end repeat
-            if fallbackTitle is not "" then
-              return "\(label)||true||" & fallbackTitle & "||" & fallbackURL & "||0||1||"
+              if fallbackTitle is not "" then
+                return "\(label)||true||" & fallbackTitle & "||" & fallbackURL & "||0||1||"
+              end if
             end if
-          end if
-        end tell
+          end tell
+        end timeout
         return ""
         """
     }
@@ -1544,55 +1632,58 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             stopNowPlayingTimer()
             return
         }
+        guard !nowPlayingPollInFlight else { return }
+        nowPlayingPollInFlight = true
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self = self else { return }
+            defer { DispatchQueue.main.async { self.nowPlayingPollInFlight = false } }
             let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier })
             let candidates: [(String, String, String, Bool)] = [
                 ("com.spotify.client", "Spotify", """
-                tell application "Spotify"
-                  if player state is playing or player state is paused then
-                    set st to (player state is playing)
-                    set artUrl to ""
-                    try
-                      set artUrl to artwork url of current track
-                    end try
-                    return "Spotify||" & st & "||" & name of current track & "||" & artist of current track & "||" & (player position) & "||" & ((duration of current track) / 1000) & "||" & artUrl
-                  end if
-                end tell
+                with timeout of 1 seconds
+                  tell application id "com.spotify.client"
+                    if player state is playing or player state is paused then
+                      set isPlaying to (player state is playing)
+                      set artUrl to ""
+                      try
+                        set artUrl to artwork url of current track
+                      end try
+                      return "Spotify||" & isPlaying & "||" & name of current track & "||" & artist of current track & "||" & (player position) & "||" & ((duration of current track) / 1000) & "||" & artUrl
+                    end if
+                  end tell
+                end timeout
                 return ""
                 """, false),
                 ("com.apple.Music", "Apple Music", """
-                tell application "Music"
-                  if player state is playing or player state is paused then
-                    set st to (player state is playing)
-                    return "Apple Music||" & st & "||" & name of current track & "||" & artist of current track & "||" & (player position) & "||" & (duration of current track) & "||music_art"
-                  end if
-                end tell
+                with timeout of 1 seconds
+                  tell application id "com.apple.Music"
+                    if player state is playing or player state is paused then
+                      set isPlaying to (player state is playing)
+                      return "Apple Music||" & isPlaying & "||" & name of current track & "||" & artist of current track & "||" & (player position) & "||" & (duration of current track) & "||music_art"
+                    end if
+                  end tell
+                end timeout
                 return ""
                 """, false),
-                ("com.google.Chrome", "Chrome", self.browserScript(appName: "Google Chrome", label: "Chrome", isSafari: false), true),
-                ("company.thebrowser.Browser", "Arc", self.browserScript(appName: "Arc", label: "Arc", isSafari: false), true),
-                ("com.apple.Safari", "Safari", self.browserScript(appName: "Safari", label: "Safari", isSafari: true), true),
-                ("com.brave.Browser", "Brave", self.browserScript(appName: "Brave Browser", label: "Brave", isSafari: false), true),
-                ("com.microsoft.edgemac", "Microsoft Edge", self.browserScript(appName: "Microsoft Edge", label: "Edge", isSafari: false), true),
-                ("com.vivaldi.Vivaldi", "Vivaldi", self.browserScript(appName: "Vivaldi", label: "Vivaldi", isSafari: false), true),
+                ("com.google.Chrome", "Chrome", self.browserScript(bundleId: "com.google.Chrome", label: "Chrome", isSafari: false), true),
+                ("company.thebrowser.Browser", "Arc", self.browserScript(bundleId: "company.thebrowser.Browser", label: "Arc", isSafari: false), true),
+                ("com.apple.Safari", "Safari", self.browserScript(bundleId: "com.apple.Safari", label: "Safari", isSafari: true), true),
+                ("com.brave.Browser", "Brave", self.browserScript(bundleId: "com.brave.Browser", label: "Brave", isSafari: false), true),
+                ("com.microsoft.edgemac", "Microsoft Edge", self.browserScript(bundleId: "com.microsoft.edgemac", label: "Edge", isSafari: false), true),
+                ("com.vivaldi.Vivaldi", "Vivaldi", self.browserScript(bundleId: "com.vivaldi.Vivaldi", label: "Vivaldi", isSafari: false), true),
             ]
             var raw = ""
             var isBrowser = false
             var blockedApp = ""
             var blockedBundleId = ""
             for (bid, appLabel, scriptText, browserFlag) in candidates where running.contains(bid) {
-                var err: NSDictionary?
-                let out = NSAppleScript(source: scriptText)?.executeAndReturnError(&err).stringValue ?? ""
-                if let errDict = err {
-                    let errNum = errDict[NSAppleScript.errorNumber] as? Int ?? 0
-                    let errMsg = errDict[NSAppleScript.errorMessage] as? String ?? ""
-                    if (errNum == -1743 || errMsg.lowercased().contains("not authorized")) && blockedApp.isEmpty {
-                        blockedApp = appLabel
-                        blockedBundleId = bid
-                    }
+                let res = self.runOsaScript(scriptText, timeoutSec: 1.8)
+                let errLower = res.err.lowercased()
+                if (errLower.contains("-1743") || errLower.contains("not authorized")) && blockedApp.isEmpty {
+                    blockedApp = appLabel
+                    blockedBundleId = bid
                 }
-                if !out.isEmpty { raw = out; isBrowser = browserFlag; break }
+                if res.exitCode == 0 && !res.out.isEmpty { raw = res.out; isBrowser = browserFlag; break }
             }
             let parts = raw.components(separatedBy: "||")
             let numParse: (String) -> Double? = { s in
@@ -1617,6 +1708,11 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                     "app": appName, "source": sourceLabel, "playing": parts[1] == "true",
                     "title": title, "artist": artist, "pos": posVal, "dur": durVal, "art": artURI, "blocked": false,
                 ]
+            } else if let dist = self.distributedNowPlaying,
+                      let distApp = dist["app"] as? String,
+                      (distApp == "Spotify" && running.contains("com.spotify.client")) ||
+                      (distApp == "Apple Music" && running.contains("com.apple.Music")) {
+                payload = dist
             } else if !blockedApp.isEmpty {
                 payload = [
                     "app": blockedApp, "source": blockedApp, "playing": false,
@@ -1652,10 +1748,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func sendMediaControl(_ cmd: String) {
         if let appName = runningMediaApp() {
+            let bid = appName == "Spotify" ? "com.spotify.client" : "com.apple.Music"
             let action = cmd == "next" ? "next track" : (cmd == "prev" ? "previous track" : "playpause")
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                var err: NSDictionary?
-                NSAppleScript(source: "tell application \"\(appName)\" to \(action)")?.executeAndReturnError(&err)
+                _ = self?.runOsaScript("with timeout of 2 seconds\ntell application id \"\(bid)\" to \(action)\nend timeout", timeoutSec: 2.2)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { self?.pollNowPlaying() }
             }
         } else {
@@ -2061,8 +2157,8 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             )
             targetRect = s
         } else {
-            let w = min(1040, sf.width - 40)
-            targetRect = NSRect(x: sf.minX + (sf.width - w) * 0.5, y: sf.minY + 22, width: w, height: 110)
+            let w = min(760, sf.width - 40)
+            targetRect = NSRect(x: sf.minX + (sf.width - w) * 0.5, y: sf.minY + 24, width: w, height: 80)
         }
         let (sw, ev, wv) = makeGlassWindow(
             frame: targetRect,
@@ -2248,13 +2344,15 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
-    private func updateStripHeightOnly(idealH: CGFloat, animate: Bool) {
+    private func updateStripFrame(idealW: CGFloat?, idealH: CGFloat, animate: Bool) {
         guard let sw = stripWindow else { return }
         let sf = visibleScreenFrame(for: sw)
-        let h = min(min(720, sf.height - 80), max(68, idealH))
         let cur = sw.frame
+        let h = min(min(720, sf.height - 80), max(68, idealH))
+        let w = idealW.map { min(sf.width - 8, max(460, $0)) } ?? cur.width
+        let x = idealW != nil ? max(sf.minX + 4, min(sf.maxX - w - 4, cur.midX - w * 0.5)) : cur.minX
         let y = max(sf.minY + 4, min(sf.maxY - h - 4, cur.maxY - h))
-        let next = NSRect(x: cur.minX, y: y, width: cur.width, height: h)
+        let next = NSRect(x: x, y: y, width: w, height: h)
         sw.setFrame(next, display: true, animate: animate)
         persistStripFrame(next)
     }
@@ -2297,8 +2395,23 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         """
     }
 
+    private func sanitizeForJSON(_ value: Any) -> Any {
+        if value is NSNull || value is String || value is Bool { return value }
+        if let d = value as? Double { return d.isFinite ? d : 0.0 }
+        if let f = value as? Float { return f.isFinite ? Double(f) : 0.0 }
+        if let n = value as? NSNumber {
+            let dv = n.doubleValue
+            return dv.isFinite ? n : 0.0
+        }
+        if let arr = value as? [Any] { return arr.map { sanitizeForJSON($0) } }
+        if let dict = value as? [String: Any] { return dict.mapValues { sanitizeForJSON($0) } }
+        return String(describing: value)
+    }
+
     private func jsonLiteral(_ obj: Any, fallback: String) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: obj),
+        let safe = sanitizeForJSON(obj)
+        guard JSONSerialization.isValidJSONObject(safe),
+              let data = try? JSONSerialization.data(withJSONObject: safe),
               let str = String(data: data, encoding: .utf8) else { return fallback }
         return str
     }
