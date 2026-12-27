@@ -161,6 +161,19 @@
 
 ---
 
+## Shipped in v1.3.21 (Full-Bleed Ghost Edge, 4-Edge Zero-Lag Resizing & All-17-Module Polish)
+
+1. **[x] Shipped in v1.3.21 — Full-Bleed Ghost Edge Controls Across All Presets:**
+   - Replaced the 415 px right control bar and 40 px Bento top header bar with `#strip-ghost-edge` (LED grip) + slide-over `#strip-ghost-bar` with persistent `🔒` lock toggle.
+
+2. **[x] Shipped in v1.3.21 — Removed `px`/`%` Badges & Metering Window Toast Popups:**
+   - Deleted all resize preview badges and disabled `#toast` popups inside `VIEW_MODE === 'strip'` so nothing floats over live meters.
+
+3. **[x] Shipped in v1.3.21 — All-Sides Zero-Lag Module Resizing & 17-Module Cohesion Polish:**
+   - Added non-overlapping 4-edge (`left`, `right`, `top`, `bottom`) handles with direct `rAF` single-node resizing (`1600–1800 px` max), redesigned `STATS` (`LUFS`/`dBTP`/`PLR` inset tiles + tick-marked strip across compact/horizontal/vertical layouts), and fixed clipping across `meter`, `dsp_hud`, `corr`, `controls`, `translation`, `ab_phase`, `target`, and canvas labels.
+
+---
+
 ## Planned for v2.0 (Major Milestone)
 
 1. **WebGL2 / GPU-Accelerated Analyzer Rewrite:**

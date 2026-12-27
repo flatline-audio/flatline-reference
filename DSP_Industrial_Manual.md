@@ -2,7 +2,7 @@
 
 > **Document Classification:** Technical Reference, System Architecture & Operator Manual  
 > **System Under Documentation:** FlatLine Pro (`com.flatlinereference.studio`)  
-> **Release Baseline:** `v1.3.20` (Bulletproof DSP Lifecycle, Live Stereo Correlation, Zero-Alloc 60/120Hz Metering & Proportional Bento Polish)  
+> **Release Baseline:** `v1.3.21` (Full-Bleed Ghost Edge Controls, 4-Edge Zero-Lag Resizing & All-17-Module Proportion Polish)  
 > **Effective Date:** 2026-12-26
 
 ---
@@ -31,8 +31,8 @@
 | **System Name** | FlatLine Pro |
 | **Bundle Identifier** | `com.flatlinereference.studio` |
 | **Package Identifier** | `com.flatlinereference.studio.pkg` |
-| **Software Version** | `1.3.20` (`CFBundleShortVersionString` / `CFBundleVersion`) |
-| **Source Commit / Tag** | `v1.3.20` |
+| **Software Version** | `1.3.21` (`CFBundleShortVersionString` / `CFBundleVersion`) |
+| **Source Commit / Tag** | `v1.3.21` |
 | **Target Platform** | macOS 14.2+ (`arm64-apple-macosx14.2`, Apple Silicon) + Chromium/WebKit Browser |
 | **Release Date** | 2026-12-26 |
 | **Repository** | `https://github.com/flatline-audio/flatline-reference` |

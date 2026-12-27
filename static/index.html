@@ -457,7 +457,11 @@
 
   <div id="strip-window" class="strip-window hidden" aria-label="FlatLine Pro Metering Window">
     <div id="strip-modules-scroll" class="strip-modules-scroll"></div>
-    <div class="strip-actions">
+    <button id="strip-ghost-edge" class="strip-ghost-edge" type="button" title="Hover or click to reveal Metering controls" aria-label="Toggle Metering Window Controls">
+      <span id="strip-ghost-led" class="strip-ghost-led"></span>
+      <span class="strip-ghost-grip"></span>
+    </button>
+    <div id="strip-ghost-bar" class="strip-ghost-bar strip-actions">
       <select id="strip-preset-sel" class="select-clean strip-preset-sel" title="1-Click Metering Window Layout Preset">
         <option value="strip">Strip</option>
         <option value="mastering">Mastering</option>
@@ -478,12 +482,14 @@
       <button id="strip-minimize-btn" class="btn btn-icon strip-icon-btn" type="button" title="Hide / Minimize Metering Window (⌘⇧M)">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
       </button>
+      <button id="strip-ghost-lock-btn" class="btn btn-icon strip-icon-btn" type="button" title="Lock toolbar open / Auto-hide Ghost Edge">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      </button>
     </div>
-    <div id="strip-height-handle" class="strip-height-handle" title="Drag vertically to morph Strip ↔ Full Metering Workstation (68–640 px) · Double-click to toggle"><span id="strip-height-badge" class="strip-size-badge"></span></div>
+    <div id="strip-height-handle" class="strip-height-handle" title="Drag vertically to morph Strip ↔ Full Metering Workstation (68–640 px) · Double-click to toggle"></div>
     <div id="strip-split-guide-h" class="strip-split-guide is-h hidden"></div>
     <div id="strip-split-guide-v" class="strip-split-guide is-v hidden"></div>
     <button id="strip-center-puck" class="strip-center-puck hidden" type="button" title="Drag to resize all Metering modules universally · Double-click to reset">✥</button>
-    <span id="strip-split-badge" class="strip-split-badge mono hidden"></span>
     <div id="strip-custom-preset-pop" class="strip-web-popover strip-custom-preset-pop hidden">
       <div class="strip-cp-title">Save Metering Preset</div>
       <input id="strip-custom-preset-name" class="input-clean strip-cp-input" type="text" maxlength="32" placeholder="e.g. Vocal Chain" />

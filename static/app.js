@@ -28,7 +28,7 @@ const selHtml = (id, items, sel, attr = '') => `<select id="${id}" class="select
 const sliderRow = (name, desc, id, min, max, step, val, valText, extra = '') =>
   rowHtml(name, desc, `<div style="display:flex;align-items:center;gap:8px;"><input id="${id}" class="slider-med" type="range" min="${min}" max="${max}" step="${step}" value="${val}" style="width:110px;" /><span id="${id}-val" class="mono" style="font-size:11.5px;min-width:44px;text-align:right;">${valText}</span></div>`, 'setting-subrow', extra);
 const modBox = (id, cls, title, inner, resizeTitle = '') =>
-  `<div class="strip-mod${resizeTitle ? ' strip-resizable' : ''} ${cls}" data-strip-mod="${id}" title="${title}"><button class="strip-drag-grip" type="button" data-drag-mod="${id}" title="Drag to reorder module" aria-label="Reorder ${id}">⋮⋮</button>${inner}${resizeTitle ? `<div class="strip-mod-handle" data-resize-mod="${id}" title="${resizeTitle} · Double-click to reset"><span class="strip-size-badge"></span></div>` : ''}</div>`;
+  `<div class="strip-mod${resizeTitle ? ' strip-resizable' : ''} ${cls}" data-strip-mod="${id}" title="${title}"><button class="strip-drag-grip" type="button" data-drag-mod="${id}" title="Drag to reorder module" aria-label="Reorder ${id}">⋮⋮</button>${inner}${resizeTitle ? `<div class="strip-mod-handle is-left" data-resize-mod="${id}" data-resize-edge="left" title="Drag left edge to resize · Double-click to reset"></div><div class="strip-mod-handle is-right" data-resize-mod="${id}" data-resize-edge="right" title="${resizeTitle} · Double-click to reset"></div><div class="strip-mod-handle-y is-top" data-resize-mod="${id}" data-resize-edge="top" title="Drag top edge to resize height · Double-click to reset"></div><div class="strip-mod-handle-y is-bottom" data-resize-mod="${id}" data-resize-edge="bottom" title="Drag bottom edge to resize height · Double-click to reset"></div>` : ''}</div>`;
 
 function buildVuDialSvg(side) {
   const ticks = [
@@ -213,7 +213,7 @@ function hydrateStaticDom() {
     $('spane-about').innerHTML = `
       <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div><div class="shortcut-grid">${shortcuts}</div>
       <div class="settings-group-lbl" style="margin-top:6px;">About</div>
-      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.20</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
+      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.21</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
   }
   if ($('strip-modules-scroll') && !$('strip-modules-scroll').childElementCount) {
     const wfShapeOpts = optHtml([['bipolar_hd', 'Bipolar HD'], ['dual_hd', 'Dual-Env HD'], ['silk_hd', 'Silk Core'], ['mastering_hd', 'Mastering'], ['multiband_hd', '3-Band HD'], ['crest_hd', 'Crest Dyn'], ['ms_overlay_hd', 'M/S Width'], ['sub_iso_hd', 'Sub Iso']], 'bipolar_hd');
@@ -229,9 +229,9 @@ function hydrateStaticDom() {
       modBox('pan_field', 'strip-pan-box hidden', 'Stereo Pan & Driver-Balance Field · Double-click to clear drift hold', inner('strip-pan-canvas', 'PAN', '<button id="strip-pan-hold-chip" class="strip-chip active" type="button" title="Toggle peak-drift hold line">Hold</button>'), 'Drag to resize Stereo Pan Field'),
       modBox('waveform', 'strip-wave-box hidden', 'Dual-Envelope & Spectral RGB Waveform · Alt+Scroll Visual Trim · Double-click reset', inner('strip-waveform-canvas', 'WAVE', `<select id="strip-wf-shape-sel" class="strip-chip strip-chip-select" title="Switch HD Waveform Mode">${wfShapeOpts}</select><button id="strip-wf-trim-dec" class="strip-chip" type="button">−</button><button id="strip-wf-trim-val" class="strip-chip" type="button">0dB</button><button id="strip-wf-trim-inc" class="strip-chip" type="button">+</button><button id="strip-wf-zoom-chip" class="strip-chip" type="button">3s</button><button id="strip-wf-ch-chip" class="strip-chip" type="button">L·R</button>`), 'Drag to resize Waveform'),
       modBox('impulse', 'strip-ir-box hidden', 'Impulse Response Debugger · Click to cycle Phase Engine', inner('strip-impulse-canvas', 'IR', '', ' style="cursor:pointer;"'), 'Drag to resize Impulse Response'),
-      `<div id="strip-meter-mod" class="strip-mod strip-resizable strip-meter-group meter-is-vu" data-strip-mod="meter"><div id="strip-vu-wrap" class="strip-vu-canvas-box"><canvas id="strip-vu-canvas"></canvas></div><div id="strip-bars-wrap" class="strip-vert-canvas-box hidden"><canvas id="strip-vert-meter-canvas"></canvas></div><div id="strip-meter-ctrl-row" class="strip-meter-ctrl-row"><button id="strip-meter-tag" class="meter-mode-tag" type="button">VU+TP</button><button id="strip-lufs-base-chip" class="meter-mode-tag strip-base-tag" type="button">-14</button><button id="strip-meter-decay-chip" class="meter-mode-tag strip-base-tag" type="button" title="Cycle Meter Decay Speed (Fast / Norm / Slow)">Norm</button><button id="strip-clip-btn" class="clip-pill hidden" type="button">CLIP</button></div><div class="strip-mod-handle" data-resize-mod="meter" title="Drag to resize Output Meter · Double-click to reset"><span class="strip-size-badge"></span></div></div>`,
+      `<div id="strip-meter-mod" class="strip-mod strip-resizable strip-meter-group meter-is-vu" data-strip-mod="meter"><div id="strip-vu-wrap" class="strip-vu-canvas-box"><canvas id="strip-vu-canvas"></canvas></div><div id="strip-bars-wrap" class="strip-vert-canvas-box hidden"><canvas id="strip-vert-meter-canvas"></canvas></div><div id="strip-meter-ctrl-row" class="strip-meter-ctrl-row"><button id="strip-meter-tag" class="meter-mode-tag" type="button">VU+TP</button><button id="strip-lufs-base-chip" class="meter-mode-tag strip-base-tag" type="button">-14</button><button id="strip-meter-decay-chip" class="meter-mode-tag strip-base-tag" type="button" title="Cycle Meter Decay Speed (Fast / Norm / Slow)">Norm</button><button id="strip-clip-btn" class="clip-pill hidden" type="button">CLIP</button></div><div class="strip-mod-handle is-left" data-resize-mod="meter" data-resize-edge="left" title="Drag left edge to resize · Double-click to reset"></div><div class="strip-mod-handle is-right" data-resize-mod="meter" data-resize-edge="right" title="Drag to resize Output Meter · Double-click to reset"></div><div class="strip-mod-handle-y is-top" data-resize-mod="meter" data-resize-edge="top" title="Drag top edge to resize height · Double-click to reset"></div><div class="strip-mod-handle-y is-bottom" data-resize-mod="meter" data-resize-edge="bottom" title="Drag bottom edge to resize height · Double-click to reset"></div></div>`,
       modBox('loudness', 'strip-loudness-block hidden', 'ITU-R BS.1770-4 LUFS · 4× dBTP · PLR · Live Threshold Strip · Click to cycle LUFS target baseline', '<div class="strip-loudness-stats"><div class="strip-stat"><span class="strip-stat-lbl">LUFS</span><span id="strip-lufs-val" class="mono strip-stat-val">-∞</span></div><div class="strip-stat"><span class="strip-stat-lbl">dBTP</span><span id="strip-tp-val" class="mono strip-stat-val">-∞</span></div><div class="strip-stat"><span class="strip-stat-lbl">PLR</span><span id="strip-plr-val" class="mono strip-stat-val">--</span></div></div><div class="strip-loudness-strip-box"><canvas id="strip-loudness-strip-canvas"></canvas></div><div class="strip-inline-bar"><button id="strip-decay-chip" class="strip-chip" type="button" title="Cycle Meter Decay Speed (Fast / Norm / Slow)">Norm</button></div>', 'Drag to resize Studio Loudness Block'),
-      modBox('corr', 'strip-corr-group', 'Pearson Stereo Phase Correlation (-1 out-of-phase to +1 mono)', '<span class="strip-canvas-tag">PHASE</span><div class="corr-track"><div class="corr-center"></div><div id="strip-corr-dot" class="corr-dot" style="left:100%"></div></div><span id="strip-corr-val" class="mono corr-val" style="min-width:34px;">+1.00</span>', 'Drag to resize Phase Correlation'),
+      modBox('corr', 'strip-corr-group', 'Pearson Stereo Phase Correlation (-1 out-of-phase to +1 mono)', '<span class="strip-canvas-tag">PHASE</span><div class="strip-corr-body"><div class="corr-track"><div class="corr-center"></div><div id="strip-corr-dot" class="corr-dot" style="left:100%"></div></div><div class="strip-corr-scale"><span>−1</span><span>0</span><span>+1</span></div></div><span id="strip-corr-val" class="mono corr-val" style="min-width:34px;">+1.00</span>', 'Drag to resize Phase Correlation'),
       modBox('controls', 'strip-controls-mod hidden', 'Quick Mix & Trim', '<div class="strip-mini-ctrl"><span class="strip-stat-lbl">MIX</span><input id="strip-mix-slider" class="slider-med strip-micro-slider" type="range" min="0" max="100" step="1" value="100" /><span id="strip-mix-val" class="mono strip-micro-val">100%</span></div><div class="strip-mini-ctrl"><span class="strip-stat-lbl">TRIM</span><input id="strip-trim-slider" class="slider-med strip-micro-slider" type="range" min="-12" max="12" step="0.1" value="0" /><span id="strip-trim-val" class="mono strip-micro-val">0.0</span></div>', 'Drag to resize Quick Controls'),
       modBox('ab_phase', 'strip-ab-mod hidden', 'Instant A/B & Phase Engine', '<button id="strip-ab-btn" class="btn strip-mini-pill" type="button">A</button><button id="strip-phase-btn" class="btn strip-mini-pill" type="button">NAT</button>', 'Drag to resize A/B & Phase'),
       modBox('target', 'strip-target-mod hidden', 'Target / Simulation Quick Cycle', '<button id="strip-target-btn" class="btn strip-mini-pill strip-target-pill" type="button">Flat 0 dB</button>', 'Drag to resize Target Switcher'),
@@ -265,15 +265,15 @@ const STRIP_MODULE_DEFS = [
   { id: 'target', cat: 'controls', name: 'Target / Simulation Quick Cycle', algo: '1-click cycle across Flat 0 dB, Harman, Warm, Bright & Simulated Headphone', defaultOn: false, stretch: false, minW: 96, idealW: 102, maxW: 102 },
 ];
 const STRIP_RESIZE_LIMITS = {
-  eq: { min: 88, def: 124, max: 640 }, rta: { min: 96, def: 132, max: 720 },
-  spectrogram: { min: 110, def: 170, max: 760 }, goniometer: { min: 72, def: 110, max: 460 },
-  pan_field: { min: 100, def: 150, max: 520 }, waveform: { min: 130, def: 240, max: 1600 },
-  impulse: { min: 100, def: 150, max: 520 }, meter: { min: 132, def: 158, max: 360 },
-  macro_lufs: { min: 140, def: 210, max: 760 }, stereo_radar: { min: 130, def: 176, max: 520 },
-  loudness: { min: 120, def: 168, max: 420 }, corr: { min: 78, def: 104, max: 320 },
-  translation: { min: 124, def: 176, max: 420 }, controls: { min: 132, def: 172, max: 420 },
-  ab_phase: { min: 76, def: 96, max: 240 }, target: { min: 86, def: 112, max: 280 },
-  dsp_hud: { min: 164, def: 220, max: 520 },
+  eq: { min: 72, def: 124, max: 1600 }, rta: { min: 76, def: 132, max: 1600 },
+  spectrogram: { min: 80, def: 170, max: 1600 }, goniometer: { min: 60, def: 110, max: 1600 },
+  pan_field: { min: 76, def: 150, max: 1600 }, waveform: { min: 96, def: 240, max: 1800 },
+  impulse: { min: 76, def: 150, max: 1600 }, meter: { min: 96, def: 158, max: 1600 },
+  macro_lufs: { min: 96, def: 210, max: 1600 }, stereo_radar: { min: 92, def: 176, max: 1600 },
+  loudness: { min: 100, def: 172, max: 1600 }, corr: { min: 64, def: 104, max: 1600 },
+  translation: { min: 96, def: 172, max: 1600 }, controls: { min: 96, def: 172, max: 1600 },
+  ab_phase: { min: 64, def: 96, max: 1600 }, target: { min: 72, def: 112, max: 1600 },
+  dsp_hud: { min: 112, def: 216, max: 1600 },
 };
 const TRANSLATION_PROFILES = {
   flat: { name: 'Flat 0 dB', filters: [] },
@@ -328,7 +328,7 @@ const PREFS = {
   helpHints: 'flatline_help_hints', meterMode: 'flatline_meter_mode',
   phaseOverlay: 'flatline_phase_overlay', tonalSlope: 'flatline_tonal_slope',
   tonalSlopeVal: 'flatline_tonal_slope_val', stripOnTop: 'flatline_strip_ontop',
-  minToStrip: 'flatline_min_to_strip', stripModules: 'flatline_strip_modules_v1',
+  minToStrip: 'flatline_min_to_strip', stripGhostLock: 'flatline_strip_ghost_lock_v1', stripModules: 'flatline_strip_modules_v1',
   stripLayout: 'flatline_strip_layout_v1', stripColorMode: 'flatline_strip_color_mode_v1',
   stripModColors: 'flatline_strip_mod_colors_v1', stripCustColors: 'flatline_strip_custom_colors_v1',
   lufsBaseline: 'flatline_lufs_baseline_v1', dbtpCeiling: 'flatline_dbtp_ceiling_v1',
@@ -384,6 +384,7 @@ const state = {
   tonalSlopeDbOct: lsNum(PREFS.tonalSlopeVal, -4.5),
   stripMode: false,
   stripAlwaysOnTop: lsBool(PREFS.stripOnTop, true),
+  stripGhostLocked: lsBool(PREFS.stripGhostLock, false),
   minimizeToStrip: lsBool(PREFS.minToStrip, true),
   stripModules: lsJson(PREFS.stripModules, DEF_MOD_ON),
   stripWidths: initialLayout.widths,
@@ -468,6 +469,7 @@ const abSlots = { A: [], B: [] };
 const postNativeWindow = (payload) => { try { window.webkit?.messageHandlers?.flatlineWindow?.postMessage(payload); } catch {} };
 const broadcastSync = (msg) => { if (!_suppressSyncBroadcast && SYNC_CHANNEL) { try { SYNC_CHANNEL.postMessage({ from: VIEW_MODE, ...msg }); } catch {} } };
 const showToast = (msg) => {
+  if (VIEW_MODE === 'strip') return;
   const el = $('toast'); if (!el) return;
   el.textContent = msg; el.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
@@ -709,6 +711,30 @@ function applyPhaseMode(mode, announce = false) {
 // Strip Window, Metering, Waveform & Notch Controls
 // ============================================================
 const resizeAllStripCanvases = () => [stripCanvas, stripRtaCanvas, stripGonioCanvas, stripWaveCanvas, stripVuCanvas, stripVertMeterCanvas, stripLoudnessStripCanvas, stripSpecCanvas, stripPanCanvas, stripImpulseCanvas, stripHudCanvas, stripMacroCanvas, stripRadarCanvas].forEach((c) => c?.resize());
+const resizeModuleCanvases = (...modIds) => {
+  for (const id of modIds) {
+    if (id === 'eq') stripCanvas?.resize();
+    else if (id === 'rta') stripRtaCanvas?.resize();
+    else if (id === 'spectrogram') stripSpecCanvas?.resize();
+    else if (id === 'goniometer') stripGonioCanvas?.resize();
+    else if (id === 'waveform') stripWaveCanvas?.resize();
+    else if (id === 'pan_field') stripPanCanvas?.resize();
+    else if (id === 'impulse') stripImpulseCanvas?.resize();
+    else if (id === 'dsp_hud') stripHudCanvas?.resize();
+    else if (id === 'macro_lufs') stripMacroCanvas?.resize();
+    else if (id === 'stereo_radar') stripRadarCanvas?.resize();
+    else if (id === 'loudness') stripLoudnessStripCanvas?.resize();
+    else if (id === 'meter') { stripVuCanvas?.resize(); stripVertMeterCanvas?.resize(); }
+  }
+};
+const applySingleStripWidth = (el, id, w) => {
+  const lim = STRIP_RESIZE_LIMITS[id];
+  if (!el || !lim) return;
+  const nw = Math.round(Math.max(lim.min, Math.min(lim.max, w)));
+  const def = STRIP_MODULE_DEFS.find((m) => m.id === id);
+  if (def?.stretch) { el.style.flex = `${Math.max(0.4, +(nw / 140).toFixed(2))} 1 ${nw}px`; el.style.width = 'auto'; el.style.minWidth = `${lim.min}px`; }
+  else { el.style.width = `${nw}px`; el.style.flex = `0 0 ${nw}px`; el.style.minWidth = `${lim.min}px`; }
+};
 const saveStripLayout = () => { try { localStorage.setItem(PREFS.stripLayout, JSON.stringify({ widths: state.stripWidths, height: state.stripHeight })); } catch {} };
 const getModulePalette = (modId) => resolveStripPalette(state.stripModuleColors[modId] || state.stripColorMode || 'spectral_pro', state.stripCustomColors);
 
@@ -794,6 +820,8 @@ function syncStripInlineChips() {
   setTxt('strip-wf-zoom-chip', state.wfZoomSec >= 60 ? `${state.wfZoomSec / 60}m` : `${state.wfZoomSec}s`);
   setTxt('strip-wf-ch-chip', state.wfChannels === 'stereo' ? 'L·R' : state.wfChannels === 'ms' ? 'M·S' : 'M');
   setTxt('strip-lufs-base-chip', state.meterMode === 'true_peak' ? state.dbtpCeiling.toFixed(1) : String(state.lufsBaseline));
+  $('strip-ghost-led')?.classList.toggle('is-bypassed', !!state.masterBypass);
+  $('strip-ghost-lock-btn')?.classList.toggle('active-tool', !!state.stripGhostLocked);
 }
 
 function applyDbtpCeiling(val, announce = false) {
@@ -1310,7 +1338,7 @@ function getOrderedModIds() {
 }
 
 function getBentoBaseWeight(id) {
-  const userMul = Math.max(0.35, Math.min(3.5, Number(state.bentoWeights?.[id]) || 1.0));
+  const userMul = Math.max(0.18, Math.min(8.0, Number(state.bentoWeights?.[id]) || 1.0));
   return (BENTO_COMPACT_MODS.has(id) ? 0.78 : 1.15) * userMul;
 }
 
@@ -1356,9 +1384,11 @@ function updateStripModuleOrientations() {
     const r = el.getBoundingClientRect();
     if (r.width < 10 || r.height < 10) return;
     const ratio = r.width / Math.max(1, r.height);
-    const isVert = ratio < (id === 'meter' ? 1.35 : 1.15);
+    const vThresh = id === 'loudness' || id === 'ab_phase' ? 0.95 : id === 'meter' ? 1.30 : id === 'dsp_hud' ? 2.4 : 1.10;
+    const isVert = ratio < vThresh;
     el.classList.toggle('is-vert', isVert);
     el.classList.toggle('is-horiz', !isVert);
+    el.classList.toggle('is-compact-h', r.height < 110);
   });
 }
 
@@ -2328,6 +2358,7 @@ function syncControlsToState() {
   const mb = $('master-bypass-btn');
   mb.classList.toggle('active', !state.masterBypass); mb.classList.toggle('bypassed', state.masterBypass);
   mb.textContent = state.masterBypass ? 'BYPASS' : 'ACTIVE';
+  $('strip-ghost-led')?.classList.toggle('is-bypassed', !!state.masterBypass);
 }
 function setEngineMode(mode) {
   state.engineMode = mode;
@@ -2549,71 +2580,14 @@ function bindAllEvents() {
     e.preventDefault(); e.stopPropagation(); applyWaveformSettings({ trimDb: state.wfTrimDb + (e.deltaY < 0 ? 1 : -1) }, false);
   }, { passive: false });
 
-  // Strip & Bento per-module resize handles (surrounding modules follow fluidly)
+  // Strip & Bento 4-edge zero-lag resize handles (left, right, top, bottom — zero px badges)
   document.querySelectorAll('.strip-mod-handle').forEach((h) => {
-    const modId = h.dataset.resizeMod, lim = STRIP_RESIZE_LIMITS[modId]; if (!lim) return;
-    const badge = h.querySelector('.strip-size-badge');
+    const modId = h.dataset.resizeMod, edge = h.dataset.resizeEdge || 'right', lim = STRIP_RESIZE_LIMITS[modId];
+    if (!lim) return;
     let drag = null, raf = 0;
-    h.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault(); e.stopPropagation();
-      h.classList.add('dragging');
-      h.setPointerCapture?.(e.pointerId);
-      const modEl = h.closest('.strip-mod');
-      if (isWorkstationMode() && modEl?.parentElement?.classList.contains('strip-bento-row')) {
-        const row = modEl.parentElement;
-        const kids = Array.from(row.children);
-        const idx = kids.indexOf(modEl);
-        const nextEl = kids[idx + 1];
-        if (!nextEl) { h.classList.remove('dragging'); return; }
-        const nextId = nextEl.dataset.stripMod;
-        const w1Start = modEl.getBoundingClientRect().width;
-        const w2Start = nextEl.getBoundingClientRect().width;
-        const rowIds = kids.map((c) => c.dataset.stripMod);
-        const rowW = Math.max(1, row.getBoundingClientRect().width);
-        const curWeights = kids.map((c) => Math.max(0.35, (c.getBoundingClientRect().width / rowW) * rowIds.length));
-        drag = { mode: 'bento', sx: e.clientX, row, rowIds, idx, modId, nextId, w1Start, w2Start, pairPx: w1Start + w2Start, pairW: curWeights[idx] + curWeights[idx + 1], curWeights };
-      } else {
-        const startW = state.stripWidths[modId] || lim.def;
-        const siblings = Array.from(modEl?.parentElement?.children || []).filter((c) => c.classList?.contains('strip-mod') && !c.classList.contains('hidden'));
-        const nextEl = siblings[siblings.indexOf(modEl) + 1];
-        const nextId = nextEl?.dataset?.stripMod || null;
-        const nextStart = nextId ? (state.stripWidths[nextId] || STRIP_RESIZE_LIMITS[nextId]?.def || 120) : 0;
-        drag = { mode: 'strip', sx: e.clientX, startW, nextId, nextStart };
-      }
-    });
-    h.addEventListener('pointermove', (e) => {
-      if (!drag) return;
-      const dx = e.clientX - drag.sx;
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0; if (!drag) return;
-        if (drag.mode === 'bento') {
-          const minPx = 76;
-          const nw1 = Math.max(minPx, Math.min(drag.pairPx - minPx, drag.w1Start + dx));
-          const frac1 = nw1 / Math.max(1, drag.pairPx);
-          drag.curWeights[drag.idx] = Math.max(0.35, drag.pairW * frac1);
-          drag.curWeights[drag.idx + 1] = Math.max(0.35, drag.pairW * (1 - frac1));
-          const sum = drag.curWeights.reduce((a, b) => a + b, 0) || 1;
-          drag.row.style.gridTemplateColumns = drag.curWeights.map((w) => `${((w / sum) * 100).toFixed(2)}fr`).join(' ');
-          if (badge) badge.textContent = `${Math.round(nw1)}px`;
-          updateStripModuleOrientations();
-          resizeAllStripCanvases();
-        } else {
-          const nw = Math.round(Math.max(lim.min, Math.min(lim.max, drag.startW + dx)));
-          const delta = nw - drag.startW;
-          state.stripWidths[modId] = nw;
-          if (drag.nextId && STRIP_RESIZE_LIMITS[drag.nextId]) {
-            const nl = STRIP_RESIZE_LIMITS[drag.nextId];
-            state.stripWidths[drag.nextId] = Math.round(Math.max(nl.min, Math.min(nl.max, drag.nextStart - delta)));
-          }
-          if (badge) badge.textContent = `${nw}px`;
-          applyStripModulesLayout(false, false);
-        }
-      });
-    });
     const endDrag = () => {
       if (!drag) return;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
       h.classList.remove('dragging');
       if (drag.mode === 'bento') {
         const nextWeights = { ...(state.bentoWeights || {}) };
@@ -2627,9 +2601,77 @@ function bindAllEvents() {
         saveStripLayout();
       }
       drag = null;
+      updateStripModuleOrientations();
+      if (isWorkstationMode()) positionCenterPuck(!!$('strip-modules-scroll')?.querySelector(':scope > .strip-bento-row.is-bot')?.childElementCount);
+      resizeAllStripCanvases();
     };
+    h.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const modEl = h.closest('.strip-mod');
+      if (!modEl) return;
+      h.classList.add('dragging');
+      h.setPointerCapture?.(e.pointerId);
+      if (isWorkstationMode() && modEl.parentElement?.classList.contains('strip-bento-row')) {
+        const row = modEl.parentElement, kids = Array.from(row.children), idx = kids.indexOf(modEl);
+        const leftIdx = edge === 'left' ? idx - 1 : idx;
+        const rightIdx = leftIdx + 1;
+        if (leftIdx < 0 || rightIdx >= kids.length) { h.classList.remove('dragging'); return; }
+        const leftEl = kids[leftIdx], rightEl = kids[rightIdx];
+        const wL = leftEl.getBoundingClientRect().width, wR = rightEl.getBoundingClientRect().width;
+        const rowIds = kids.map((c) => c.dataset.stripMod);
+        const rowW = Math.max(1, row.getBoundingClientRect().width);
+        const curWeights = kids.map((c) => Math.max(0.18, (c.getBoundingClientRect().width / rowW) * rowIds.length));
+        drag = { mode: 'bento', sx: e.clientX, row, rowIds, leftIdx, rightIdx, leftId: rowIds[leftIdx], rightId: rowIds[rightIdx], wL, pairPx: wL + wR, pairW: curWeights[leftIdx] + curWeights[rightIdx], curWeights };
+      } else {
+        const siblings = Array.from(modEl.parentElement?.children || []).filter((c) => c.classList?.contains('strip-mod') && !c.classList.contains('hidden'));
+        const idx = siblings.indexOf(modEl);
+        const neighborEl = edge === 'left' ? siblings[idx - 1] : siblings[idx + 1];
+        const neighborId = neighborEl?.dataset?.stripMod || null;
+        const startW = state.stripWidths[modId] || lim.def;
+        const neighborStart = neighborId ? (state.stripWidths[neighborId] || STRIP_RESIZE_LIMITS[neighborId]?.def || 120) : 0;
+        drag = { mode: 'strip', edge, sx: e.clientX, modEl, startW, neighborEl, neighborId, neighborStart, freeResize: !!e.shiftKey };
+      }
+    });
+    h.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.sx;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0; if (!drag) return;
+        if (drag.mode === 'bento') {
+          const minPx = 56;
+          const nwL = Math.max(minPx, Math.min(drag.pairPx - minPx, drag.wL + dx));
+          const fracL = nwL / Math.max(1, drag.pairPx);
+          drag.curWeights[drag.leftIdx] = Math.max(0.18, drag.pairW * fracL);
+          drag.curWeights[drag.rightIdx] = Math.max(0.18, drag.pairW * (1 - fracL));
+          const sum = drag.curWeights.reduce((a, b) => a + b, 0) || 1;
+          drag.row.style.gridTemplateColumns = drag.curWeights.map((w) => `${((w / sum) * 100).toFixed(2)}fr`).join(' ');
+          updateStripModuleOrientations();
+          resizeModuleCanvases(drag.leftId, drag.rightId);
+        } else {
+          const signedDx = drag.edge === 'left' ? -dx : dx;
+          const nw = Math.round(Math.max(lim.min, Math.min(lim.max, drag.startW + signedDx)));
+          const delta = nw - drag.startW;
+          state.stripWidths[modId] = nw;
+          applySingleStripWidth(drag.modEl, modId, nw);
+          if (!drag.freeResize && drag.neighborId && drag.neighborEl && STRIP_RESIZE_LIMITS[drag.neighborId]) {
+            const nl = STRIP_RESIZE_LIMITS[drag.neighborId];
+            const nNw = Math.round(Math.max(nl.min, Math.min(nl.max, drag.neighborStart - delta)));
+            state.stripWidths[drag.neighborId] = nNw;
+            applySingleStripWidth(drag.neighborEl, drag.neighborId, nNw);
+            updateStripModuleOrientations();
+            resizeModuleCanvases(modId, drag.neighborId);
+          } else {
+            updateStripModuleOrientations();
+            resizeModuleCanvases(modId);
+          }
+        }
+      });
+    });
     h.addEventListener('pointerup', endDrag);
     h.addEventListener('pointercancel', endDrag);
+    h.addEventListener('lostpointercapture', endDrag);
     h.addEventListener('dblclick', (e) => {
       e.stopPropagation();
       if (isWorkstationMode()) {
@@ -2643,11 +2685,81 @@ function bindAllEvents() {
       } else {
         state.stripWidths[modId] = lim.def;
         applyStripModulesLayout(false, false);
-        showToast(`Reset ${modId.toUpperCase()} width to ${lim.def} px`);
+        showToast(`Reset ${modId.toUpperCase()} width`);
       }
     });
   });
-  bindDragResize($('strip-height-handle'), { axis: 'y', getStart: () => state.stripHeight, min: 68, max: 640, badge: $('strip-height-badge'), onUpdate: (nh) => { state.stripHeight = nh; applyStripModulesLayout(true, false); } });
+
+  // Top & Bottom module edges for vertical row/window resizing
+  document.querySelectorAll('.strip-mod-handle-y').forEach((hy) => {
+    let vDrag = null, vRaf = 0;
+    const endV = () => {
+      if (!vDrag) return;
+      if (vRaf) { cancelAnimationFrame(vRaf); vRaf = 0; }
+      hy.classList.remove('dragging');
+      if (vDrag.mode === 'bento') {
+        localStorage.setItem(PREFS.meteringSplit, JSON.stringify(state.meteringSplit));
+      } else {
+        saveStripLayout();
+      }
+      vDrag = null;
+      updateStripModuleOrientations();
+      resizeAllStripCanvases();
+    };
+    hy.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      hy.classList.add('dragging');
+      hy.setPointerCapture?.(e.pointerId);
+      const scroller = $('strip-modules-scroll');
+      if (isWorkstationMode() && scroller) {
+        const tRow = scroller.querySelector(':scope > .strip-bento-row.is-top');
+        const bRow = scroller.querySelector(':scope > .strip-bento-row.is-bot');
+        if (!tRow || !bRow) { hy.classList.remove('dragging'); return; }
+        vDrag = { mode: 'bento', sr: scroller.getBoundingClientRect(), tRow, bRow };
+      } else {
+        vDrag = { mode: 'strip', sy: e.clientY, startH: state.stripHeight };
+      }
+    });
+    hy.addEventListener('pointermove', (e) => {
+      if (!vDrag) return;
+      if (vRaf) return;
+      const cy = e.clientY;
+      vRaf = requestAnimationFrame(() => {
+        vRaf = 0; if (!vDrag) return;
+        if (vDrag.mode === 'bento') {
+          const pct = Math.max(20, Math.min(80, Math.round(((cy - vDrag.sr.top) / Math.max(1, vDrag.sr.height)) * 100)));
+          state.meteringSplit.row = pct;
+          vDrag.tRow.style.flex = `${pct} 1 0%`;
+          vDrag.bRow.style.flex = `${100 - pct} 1 0%`;
+          positionCenterPuck(true);
+          updateStripModuleOrientations();
+          resizeAllStripCanvases();
+        } else {
+          const nh = Math.max(68, Math.min(640, Math.round(vDrag.startH + (cy - vDrag.sy))));
+          state.stripHeight = nh;
+          postNativeWindow({ action: 'updateStripLayout', idealHeight: nh, resizeWindow: true, animate: false });
+        }
+      });
+    });
+    hy.addEventListener('pointerup', endV);
+    hy.addEventListener('pointercancel', endV);
+    hy.addEventListener('lostpointercapture', endV);
+    hy.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      if (isWorkstationMode()) {
+        state.meteringSplit.row = 58;
+        localStorage.setItem(PREFS.meteringSplit, JSON.stringify(state.meteringSplit));
+        applyStripModulesLayout(false, false);
+        showToast('Row Split Reset (58%)');
+      } else {
+        const toWs = state.stripHeight <= 180;
+        state.stripHeight = toWs ? 340 : 80;
+        applyStripModulesLayout(true, true, toWs ? 980 : 760);
+      }
+    });
+  });
+  bindDragResize($('strip-height-handle'), { axis: 'y', getStart: () => state.stripHeight, min: 68, max: 640, badge: null, onUpdate: (nh) => { state.stripHeight = nh; applyStripModulesLayout(true, false); } });
   on('strip-height-handle', 'dblclick', (e) => { e.stopPropagation(); const toWs = state.stripHeight <= 180; state.stripHeight = toWs ? 340 : 80; applyStripModulesLayout(true, true, toWs ? 980 : 760); showToast(toWs ? 'Morphed to Metering Workstation' : 'Morphed to Compact Strip'); });
   on('strip-minimize-btn', 'click', (e) => { e.stopPropagation(); postNativeWindow({ action: 'minimizeStripWindow' }); if (!window.__FLATLINE_NATIVE_MACOS__) applyStripWindow(false); });
   on('strip-preset-sel', 'change', (e) => applyMeteringPreset(e.target.value, true));
@@ -2656,8 +2768,8 @@ function bindAllEvents() {
     const pop = $('strip-custom-preset-pop'), btn = e.currentTarget;
     if (!pop) return;
     const rect = btn.getBoundingClientRect();
-    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - 236, rect.left - 120))}px`;
-    pop.style.top = `${Math.max(8, Math.min(window.innerHeight - 110, rect.bottom + 6))}px`;
+    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - 236, rect.right - 220))}px`;
+    pop.style.top = `${Math.max(8, Math.min(window.innerHeight - 104, rect.bottom + 6))}px`;
     pop.classList.toggle('hidden');
     if (!pop.classList.contains('hidden')) { $('strip-custom-preset-name').value = ''; $('strip-custom-preset-name').focus(); }
   });
@@ -2698,12 +2810,12 @@ function bindAllEvents() {
     showToast(`Deleted preset "${removed.name}"`);
   });
 
-  // MasterBar-style Universal Center Crosshair Puck
+  // MasterBar-style Universal Center Crosshair Puck (no px/% floating badge)
   const centerPuck = $('strip-center-puck');
   if (centerPuck) {
     let puckDrag = null, puckRaf = 0;
-    const gH = $('strip-split-guide-h'), gV = $('strip-split-guide-v'), sBadge = $('strip-split-badge');
-    const showGuides = (onFlag) => { gH?.classList.toggle('hidden', !onFlag); gV?.classList.toggle('hidden', !onFlag); sBadge?.classList.toggle('hidden', !onFlag); };
+    const gH = $('strip-split-guide-h'), gV = $('strip-split-guide-v');
+    const showGuides = (onFlag) => { gH?.classList.toggle('hidden', !onFlag); gV?.classList.toggle('hidden', !onFlag); };
     centerPuck.addEventListener('dblclick', (e) => {
       e.preventDefault(); e.stopPropagation();
       state.meteringSplit = { col: 54, row: 58 };
@@ -2725,8 +2837,8 @@ function bindAllEvents() {
     });
     centerPuck.addEventListener('pointermove', (e) => {
       if (!puckDrag) return;
-      puckDrag.col = Math.max(25, Math.min(75, Math.round(((e.clientX - puckDrag.sr.left) / Math.max(1, puckDrag.sr.width)) * 100)));
-      puckDrag.row = Math.max(25, Math.min(75, Math.round(((e.clientY - puckDrag.sr.top) / Math.max(1, puckDrag.sr.height)) * 100)));
+      puckDrag.col = Math.max(20, Math.min(80, Math.round(((e.clientX - puckDrag.sr.left) / Math.max(1, puckDrag.sr.width)) * 100)));
+      puckDrag.row = Math.max(20, Math.min(80, Math.round(((e.clientY - puckDrag.sr.top) / Math.max(1, puckDrag.sr.height)) * 100)));
       if (puckRaf) return;
       puckRaf = requestAnimationFrame(() => {
         puckRaf = 0;
@@ -2737,7 +2849,6 @@ function bindAllEvents() {
         centerPuck.style.left = `${px.toFixed(1)}px`; centerPuck.style.top = `${py.toFixed(1)}px`;
         if (gH) gH.style.top = `${py.toFixed(1)}px`;
         if (gV) gV.style.left = `${px.toFixed(1)}px`;
-        if (sBadge) { sBadge.style.left = `${px.toFixed(1)}px`; sBadge.style.top = `${py.toFixed(1)}px`; sBadge.textContent = `${puckDrag.col}% × ${puckDrag.row}%`; }
         const scroller = $('strip-modules-scroll');
         const tRow = scroller?.querySelector(':scope > .strip-bento-row.is-top');
         const bRow = scroller?.querySelector(':scope > .strip-bento-row.is-bot');
@@ -2756,6 +2867,7 @@ function bindAllEvents() {
     });
     const endPuck = () => {
       if (!puckDrag) return;
+      if (puckRaf) { cancelAnimationFrame(puckRaf); puckRaf = 0; }
       puckDrag = null;
       centerPuck.classList.remove('dragging');
       showGuides(false);
@@ -2766,6 +2878,7 @@ function bindAllEvents() {
     };
     centerPuck.addEventListener('pointerup', endPuck);
     centerPuck.addEventListener('pointercancel', endPuck);
+    centerPuck.addEventListener('lostpointercapture', endPuck);
   }
 
   on('delta-target-select', 'change', (e) => { state.deltaTargetMode = e.target.value; localStorage.setItem(PREFS.deltaTargetMode, state.deltaTargetMode); showToast(state.deltaTargetMode === 'off' ? 'Delta EQ Target OFF' : `Delta EQ Target: ${state.deltaTargetMode.replace('_', ' ')}`); });
@@ -2788,13 +2901,75 @@ function bindAllEvents() {
     }).observe($('strip-window'));
   }
 
+  // Full-Bleed Ghost Edge Controller (Strip + Workstation Bento)
+  const ghostEdge = $('strip-ghost-edge'), ghostBar = $('strip-ghost-bar'), ghostLockBtn = $('strip-ghost-lock-btn');
+  if (ghostEdge && ghostBar) {
+    let ghostTimer = 0, ghostHoldUntil = 0, ghostHover = false, ghostHoverOpenedAt = 0;
+    const isGhostBusy = () =>
+      !!state.stripGhostLocked || ghostHover ||
+      document.activeElement === $('strip-preset-sel') ||
+      !$('strip-custom-preset-pop')?.classList.contains('hidden') ||
+      !!document.querySelector('.strip-web-popover:not(.hidden)') ||
+      Date.now() < ghostHoldUntil;
+    const setGhostOpen = (open) => {
+      clearTimeout(ghostTimer);
+      ghostBar.classList.toggle('is-open', !!open);
+      ghostEdge.classList.toggle('is-open', !!open);
+    };
+    const scheduleGhostClose = (delay = 240) => {
+      clearTimeout(ghostTimer);
+      ghostTimer = setTimeout(() => { if (!isGhostBusy()) setGhostOpen(false); }, delay);
+    };
+    if (state.stripGhostLocked) setGhostOpen(true);
+    ghostEdge.addEventListener('pointerenter', () => {
+      ghostHover = true;
+      if (!ghostBar.classList.contains('is-open')) ghostHoverOpenedAt = Date.now();
+      setGhostOpen(true);
+    });
+    ghostEdge.addEventListener('pointerleave', () => { ghostHover = false; scheduleGhostClose(); });
+    ghostEdge.addEventListener('click', (e) => {
+      e.stopPropagation();
+      // If pointerenter opened the bar moments before this click, keep it open rather than immediately closing
+      if (ghostBar.classList.contains('is-open') && Date.now() - ghostHoverOpenedAt < 400) return;
+      const willOpen = !ghostBar.classList.contains('is-open');
+      if (!willOpen && state.stripGhostLocked) {
+        state.stripGhostLocked = false;
+        localStorage.setItem(PREFS.stripGhostLock, 'false');
+        ghostLockBtn?.classList.remove('active-tool');
+      }
+      setGhostOpen(willOpen);
+    });
+    ghostBar.addEventListener('pointerenter', () => { ghostHover = true; setGhostOpen(true); });
+    ghostBar.addEventListener('pointerleave', () => { ghostHover = false; scheduleGhostClose(); });
+    $('strip-window')?.addEventListener('pointermove', (e) => {
+      if (!state.stripMode || state.stripGhostLocked) return;
+      const nearRight = (window.innerWidth - e.clientX) <= 22;
+      const nearHot = isWorkstationMode() ? (nearRight && e.clientY <= 120) || (window.innerWidth - e.clientX) <= 14 : nearRight;
+      if (nearHot && !ghostBar.classList.contains('is-open')) setGhostOpen(true);
+    }, { passive: true });
+    document.addEventListener('mouseleave', () => { ghostHover = false; scheduleGhostClose(200); });
+    ghostLockBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.stripGhostLocked = !state.stripGhostLocked;
+      localStorage.setItem(PREFS.stripGhostLock, String(state.stripGhostLocked));
+      ghostLockBtn.classList.toggle('active-tool', state.stripGhostLocked);
+      setGhostOpen(state.stripGhostLocked || ghostHover);
+      showToast(state.stripGhostLocked ? 'Toolbar locked open' : 'Ghost Edge auto-hide enabled');
+    });
+    ['strip-modules-btn', 'strip-profile-btn', 'strip-save-preset-btn'].forEach((id) => {
+      on(id, 'click', () => { ghostHoldUntil = Date.now() + 900; setGhostOpen(true); });
+    });
+    on('strip-preset-sel', 'blur', () => scheduleGhostClose(180));
+    ghostLockBtn?.classList.toggle('active-tool', !!state.stripGhostLocked);
+  }
+
   on('strip-clip-btn', 'click', () => $('clip-fix-btn')?.click());
   on('strip-ab-btn', 'click', () => $('eq-ab-btn')?.click());
   on('strip-profile-btn', 'click', (e) => { e.stopPropagation(); openStripProfileMenu(e.currentTarget); });
   on('strip-modules-btn', 'click', (e) => { e.stopPropagation(); openStripModulesMenu(e.currentTarget); });
   on('strip-mix-slider', 'input', (e) => { state.dryWet = Number(e.target.value); syncControlsToState(); syncDspAll(); });
   on('strip-trim-slider', 'input', (e) => { state.outputGainDb = Number(e.target.value); syncControlsToState(); syncDspAll(); });
-  on('strip-window', 'mousedown', (e) => { if (!e.target.closest('button, select, input, .strip-mod-handle, .strip-height-handle, .strip-drag-grip, .strip-center-puck, .strip-custom-preset-pop')) postNativeWindow({ action: 'startDrag' }); });
+  on('strip-window', 'mousedown', (e) => { if (!e.target.closest('button, select, input, #strip-ghost-edge, #strip-ghost-bar, .strip-mod-handle, .strip-mod-handle-y, .strip-row-divider, .strip-height-handle, .strip-drag-grip, .strip-center-puck, .strip-custom-preset-pop')) postNativeWindow({ action: 'startDrag' }); });
 
   // Settings controls
   on('settings-lufs-baseline', 'change', (e) => applyLufsBaseline(Number(e.target.value), true));

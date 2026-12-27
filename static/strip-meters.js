@@ -306,8 +306,12 @@ export class RtaMeterCanvas extends BaseMeterCanvas {
     }
     if (tall) {
       ctx.fillStyle = p.muted; ctx.globalAlpha = 0.72; ctx.font = `600 9.5px ${MONO_FONT}`; ctx.textAlign = 'left';
-      ctx.fillText('32', padX, this.height - 4); ctx.fillText('250', this.width * 0.34, this.height - 4);
-      ctx.fillText('2k', this.width * 0.64, this.height - 4); ctx.textAlign = 'right'; ctx.fillText('16k', this.width - padX, this.height - 4);
+      ctx.fillText('32', padX, this.height - 4);
+      if (this.width >= 150) {
+        ctx.fillText('250', this.width * 0.34, this.height - 4);
+        ctx.fillText('2k', this.width * 0.64, this.height - 4);
+      }
+      ctx.textAlign = 'right'; ctx.fillText('16k', this.width - padX, this.height - 4);
     }
     ctx.restore();
   }
@@ -673,7 +677,7 @@ export class VerticalMeterCanvas extends BaseMeterCanvas {
 
     const ctx = this._begin(), w = this.width, h = this.height;
     const padT = 3, padB = h >= 66 ? 12 : 3, plotH = Math.max(16, h - padT - padB);
-    const barW = Math.max(8, Math.min(18, (w - 14) / 2)), gap = 5, startX = (w - (barW * 2 + gap)) * 0.5;
+    const barW = Math.max(8, Math.min(34, (w - 18) / 2)), gap = Math.max(4, Math.min(10, w * 0.06)), startX = (w - (barW * 2 + gap)) * 0.5;
     const gKey = `${padT}|${plotH}|${pal.mid}|${pal.clip}`;
     if (!this._grad || this._gradKey !== gKey) {
       const g = ctx.createLinearGradient(0, padT + plotH, 0, padT);
@@ -804,6 +808,10 @@ export class LoudnessStripCanvas extends BaseMeterCanvas {
     if (isVert) {
       const fh = Math.max(0, fillFrac * h);
       if (fh > 0.5) { ctx.beginPath(); ctx.roundRect(0, h - fh, w, fh, r); ctx.fill(); }
+      if (h >= 96) {
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        for (const db of [-24, -14, -6]) ctx.fillRect(0, Math.round(h * (1 - norm(db))), w, 1);
+      }
       const ty = Math.round(h * (1 - baseFrac)) + 0.5;
       ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.4; ctx.setLineDash([2, 2]);
       ctx.beginPath(); ctx.moveTo(0, ty); ctx.lineTo(w, ty); ctx.stroke(); ctx.setLineDash([]);
@@ -814,6 +822,10 @@ export class LoudnessStripCanvas extends BaseMeterCanvas {
     } else {
       const fw = Math.max(0, fillFrac * w);
       if (fw > 0.5) { ctx.beginPath(); ctx.roundRect(0, 0, fw, h, r); ctx.fill(); }
+      if (w >= 120) {
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        for (const db of [-24, -14, -6]) ctx.fillRect(Math.round(w * norm(db)), 0, 1, h);
+      }
       const tx = Math.round(w * baseFrac) + 0.5;
       ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.4; ctx.setLineDash([2, 2]);
       ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, h); ctx.stroke(); ctx.setLineDash([]);
@@ -1030,8 +1042,8 @@ export class ImpulseResponseCanvas extends BaseMeterCanvas {
     ctx.strokeStyle = isLin ? pal.mid : pal.high; ctx.lineWidth = 1.9; ctx.stroke();
     if (tall) {
       ctx.fillStyle = p.muted; ctx.font = `600 8.5px ${MONO_FONT}`; ctx.globalAlpha = 0.78;
-      ctx.textAlign = 'left'; ctx.fillText(isLin ? '← Pre-ring (0°)' : '0 ms Pre-ring', 6, h - 5);
-      ctx.textAlign = 'right'; ctx.fillText(isLin ? 'FIR 2049' : phaseMode === 'natural' ? '2× 96k' : '1× 48k', w - 6, h - 5);
+      ctx.textAlign = 'left'; ctx.fillText(w < 150 ? (isLin ? '0° FIR' : '0 ms') : (isLin ? '← Pre-ring (0°)' : '0 ms Pre-ring'), 6, h - 5);
+      if (w >= 150) { ctx.textAlign = 'right'; ctx.fillText(isLin ? 'FIR 2049' : phaseMode === 'natural' ? '2× 96k' : '1× 48k', w - 6, h - 5); }
     }
     ctx.restore();
   }
@@ -1139,8 +1151,9 @@ export class MacroDynamicsCanvas extends BaseMeterCanvas {
       ctx.stroke();
     }
     ctx.fillStyle = p.muted; ctx.globalAlpha = 0.85; ctx.font = `600 8.5px ${MONO_FONT}`;
-    ctx.textAlign = 'left'; ctx.fillText(`PSR ${this.lastPsr !== null ? this.lastPsr.toFixed(1) : '--'}`, 5, h - 4);
-    ctx.textAlign = 'right'; ctx.fillText(`LRA ${this.lastLra.toFixed(1)} LU`, w - 5, h - 4);
+    const psrTxt = this.lastPsr !== null ? this.lastPsr.toFixed(1) : '--';
+    ctx.textAlign = 'left'; ctx.fillText(w < 140 ? `P ${psrTxt}` : `PSR ${psrTxt}`, 5, h - 4);
+    ctx.textAlign = 'right'; ctx.fillText(w < 140 ? `L ${this.lastLra.toFixed(1)}` : `LRA ${this.lastLra.toFixed(1)} LU`, w - 5, h - 4);
     ctx.restore();
   }
 }
@@ -1183,7 +1196,7 @@ export class StereoWidthRadarCanvas extends BaseMeterCanvas {
 
     const ctx = this._begin(), p = pal.base, w = this.width, h = this.height;
     const padT = h >= 88 ? 16 : 6, padB = this.subWarn ? 15 : 6;
-    const step = (h - padT - padB) / 3, barL = 32, barR = w - 34, barW = Math.max(30, barR - barL), cx = barL + barW * 0.5;
+    const step = (h - padT - padB) / 3, barL = w < 130 ? 24 : 32, barR = w - (w < 130 ? 26 : 34), barW = Math.max(14, barR - barL), cx = barL + barW * 0.5;
     for (let i = 0; i < 3; i++) {
       const lbl = this._labels[i], wd = this._w[i], cr = this._c[i];
       const col = i === 0 ? (this.subWarn ? '#fb7185' : pal.low || '#ff3b52') : i === 1 ? (pal.mid || '#4ade80') : (pal.high || '#38bdf8');
@@ -1198,7 +1211,7 @@ export class StereoWidthRadarCanvas extends BaseMeterCanvas {
     }
     if (this.subWarn) {
       ctx.fillStyle = '#fb7185'; ctx.font = `700 8px ${MONO_FONT}`; ctx.textAlign = 'center';
-      ctx.fillText('⚠ SUB PHASE RISK — CHECK MONO', w * 0.5, h - 4);
+      ctx.fillText(w < 150 ? '⚠ SUB PHASE' : '⚠ SUB PHASE RISK — CHECK MONO', w * 0.5, h - 4);
     }
     ctx.restore();
   }

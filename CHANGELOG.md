@@ -5,6 +5,25 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.21] — 2026-12-27 — Full-Bleed Ghost Edge Controls, 4-Edge Zero-Lag Resizing & All-17-Module Proportion Polish
+
+### Metering Window Redesign, Clean UI & Universal Resizing
+- **Full-Bleed Ghost Edge Right Controls (All Presets):**
+  - Replaced the always-on 415 px right control bar and the 40 px Bento top header bar with a slim `14 px` right-edge trigger (`#strip-ghost-edge` with live green/rose DSP status LED and hover grip).
+  - Hovering or clicking the right edge smoothly slides out `#strip-ghost-bar` anchored at `right: 20px` (zero overlap with the edge rail), including a persistent **Lock Open (`🔒`)** toggle (`flatline_strip_ghost_lock_v1`), `400ms` hover-to-click debounce, and auto-hold while any preset/profile/modules menu is open. Reclaims **~390+ px width** in Compact Strip and **40 px vertical height** across every Bento preset.
+- **Removed Floating `px`/`%` Resize Badges & Metering Toast Popups:**
+  - Deleted `.strip-size-badge`, `.strip-split-badge`, and `#strip-height-badge` completely so resize overlays never get stuck on meters.
+  - Suppressed `#toast` popups inside `VIEW_MODE === 'strip'` (`display: none !important` in `body.strip-mode` + early return in `showToast`) so bottom status pills (e.g., `Meter Decay: Normal...`) never cover the Metering Window.
+- **All-Sides Zero-Lag Module Resizing (`left`, `right`, `top`, `bottom`):**
+  - Added invisible-until-hover handles across all 4 module edges with non-overlapping seam hit zones (`0 px` overlap between adjacent `.is-right` and `.is-left` handles) and `overflow: visible !important` on `.strip-mod` so the full seam is grabbable across every utility and analyzer card.
+  - Eliminated drag lag by updating only the 1–2 touched DOM nodes and canvases inside `rAF` (no full DOM rebuild mid-drag), expanded `STRIP_RESIZE_LIMITS` up to `1600–1800 px`, and guaranteed cleanup on `pointerup`, `pointercancel`, and `lostpointercapture`.
+- **All-17-Module Proportion & Cohesion Polish:**
+  - Redesigned **`STATS` (`loudness`)** with 3 cohesive framed inset tiles (`LUFS` / `dBTP` / `PLR`) paired with a tick-marked `LoudnessStripCanvas` (`-24 / -14 / -6` dB ticks) across Compact Strip (`is-compact-h`, crisp `9 px` strip), Horizontal Bento, and Vertical Bento (`is-vert`, 3 stacked tiles + full-height vertical strip).
+  - Kept **`meter`** stacked cleanly with compact `.meter-mode-tag` chips (zero overflow at `96 px` Strip width) and proportionally scaling vertical bars (`8–34 px`).
+  - Framed **`dsp_hud`** (`LAT` / `LOAD` / `XRUN`) with smarter `is-vert` threshold (`2.4`) — zero clipping even at `1680×420` Ultrawide; added `-1 / 0 / +1` micro-scale labels on **`corr`**, full-width slider wrapping on vertical **`controls`**, full-bleed grids on **`translation` / `ab_phase` / `target`**, and narrow-width label guards across `RtaMeterCanvas`, `MacroDynamicsCanvas`, `StereoWidthRadarCanvas`, `ImpulseResponseCanvas`, and `.strip-canvas-tag`.
+
+---
+
 ## [v1.3.20] — 2026-12-27 — Bulletproof DSP Lifecycle, Live Stereo Correlation, Zero-Alloc 60/120Hz Metering & Proportional Bento Polish
 
 ### Automated Diagnostic & Engineering Hardening Pass (4 Verified Batches)
