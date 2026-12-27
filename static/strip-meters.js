@@ -57,6 +57,22 @@ export const WAVEFORM_ZOOMS = [
 ].map(([sec, label]) => ({ sec, label }));
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const dtAlpha = (a60, dt) => 1 - Math.pow(1 - Math.max(0.001, Math.min(0.999, a60)), Math.max(0.004, Math.min(0.05, dt)) * 60);
+const _rgbLut = new Map();
+const _rgbaLut = new Map();
+function rgbStr(r, g, b) {
+  const key = (r << 16) | (g << 8) | b;
+  let s = _rgbLut.get(key);
+  if (s === undefined) { s = `rgb(${r},${g},${b})`; if (_rgbLut.size > 4096) _rgbLut.clear(); _rgbLut.set(key, s); }
+  return s;
+}
+function rgbaStr(r, g, b, a) {
+  const ak = Math.round(a * 100);
+  const key = `${(r << 16) | (g << 8) | b}|${ak}`;
+  let s = _rgbaLut.get(key);
+  if (s === undefined) { s = `rgba(${r},${g},${b},${(ak / 100).toFixed(2)})`; if (_rgbaLut.size > 4096) _rgbaLut.clear(); _rgbaLut.set(key, s); }
+  return s;
+}
 const RTA_LOG_MIN = Math.log10(20), RTA_LOG_MAX = Math.log10(20000);
 const MONO_FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif';
 const RTA_LR4_WEIGHTS = Array.from({ length: 32 }, (_, i) => {
@@ -177,9 +193,15 @@ class BaseMeterCanvas {
     this.ctx = canvas.getContext('2d');
     this.width = width;
     this.height = height;
-    this.dpr = window.devicePixelRatio || 1;
+    this.dpr = Math.min(1.5, window.devicePixelRatio || 1);
     this._lastArgs = null;
+    this._lastRenderTs = 0;
     this.resize();
+  }
+  _dt(now = performance.now()) {
+    const dt = this._lastRenderTs > 0 ? Math.max(0.004, Math.min(0.05, (now - this._lastRenderTs) / 1000)) : (1 / 60);
+    this._lastRenderTs = now;
+    return dt;
   }
   resize() {
     if (!this.canvas?.parentElement) return;
@@ -221,9 +243,9 @@ export class RtaMeterCanvas extends BaseMeterCanvas {
   render(rtaBins, active, pal, speed = 'normal', visualStyle = 'bars') {
     this._lastArgs = [rtaBins, active, pal, speed, visualStyle];
     const ctx = this._begin(), p = pal.base, tall = this.height >= 92;
-    const now = performance.now(), dt = Math.min(0.1, Math.max(0.001, (now - this._lastTs) / 1000));
-    this._lastTs = now;
-    const [atk, rel, peakFall, holdMs] = speed === 'fast' ? [0.78, 0.34, 36, 320] : speed === 'slow' ? [0.22, 0.06, 10, 1100] : [0.52, 0.16, 22, 650];
+    const now = performance.now(), dt = this._dt(now);
+    const [atk60, rel60, peakFall, holdMs] = speed === 'fast' ? [0.78, 0.34, 36, 320] : speed === 'slow' ? [0.22, 0.06, 10, 1100] : [0.52, 0.16, 22, 650];
+    const atk = dtAlpha(atk60, dt), rel = dtAlpha(rel60, dt);
 
     ctx.strokeStyle = p.grid; ctx.lineWidth = 1; ctx.beginPath();
     for (const f of [0.35, 0.7]) { const y = Math.round(this.height * f) + 0.5; ctx.moveTo(4, y); ctx.lineTo(this.width - 4, y); }
@@ -299,6 +321,13 @@ export class GoniometerCanvas extends BaseMeterCanvas {
     this._heatHead = 0;
     this._agcGain = 2.6;
     this._lastSeq = -1;
+    this._px = new Float32Array(256);
+    this._py = new Float32Array(256);
+  }
+  _projX(l, r, sideSc, cx, rad) { return cx + Math.tanh((l - r) * 0.7071 * sideSc) * rad * 0.94; }
+  _projY(l, r, midSc, fold, cy, rad) {
+    const m = Math.tanh((l + r) * 0.7071 * midSc);
+    return cy - (fold ? Math.abs(m) : m) * rad * 0.94;
   }
   render(vecPairs, corr, active, pal, bandEnergies, opts = {}) {
     this._lastArgs = [vecPairs, corr, active, pal, bandEnergies, opts];
@@ -329,9 +358,8 @@ export class GoniometerCanvas extends BaseMeterCanvas {
     const widthFactor = clamp01((1 - (isFinite(corr) ? corr : 1)) * 0.75 + 0.08);
     const proj = (pt, sideSc = 1, midSc = 1, fold = false) => {
       const l = (pt[0] || 0) * totalGain, r = (pt[1] || 0) * totalGain;
-      const side = Math.tanh((l - r) * 0.7071 * sideSc);
-      const mid = fold ? Math.abs(Math.tanh((l + r) * 0.7071 * midSc)) : Math.tanh((l + r) * 0.7071 * midSc);
-      return [cx + side * rad * 0.94, cy - mid * rad * 0.94];
+      this._tmpX = this._projX(l, r, sideSc, cx, rad);
+      this._tmpY = this._projY(l, r, midSc, fold, cy, rad);
     };
 
     const ctx = this._begin();
@@ -362,7 +390,10 @@ export class GoniometerCanvas extends BaseMeterCanvas {
       ];
       for (const [ss, ms, col, lw, alpha] of rings) {
         ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.globalAlpha = alpha; ctx.beginPath();
-        latest.pts.forEach((pt, i) => { const [x, y] = proj(pt, ss, ms); i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
+        for (let i = 0; i < latest.pts.length; i++) {
+          proj(latest.pts[i], ss, ms);
+          i === 0 ? ctx.moveTo(this._tmpX, this._tmpY) : ctx.lineTo(this._tmpX, this._tmpY);
+        }
         ctx.stroke();
       }
     } else if (mode === 'polar_fan' && active) {
@@ -381,16 +412,17 @@ export class GoniometerCanvas extends BaseMeterCanvas {
       }
     } else if (mode === 'half_radar' && latest?.pts.length) {
       const cols = ['#ff3b52', '#fbbf24', '#4ade80', '#38bdf8', '#e879f9'];
-      latest.pts.forEach((pt, i) => {
-        const [x, y] = proj(pt, 1, 1, true);
+      for (let i = 0; i < latest.pts.length; i++) {
+        proj(latest.pts[i], 1, 1, true);
         ctx.strokeStyle = corr < 0 ? pal.clip : cols[i % cols.length]; ctx.globalAlpha = 0.72; ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
-      });
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(this._tmpX, this._tmpY); ctx.stroke();
+      }
     } else if (mode === 'heatmap') {
       if (hasNewSeq && latest?.pts.length) {
         const col = corr < 0 ? pal.clip : bandSliceColor(latest.be, pal, 0.95);
         for (let i = 0; i < latest.pts.length; i += 2) {
-          const [x, y] = proj(latest.pts[i]);
+          proj(latest.pts[i]);
+          const x = this._tmpX, y = this._tmpY;
           if (this.heatPts.length < 160) this.heatPts.push({ x, y, col });
           else {
             const slot = this.heatPts[this._heatHead];
@@ -407,21 +439,24 @@ export class GoniometerCanvas extends BaseMeterCanvas {
       }
     } else {
       const dotR = s >= 90 ? 1.8 : 1.35;
+      const pxBuf = this._px, pyBuf = this._py;
       for (let f = 0; f < this.trail.length; f++) {
         const frame = this.trail[f], isLatest = f === this.trail.length - 1, fpts = frame.pts;
+        const nPts = Math.min(fpts.length, pxBuf.length);
         const col = corr < 0 ? pal.clip : bandSliceColor(frame.be, pal, 0.9);
         ctx.strokeStyle = col; ctx.globalAlpha = ((f + 1) / this.trail.length) * (isLatest ? 0.95 : 0.48); ctx.lineWidth = isLatest ? 1.85 : 1.1;
         ctx.beginPath();
-        for (let i = 0; i < fpts.length; i++) {
-          const [px, py] = proj(fpts[i]);
-          i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        for (let i = 0; i < nPts; i++) {
+          const l = (fpts[i][0] || 0) * totalGain, r = (fpts[i][1] || 0) * totalGain;
+          const x = this._projX(l, r, 1, cx, rad), y = this._projY(l, r, 1, false, cy, rad);
+          pxBuf[i] = x; pyBuf[i] = y;
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
         }
         ctx.stroke();
         if (isLatest) {
           ctx.fillStyle = col; ctx.globalAlpha = 0.9;
-          for (let i = 0; i < fpts.length; i += 2) {
-            const [px, py] = proj(fpts[i]);
-            ctx.beginPath(); ctx.arc(px, py, dotR, 0, Math.PI * 2); ctx.fill();
+          for (let i = 0; i < nPts; i += 2) {
+            ctx.beginPath(); ctx.arc(pxBuf[i], pyBuf[i], dotR, 0, Math.PI * 2); ctx.fill();
           }
         }
       }
@@ -548,23 +583,25 @@ export class WaveformCanvas extends BaseMeterCanvas {
           const absPk = Math.max(Math.abs(top), Math.abs(bot));
           if (absPk <= 0.004) return;
           const yTop = cy - top * maxH, yBot = cy - bot * maxH, colH = Math.max(1.2, yBot - yTop), rH = Math.max(1, rms * maxH);
-          const isClip = absPk >= 0.98, rgb = `rgb(${r},${g},${b})`;
+          const isClip = absPk >= 0.98, rgb = rgbStr(r, g, b);
           if (hdShape === 'dual_hd') {
-            drawBand(`rgba(${r},${g},${b},0.46)`, yTop, colH); drawBand(rgb, cy - rH, rH * 2);
+            drawBand(rgbaStr(r, g, b, 0.46), yTop, colH); drawBand(rgb, cy - rH, rH * 2);
             if (absPk > 0.72) drawBand('rgba(255,255,255,0.75)', cy - rH * 0.32, rH * 0.64);
           } else if (hdShape === 'silk_hd') {
-            drawBand(`rgba(${r},${g},${b},0.56)`, yTop, colH);
+            drawBand(rgbaStr(r, g, b, 0.56), yTop, colH);
             const cH = colH * 0.52;
-            drawBand(`rgb(${Math.min(255, r + 42)},${Math.min(255, g + 42)},${Math.min(255, b + 42)})`, yTop + (colH - cH) * 0.5, cH);
+            drawBand(rgbStr(Math.min(255, r + 42), Math.min(255, g + 42), Math.min(255, b + 42)), yTop + (colH - cH) * 0.5, cH);
           } else if (hdShape === 'mastering_hd') {
             drawBand(isClip ? '#ff2244' : rgb, yTop, colH);
-            drawBand(`rgba(${Math.round(r * 0.32)},${Math.round(g * 0.32)},${Math.round(b * 0.32)},0.78)`, cy - rH, rH * 2);
+            drawBand(rgbaStr(Math.round(r * 0.32), Math.round(g * 0.32), Math.round(b * 0.32), 0.78), cy - rH, rH * 2);
             if (isClip) drawBand('#ffffff', yTop, 2.5);
           } else if (hdShape === 'multiband_hd') {
-            for (const [col, sc] of [['rgba(255,62,78,0.78)', 0.35 + lo * 1.45], ['rgba(64,255,138,0.85)', 0.25 + md * 1.55], ['rgba(115,200,255,0.94)', 0.15 + hi * 1.65]]) {
-              const k = Math.min(1, sc), bt = cy - top * maxH * k, bb = cy - bot * maxH * k;
-              drawBand(col, bt, bb - bt);
-            }
+            let k = Math.min(1, 0.35 + lo * 1.45), bt = cy - top * maxH * k, bb = cy - bot * maxH * k;
+            drawBand('rgba(255,62,78,0.78)', bt, bb - bt);
+            k = Math.min(1, 0.25 + md * 1.55); bt = cy - top * maxH * k; bb = cy - bot * maxH * k;
+            drawBand('rgba(64,255,138,0.85)', bt, bb - bt);
+            k = Math.min(1, 0.15 + hi * 1.65); bt = cy - top * maxH * k; bb = cy - bot * maxH * k;
+            drawBand('rgba(115,200,255,0.94)', bt, bb - bt);
           } else if (hdShape === 'crest_hd') {
             const cr = 20 * Math.log10(Math.max(1e-4, absPk) / Math.max(1e-4, rms * 0.7));
             drawBand('rgba(226,232,240,0.42)', yTop, colH);
@@ -621,14 +658,14 @@ export class VerticalMeterCanvas extends BaseMeterCanvas {
   render(valL, valR, mode, thresholdDb, pal, decaySpeed = 'normal') {
     this._lastArgs = [valL, valR, mode, thresholdDb, pal, decaySpeed];
     const now = performance.now();
-    const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTs) / 1000));
-    this._lastTs = now;
+    const dt = this._dt(now);
     const dp = METER_DECAY_PRESETS[decaySpeed] || METER_DECAY_PRESETS.normal;
     const minDb = mode === 'lufs' ? -42 : -48, norm = (db) => clamp01((db - minDb) / -minDb);
     const vL = isFinite(valL) ? Math.max(minDb, Math.min(0, valL)) : minDb;
     const vR = isFinite(valR) ? Math.max(minDb, Math.min(0, valR)) : minDb;
-    this.smoothL += (vL - this.smoothL) * (vL > this.smoothL ? 0.55 : dp.smoothFall);
-    this.smoothR += (vR - this.smoothR) * (vR > this.smoothR ? 0.55 : dp.smoothFall);
+    const aAtk = dtAlpha(0.55, dt), aRel = dtAlpha(dp.smoothFall, dt);
+    this.smoothL += (vL - this.smoothL) * (vL > this.smoothL ? aAtk : aRel);
+    this.smoothR += (vR - this.smoothR) * (vR > this.smoothR ? aAtk : aRel);
     if (this.smoothL >= this.peakL) { this.peakL = this.smoothL; this._holdUntilL = now + dp.holdMs; }
     else if (now >= this._holdUntilL) this.peakL = Math.max(this.smoothL, this.peakL - dp.fallDbSec * dt);
     if (this.smoothR >= this.peakR) { this.peakR = this.smoothR; this._holdUntilR = now + dp.holdMs; }
@@ -670,14 +707,14 @@ export class StereoVuCanvas extends BaseMeterCanvas {
   render(vuL, vuR, pal, refBaselineDb = -14, decaySpeed = 'normal') {
     this._lastArgs = [vuL, vuR, pal, refBaselineDb, decaySpeed];
     const now = performance.now();
-    const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTs) / 1000));
-    this._lastTs = now;
+    const dt = this._dt(now);
     const dp = METER_DECAY_PRESETS[decaySpeed] || METER_DECAY_PRESETS.normal;
     const offset = Math.abs(refBaselineDb || -14);
     const tL = Math.max(-20, Math.min(3, (isFinite(vuL) ? vuL : -90) + offset));
     const tR = Math.max(-20, Math.min(3, (isFinite(vuR) ? vuR : -90) + offset));
-    this.smoothL += (tL - this.smoothL) * (tL > this.smoothL ? 0.55 : dp.smoothFall);
-    this.smoothR += (tR - this.smoothR) * (tR > this.smoothR ? 0.55 : dp.smoothFall);
+    const aAtk = dtAlpha(0.55, dt), aRel = dtAlpha(dp.smoothFall, dt);
+    this.smoothL += (tL - this.smoothL) * (tL > this.smoothL ? aAtk : aRel);
+    this.smoothR += (tR - this.smoothR) * (tR > this.smoothR ? aAtk : aRel);
     if (this.smoothL >= this.peakL) { this.peakL = this.smoothL; this._holdUntilL = now + dp.holdMs; }
     else if (now >= this._holdUntilL) this.peakL = Math.max(this.smoothL, this.peakL - dp.fallDbSec * dt);
     if (this.smoothR >= this.peakR) { this.peakR = this.smoothR; this._holdUntilR = now + dp.holdMs; }
@@ -742,12 +779,11 @@ export class LoudnessStripCanvas extends BaseMeterCanvas {
   render(lufs, baselineDb = -14, pal = {}, decaySpeed = 'normal') {
     this._lastArgs = [lufs, baselineDb, pal, decaySpeed];
     const now = performance.now();
-    const dt = Math.min(0.1, Math.max(0.001, (now - this._lastTs) / 1000));
-    this._lastTs = now;
+    const dt = this._dt(now);
     const dp = METER_DECAY_PRESETS[decaySpeed] || METER_DECAY_PRESETS.normal;
     const minDb = -42, maxDb = 0, norm = (db) => clamp01((db - minDb) / (maxDb - minDb));
     const v = isFinite(lufs) ? Math.max(minDb, Math.min(maxDb, lufs)) : minDb;
-    this.smooth += (v - this.smooth) * (v > this.smooth ? 0.45 : dp.smoothFall);
+    this.smooth += (v - this.smooth) * (v > this.smooth ? dtAlpha(0.45, dt) : dtAlpha(dp.smoothFall, dt));
     if (this.smooth >= this.peak) { this.peak = this.smooth; this._holdUntil = now + dp.holdMs; }
     else if (now >= this._holdUntil) this.peak = Math.max(this.smooth, this.peak - dp.fallDbSec * dt);
 
@@ -939,19 +975,21 @@ export class StereoPanFieldCanvas extends BaseMeterCanvas {
   render(outL, outR, corr, rtaBins, active, pal, showHold = false) {
     this._lastArgs = [outL, outR, corr, rtaBins, active, pal, showHold];
     const p = pal.base, w = this.width, h = this.height, cx = w * 0.5, tall = h >= 92;
-    this.smoothPan += ((active && isFinite(outL) && isFinite(outR) ? Math.max(-1, Math.min(1, (outR - outL) / 12)) : 0) - this.smoothPan) * 0.18;
-    this.smoothWidth += ((active && isFinite(corr) ? clamp01((1 - corr) * 0.65 + 0.14) : 0.06) - this.smoothWidth) * 0.16;
+    const dt = this._dt();
+    const showFreqLabels = tall && w >= 155;
+    this.smoothPan += ((active && isFinite(outL) && isFinite(outR) ? Math.max(-1, Math.min(1, (outR - outL) / 12)) : 0) - this.smoothPan) * dtAlpha(0.18, dt);
+    this.smoothWidth += ((active && isFinite(corr) ? clamp01((1 - corr) * 0.65 + 0.14) : 0.06) - this.smoothWidth) * dtAlpha(0.16, dt);
     if (Math.abs(this.smoothPan) > Math.abs(this.maxDrift)) this.maxDrift = this.smoothPan;
 
     const ctx = this._begin();
     ctx.strokeStyle = p.grid; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(Math.round(cx) + 0.5, 4); ctx.lineTo(Math.round(cx) + 0.5, h - (tall ? 14 : 4)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(Math.round(cx) + 0.5, tall ? 16 : 4); ctx.lineTo(Math.round(cx) + 0.5, h - (tall ? 16 : 4)); ctx.stroke();
     if (showHold && Math.abs(this.maxDrift) > 0.03) {
       const dx = cx + this.maxDrift * (w * 0.34);
       ctx.strokeStyle = pal.clip; ctx.globalAlpha = 0.6; ctx.setLineDash([2, 2]);
-      ctx.beginPath(); ctx.moveTo(dx, 6); ctx.lineTo(dx, h - (tall ? 14 : 6)); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(dx, tall ? 18 : 6); ctx.lineTo(dx, h - (tall ? 18 : 6)); ctx.stroke(); ctx.setLineDash([]);
     }
-    const rows = tall ? 6 : 4, padT = tall ? 14 : 6, stepY = (h - padT * 2 - (tall ? 1 : 0)) / Math.max(1, rows - 1);
+    const rows = tall ? 6 : 4, padT = tall ? 22 : 6, padB = tall ? 22 : 6, stepY = (h - padT - padB) / Math.max(1, rows - 1);
     const labels = tall ? ['16k', '6k', '2k', '500', '100', '40'] : ['12k', '2k', '400', '60'];
     for (let i = 0; i < rows; i++) {
       const u = 1 - i / Math.max(1, rows - 1), energy = active && rtaBins ? clamp01((rtaBins[Math.round(u * 31)] + 72) / 64) : 0.12;
@@ -960,7 +998,7 @@ export class StereoPanFieldCanvas extends BaseMeterCanvas {
       ctx.fillStyle = freqToPaletteColor(u, pal, Math.max(0.5, energy)); ctx.globalAlpha = 0.28 + energy * 0.22;
       ctx.beginPath(); ctx.roundRect(panPx - halfW, y - 3.5, halfW * 2, 7, 3.5); ctx.fill();
       ctx.globalAlpha = 0.95; ctx.beginPath(); ctx.arc(panPx, y, tall ? 3.2 : 2.5, 0, Math.PI * 2); ctx.fill();
-      if (tall) { ctx.fillStyle = p.muted; ctx.globalAlpha = 0.65; ctx.font = `600 8.5px ${MONO_FONT}`; ctx.textAlign = 'left'; ctx.fillText(labels[i], 5, y + 3); }
+      if (showFreqLabels) { ctx.fillStyle = p.muted; ctx.globalAlpha = 0.65; ctx.font = `600 8.5px ${MONO_FONT}`; ctx.textAlign = 'left'; ctx.fillText(labels[i], 5, y + 3); }
     }
     if (tall) {
       ctx.fillStyle = p.muted; ctx.globalAlpha = 0.7; ctx.font = `600 8.5px ${MONO_FONT}`;
@@ -1000,17 +1038,30 @@ export class ImpulseResponseCanvas extends BaseMeterCanvas {
 }
 
 export class DspHudCanvas extends BaseMeterCanvas {
-  constructor(canvas) { super(canvas, 74, 24); this.hist = []; }
+  constructor(canvas) {
+    super(canvas, 74, 24);
+    this._ring = new Float32Array(60);
+    this._head = 0;
+    this._count = 0;
+    this._lastPushTs = 0;
+  }
   render(loadPct, pal) {
     this._lastArgs = [loadPct, pal];
-    this.hist.push(Math.max(0, Math.min(100, loadPct || 0)));
-    while (this.hist.length > 60) this.hist.shift();
+    const now = performance.now();
+    if (now - this._lastPushTs >= 33) {
+      this._lastPushTs = now;
+      const idx = (this._head + this._count) % 60;
+      this._ring[idx] = Math.max(0, Math.min(100, loadPct || 0));
+      if (this._count < 60) this._count++;
+      else this._head = (this._head + 1) % 60;
+    }
     const ctx = this._begin(), w = this.width, h = this.height, step = w / 60;
     ctx.beginPath();
-    this.hist.forEach((v, i) => {
-      const x = w - (this.hist.length - i) * step, y = h - 2 - (Math.min(40, v) / 40) * (h - 4);
+    for (let i = 0; i < this._count; i++) {
+      const v = this._ring[(this._head + i) % 60];
+      const x = w - (this._count - i) * step, y = h - 2 - (Math.min(40, v) / 40) * (h - 4);
       i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-    });
+    }
     ctx.strokeStyle = loadPct > 70 ? pal.clip : pal.high; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.restore();
   }
@@ -1022,6 +1073,7 @@ export class MacroDynamicsCanvas extends BaseMeterCanvas {
     super(canvas, 220, 62);
     this._lufs = new Float32Array(MACRO_CAP).fill(-60);
     this._tp = new Float32Array(MACRO_CAP).fill(-60);
+    this._lraScratch = new Float32Array(MACRO_CAP);
     this._head = 0;
     this._count = 0;
     this._lastSampleTs = 0;
@@ -1042,14 +1094,16 @@ export class MacroDynamicsCanvas extends BaseMeterCanvas {
       this._tp[idx] = curT;
       if (this._count < MACRO_CAP) this._count++;
       else this._head = (this._head + 1) & MACRO_MASK;
-      const vals = [];
+      const sc = this._lraScratch;
+      let scLen = 0;
       for (let i = 0; i < this._count; i++) {
         const v = this._lufs[(this._head + i) & MACRO_MASK];
-        if (v > -50) vals.push(v);
+        if (v > -50) sc[scLen++] = v;
       }
-      if (vals.length >= 6) {
-        vals.sort((a, b) => a - b);
-        this.lastLra = Math.max(0, vals[Math.floor(vals.length * 0.92)] - vals[Math.floor(vals.length * 0.1)]);
+      if (scLen >= 6) {
+        const view = sc.subarray(0, scLen);
+        view.sort();
+        this.lastLra = Math.max(0, view[Math.floor(scLen * 0.92)] - view[Math.floor(scLen * 0.1)]);
       } else this.lastLra = 0;
       this.lastPsr = active && curT > -58 && this._stLufs > -58 ? Math.max(0, curT - this._stLufs) : null;
     }
@@ -1096,41 +1150,43 @@ export class StereoWidthRadarCanvas extends BaseMeterCanvas {
     super(canvas, 176, 56);
     this._w = [0.2, 0.4, 0.5];
     this._c = [1, 1, 1];
+    this._labels = ['SUB', 'MID', 'AIR'];
     this.subWarn = false;
   }
   render(rtaBins, corr, vecPairs, active, pal) {
     this._lastArgs = [rtaBins, corr, vecPairs, active, pal];
+    const dt = this._dt(), a = dtAlpha(0.18, dt);
     const baseCorr = isFinite(corr) ? Math.max(-1, Math.min(1, corr)) : 1;
-    const avgE = (a, b) => {
+    const avgE = (s0, s1) => {
       if (!active || !rtaBins?.length) return -90;
-      let s = 0; for (let i = a; i <= b; i++) s += isFinite(rtaBins[i]) ? rtaBins[i] : -90;
-      return s / (b - a + 1);
+      let s = 0; for (let i = s0; i <= s1; i++) s += isFinite(rtaBins[i]) ? rtaBins[i] : -90;
+      return s / (s1 - s0 + 1);
     };
-    const eSub = avgE(0, 7), eMid = avgE(8, 21), eAir = avgE(22, 31);
+    const eSub = avgE(0, 7);
     const totalW = active ? clamp01((1 - baseCorr) * 0.72 + 0.08) : 0.04;
     let vecWidth = totalW;
     if (active && vecPairs?.length) {
       let sAbs = 0, mAbs = 0;
-      for (const pair of vecPairs) { const l = pair[0] || 0, r = pair[1] || 0; sAbs += Math.abs(l - r); mAbs += Math.abs(l + r); }
+      for (let i = 0; i < vecPairs.length; i++) {
+        const pair = vecPairs[i], l = pair[0] || 0, r = pair[1] || 0;
+        sAbs += Math.abs(l - r); mAbs += Math.abs(l + r);
+      }
       vecWidth = clamp01((sAbs / Math.max(1e-5, mAbs + sAbs)) * 1.65);
     }
-    const tgtW = [clamp01(totalW * 0.65 + (eSub > -40 ? 0.04 : 0)), clamp01(totalW * 0.85 + vecWidth * 0.25), clamp01(vecWidth * 0.9 + totalW * 0.25)];
-    const tgtC = [Math.max(-1, Math.min(1, baseCorr + 0.08)), baseCorr, Math.max(-1, Math.min(1, baseCorr - 0.06))];
-    for (let i = 0; i < 3; i++) {
-      this._w[i] += (tgtW[i] - this._w[i]) * 0.18;
-      this._c[i] += (tgtC[i] - this._c[i]) * 0.18;
-    }
+    this._w[0] += (clamp01(totalW * 0.65 + (eSub > -40 ? 0.04 : 0)) - this._w[0]) * a;
+    this._w[1] += (clamp01(totalW * 0.85 + vecWidth * 0.25) - this._w[1]) * a;
+    this._w[2] += (clamp01(vecWidth * 0.9 + totalW * 0.25) - this._w[2]) * a;
+    this._c[0] += (Math.max(-1, Math.min(1, baseCorr + 0.08)) - this._c[0]) * a;
+    this._c[1] += (baseCorr - this._c[1]) * a;
+    this._c[2] += (Math.max(-1, Math.min(1, baseCorr - 0.06)) - this._c[2]) * a;
     this.subWarn = active && eSub > -36 && this._c[0] < 0.18;
 
     const ctx = this._begin(), p = pal.base, w = this.width, h = this.height;
-    const rows = [
-      ['SUB', this._w[0], this._c[0], this.subWarn ? '#fb7185' : pal.low || '#ff3b52'],
-      ['MID', this._w[1], this._c[1], pal.mid || '#4ade80'],
-      ['AIR', this._w[2], this._c[2], pal.high || '#38bdf8'],
-    ];
     const padT = h >= 88 ? 16 : 6, padB = this.subWarn ? 15 : 6;
     const step = (h - padT - padB) / 3, barL = 32, barR = w - 34, barW = Math.max(30, barR - barL), cx = barL + barW * 0.5;
-    rows.forEach(([lbl, wd, cr, col], i) => {
+    for (let i = 0; i < 3; i++) {
+      const lbl = this._labels[i], wd = this._w[i], cr = this._c[i];
+      const col = i === 0 ? (this.subWarn ? '#fb7185' : pal.low || '#ff3b52') : i === 1 ? (pal.mid || '#4ade80') : (pal.high || '#38bdf8');
       const y = padT + i * step + step * 0.5;
       ctx.fillStyle = p.muted; ctx.font = `700 8.5px ${MONO_FONT}`; ctx.textAlign = 'left'; ctx.fillText(lbl, 5, y + 3);
       ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.roundRect(barL, y - 3.5, barW, 7, 3.5); ctx.fill();
@@ -1139,7 +1195,7 @@ export class StereoWidthRadarCanvas extends BaseMeterCanvas {
       ctx.globalAlpha = 0.5; ctx.fillStyle = '#ffffff'; ctx.fillRect(cx - 0.5, y - 5, 1, 10); ctx.globalAlpha = 1;
       ctx.fillStyle = cr < 0.15 ? '#fb7185' : p.muted; ctx.textAlign = 'right';
       ctx.fillText(`${cr >= 0 ? '+' : ''}${cr.toFixed(1)}`, w - 4, y + 3);
-    });
+    }
     if (this.subWarn) {
       ctx.fillStyle = '#fb7185'; ctx.font = `700 8px ${MONO_FONT}`; ctx.textAlign = 'center';
       ctx.fillText('⚠ SUB PHASE RISK — CHECK MONO', w * 0.5, h - 4);

@@ -145,6 +145,22 @@
 
 ---
 
+## Shipped in v1.3.20 (Bulletproof DSP Lifecycle, Live Stereo Correlation, Zero-Alloc 60/120Hz Metering & Bento Polish)
+
+1. **[x] Shipped in v1.3.20 — Hardened DSP Start / Stop / Restart Lifecycle:**
+   - Serialized `NativeTapEngine` with `_lifecycle_lock`, added `4.0s` `select.select` handshake timeout and `stop → SIGTERM → SIGKILL` escalation, preallocated zero-alloc RT buffers in `FlatLineTap.swift` with CoreAudio `DeviceIsAlive` / `NominalSampleRate` listeners, added `_sysAudioBusy` frontend guard + WS state reconciliation, and throttled idle `/ws/telemetry` to `2 Hz`.
+
+2. **[x] Shipped in v1.3.20 — Fixed Stereo Correlation & Exact FFT Calibration:**
+   - Updated Metering Window `#strip-corr-dot` and `#strip-corr-val` live at 12 Hz, added full stereo correlation & metering telemetry to `SystemAudioEngine`, switched `FlatLineTap.swift` to `vDSP_HANN_DENORM` + ENBW (`1.5×`) exact `-6.0 dBFS` FFT scaling, and switched FFT/RTA to averaged stereo power so out-of-phase content never cancels.
+
+3. **[x] Shipped in v1.3.20 — Zero-Alloc 60/120 Hz Metering & Proportional Bento Polish:**
+   - Fixed `.strip-mod.is-vert.strip-*` compound selectors (zero overflows across All 17 modules, Compact `640×80`, and all 9 preset × viewport checks), capped `ProQCanvas` DPR at `1.5×` with cached gradient, converted all 8 smoothed meters to `dt`-normalized ballistics, eliminated hot `rAF` GC allocations, guarded single `_rafId`, and fixed compact `eq`/`pan_field` label collisions.
+
+4. **[x] Shipped in v1.3.20 — Whole-App Stability & Leak Fixes:**
+   - Moved Apple Music artwork extraction off the main thread (`osascript` temp file), removed all notification observers on quit, deduplicated WS reconnect timers, and persisted `mono_check` in presets.
+
+---
+
 ## Planned for v2.0 (Major Milestone)
 
 1. **WebGL2 / GPU-Accelerated Analyzer Rewrite:**

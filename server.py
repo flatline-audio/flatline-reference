@@ -264,7 +264,7 @@ async def telemetry_ws(ws: WebSocket) -> None:
                 cached_json = json.dumps(payload)
                 last_key = key
             await ws.send_text(cached_json)
-            await asyncio.sleep(1.0 / 60.0)
+            await asyncio.sleep(1.0 / 60.0 if payload.get("running", False) else 0.5)
     except (WebSocketDisconnect, Exception):
         return
 

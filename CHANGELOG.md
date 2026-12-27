@@ -5,6 +5,26 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.3.20] — 2026-12-27 — Bulletproof DSP Lifecycle, Live Stereo Correlation, Zero-Alloc 60/120Hz Metering & Proportional Bento Polish
+
+### Automated Diagnostic & Engineering Hardening Pass (4 Verified Batches)
+- **Bulletproof DSP Start / Stop / Restart Lifecycle:**
+  - Added `_lifecycle_lock = threading.RLock()` around `NativeTapEngine.start()` / `stop()`, non-blocking `select.select` handshake timeout (`4.0s`), and clean teardown escalation (`{"cmd":"stop"}` 0.8s → `SIGTERM` 0.6s → `SIGKILL` 0.5s + pipe cleanup) — eliminates concurrent double-start orphan leaks, lingering slow-stop processes, and startup deadlocks.
+  - Replaced audio-thread Swift `Array` allocations & ARC inside `FlatLineTap.swift` with preallocated raw buffers (`pendingSecBuf`, `activeSecBuf`, `pendingFirBuf`, `z1L`/`z2L`/`z1R`/`z2R` + `LinearPhaseConvolver.setKernelPtr`), added re-entrancy-safe `teardownAndExit()` locking, and registered CoreAudio `kAudioDevicePropertyDeviceIsAlive` & `kAudioDevicePropertyNominalSampleRate` listeners for clean recovery on unplug or sample-rate changes.
+  - Added `_sysAudioBusy` double-click guard and `try/catch/finally` across both stop/start paths in `toggleSystemAudio()`, reconciled `state.systemRunning` automatically from WebSocket telemetry, and throttled idle `/ws/telemetry` heartbeats from `60 Hz → 2 Hz`.
+- **Fixed Stereo Correlation & Exact FFT Calibration:**
+  - Fixed the frozen Metering Window correlation module — `tickFrame()` now updates `#strip-corr-dot` (`left`, `background`, `boxShadow`) and `#strip-corr-val` text live at the 12 Hz DOM throttle (`BroadcastChannel` verified `+1.00` → `+0.71`).
+  - Added full stereo telemetry (`corr`, `rms_l/r`, `tp_l/r`, `vu_l/r`, `lufs`, 32-bin stereo `rta`, `vec`, `wf_slices`, `sample_rate`, `buf_frames`) to Manual/BlackHole `SystemAudioEngine`.
+  - Switched `FlatLineTap.swift` FFT windowing from `vDSP_HANN_NORM` to `vDSP_HANN_DENORM` with ENBW (`1.5×`) calibration (exact `-6.0 dBFS` sine readouts instead of `+4.3 dB` hot) and switched band integration to averaged stereo power `0.5*(|FFT(L)|² + |FFT(R)|²)` so out-of-phase (`L = -R`) content never cancels to `-90 dB`.
+- **Zero-Alloc 60/120 Hz Metering & Proportional Bento Polish:**
+  - Fixed compound CSS selectors (`.strip-mod.is-vert.strip-*`) across `corr`, `translation`, `dsp_hud`, `controls`, and `loudness` — eliminated `dsp_hud` (`+54 px`), `controls` (`±32 px`), and `640×80` Compact Strip (`+18.51 px` → `-8 px` clean gap) overflows, and restored a crisp `7 px` horizontal `.corr-track` inside vertical Bento cells.
+  - Capped `ProQCanvas` backing DPR at `1.5×` (matching all meters), cached its compact strip `CanvasGradient`, and added narrow-width label collision guards in `ProQCanvas` (`-18` vs `100` Hz) and `StereoPanFieldCanvas` (`PAN`/`16k` & `40`/`L`).
+  - Normalized ballistics with `dtAlpha(a60, dt)` across all 8 smoothed renderers (`RtaMeterCanvas`, `VerticalMeterCanvas`, `StereoVuCanvas`, `LoudnessStripCanvas`, `StereoPanFieldCanvas`, `StereoWidthRadarCanvas`, `ProQCanvas`), eliminated hot `rAF` heap allocations (`DspHudCanvas` `Float32Array` ring, `GoniometerCanvas` XY scratch, `WaveformCanvas` quantized color LUTs, `MacroDynamicsCanvas` LRA scratch, `tickFrame` reusable payload structs), and unified `rAF` scheduling behind a single `_rafId` / `_rafTimer` guard.
+- **Whole-App Stability & Leak Fixes:**
+  - Moved Apple Music artwork extraction completely off the macOS main thread (`osascript` temp-file helper with `defer` cleanup, eliminating `DispatchQueue.main.sync` UI freezes), removed all `NotificationCenter` / `NSWorkspace` / `DistributedNotificationCenter` observers in `applicationWillTerminate`, deduplicated `_wsReconnectTimer` in `connectTelemetryWS()`, and persisted `mono_check` across preset save/load.
+
+---
+
 ## [v1.3.19] — 2026-12-26 — Metering Window Overhaul, Individual Resizing, Crash Fixes & Instant Now Playing
 
 ### Root-Cause Fixes (Crash Reports, Now Playing, Per-Module Bento Resizing & Compact Strip)

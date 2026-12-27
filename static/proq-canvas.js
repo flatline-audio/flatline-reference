@@ -59,13 +59,14 @@ export class ProQCanvas {
     const rect = this.canvas.parentElement.getBoundingClientRect();
     const w = Math.max(this.compactMode ? 90 : 300, Math.round(rect.width));
     const h = Math.max(this.compactMode ? 36 : 200, Math.round(rect.height));
-    const dpr = window.devicePixelRatio || 1, pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1), pw = Math.round(w * dpr), ph = Math.round(h * dpr);
     this._rect = this.canvas.getBoundingClientRect();
     if (this.canvas.width === pw && this.canvas.height === ph && this.width === w && this.height === h) return;
     Object.assign(this, { width: w, height: h, dpr });
     this.canvas.width = pw;
     this.canvas.height = ph;
     this._gridKey = '';
+    this._compactGradKey = '';
     this._rect = this.canvas.getBoundingClientRect();
     if (this.state) this.render(this.state, this._lastTelemetry || null);
   }
@@ -260,8 +261,10 @@ export class ProQCanvas {
     ctx.restore();
   }
 
-  _smoothArray(target, cacheKey, speed) {
-    const [atk, rel] = speed === 'fast' ? [0.78, 0.36] : speed === 'slow' ? [0.11, 0.04] : [0.36, 0.14];
+  _smoothArray(target, cacheKey, speed, dtSec = 1 / 60) {
+    const [atk60, rel60] = speed === 'fast' ? [0.78, 0.36] : speed === 'slow' ? [0.11, 0.04] : [0.36, 0.14];
+    const dt60 = Math.max(0.004, Math.min(0.05, dtSec)) * 60;
+    const atk = 1 - Math.pow(1 - atk60, dt60), rel = 1 - Math.pow(1 - rel60, dt60);
     let prev = this[cacheKey];
     if (!prev || prev.length !== target.length) {
       prev = this[cacheKey] = Float32Array.from(target, (v) => (isFinite(v) ? v : -96));
@@ -318,9 +321,9 @@ export class ProQCanvas {
     }
   }
 
-  _drawSpectrum(data, color, cacheKey, speed, sampleRate = 0) {
+  _drawSpectrum(data, color, cacheKey, speed, sampleRate = 0, dtSec = 1 / 60) {
     if (!data?.length) return;
-    const smoothed = this._smoothArray(data, cacheKey, speed), ctx = this.ctx;
+    const smoothed = this._smoothArray(data, cacheKey, speed, dtSec), ctx = this.ctx;
     ctx.save();
     this._traceSpectrum(smoothed, sampleRate, sampleRate ? -96 : -90, true);
     ctx.fillStyle = color; ctx.fill();
@@ -368,21 +371,28 @@ export class ProQCanvas {
       ctx.beginPath(); ctx.moveTo(p.left, y0); ctx.lineTo(this.width - p.right, y0);
       ctx.strokeStyle = c.gridZero; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
       if (this.height >= 92) {
+        const narrow = this.width < 175, ultraNarrow = this.width < 145;
         ctx.save(); ctx.fillStyle = c.muted; ctx.globalAlpha = 0.65; ctx.font = `600 9.5px ${c.mono}`;
         ctx.textAlign = 'left';
-        ctx.fillText(`+${this.dbRange}`, p.left + 3, p.top + 12);
+        ctx.fillText(`+${this.dbRange}`, p.left + 3, p.top + 16);
         ctx.fillText('0 dB', p.left + 3, this.dbToY(0) - 5);
-        ctx.fillText(`-${this.dbRange}`, p.left + 3, this.height - p.bottom - 5);
+        ctx.fillText(`-${this.dbRange}`, p.left + 3, this.height - p.bottom - (narrow ? 15 : 5));
         ctx.textAlign = 'center';
-        for (const [hz, txt] of [[100, '100'], [1000, '1k'], [10000, '10k']]) ctx.fillText(txt, this.freqToX(hz), this.height - p.bottom - 4);
+        const ticks = ultraNarrow ? [[1000, '1k']] : narrow ? [[200, '200'], [1000, '1k'], [10000, '10k']] : [[100, '100'], [1000, '1k'], [10000, '10k']];
+        for (const [hz, txt] of ticks) ctx.fillText(txt, this.freqToX(hz), this.height - p.bottom - 4);
         ctx.restore();
       }
       const sp = telemetry?.stripPalette;
       let stroke = state.masterBypass ? c.raw : c.accent;
       if (!state.masterBypass && sp && sp.id !== 'theme') {
-        const g = ctx.createLinearGradient(p.left, 0, this.width - p.right, 0);
-        g.addColorStop(0, sp.low); g.addColorStop(0.5, sp.mid); g.addColorStop(1, sp.high);
-        stroke = g;
+        const gKey = `${p.left}:${this.width - p.right}:${sp.low}:${sp.mid}:${sp.high}`;
+        if (!this._compactGrad || this._compactGradKey !== gKey) {
+          const g = ctx.createLinearGradient(p.left, 0, this.width - p.right, 0);
+          g.addColorStop(0, sp.low); g.addColorStop(0.5, sp.mid); g.addColorStop(1, sp.high);
+          this._compactGrad = g;
+          this._compactGradKey = gKey;
+        }
+        stroke = this._compactGrad;
       }
       this._drawCurve(curves.outputDb, stroke, 2.2, [], 0.14);
       ctx.restore();
@@ -400,13 +410,13 @@ export class ProQCanvas {
     if (state.layers.spectrum && telemetry) {
       const spd = state.fftSpeed || 'normal', pMode = state.fftPeakMode || 'decay';
       if (telemetry.mode === 'standalone' && telemetry.active) {
-        this._drawSpectrum(telemetry.preSpectrum, c.specPre, '_smoothWebPre', spd, telemetry.sampleRate);
-        this._drawSpectrum(telemetry.postSpectrum, c.specPost, '_smoothWebPost', spd, telemetry.sampleRate);
+        this._drawSpectrum(telemetry.preSpectrum, c.specPre, '_smoothWebPre', spd, telemetry.sampleRate, dtSec);
+        this._drawSpectrum(telemetry.postSpectrum, c.specPost, '_smoothWebPost', spd, telemetry.sampleRate, dtSec);
         if (state.layers.peakHold && telemetry.postSpectrum) {
           this._drawPeakLine(this._updatePeakHistory(telemetry.postSpectrum, '_peakWeb', '_peakWebHoldTs', pMode, -96, nowMs, dtSec), c.accent, telemetry.sampleRate);
         }
       } else if (telemetry.mode === 'system' && telemetry.running) {
-        this._drawSpectrum(telemetry.spectrum, c.specPost, '_smoothSysBins', spd, 0);
+        this._drawSpectrum(telemetry.spectrum, c.specPost, '_smoothSysBins', spd, 0, dtSec);
         if (state.layers.peakHold && telemetry.spectrum) {
           this._drawPeakLine(this._updatePeakHistory(telemetry.spectrum, '_peakSys', '_peakSysHoldTs', pMode, -90, nowMs, dtSec), c.accent, 0);
         }

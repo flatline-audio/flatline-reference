@@ -204,11 +204,19 @@ final class LinearPhaseConvolver {
     }
 
     func setKernel(_ taps: [Double]) {
-        guard let fwd = fwdSetup, !taps.isEmpty else { hasKernel = false; return }
-        var padded = [Float](repeating: 0, count: fftN)
-        let zeros = [Float](repeating: 0, count: fftN)
-        for i in 0..<min(taps.count, hopN + 1) { padded[i] = Float(taps[i]) }
-        vDSP_DFT_Execute(fwd, padded, zeros, &kerReal, &kerImag)
+        taps.withUnsafeBufferPointer { buf in
+            if let base = buf.baseAddress { setKernelPtr(base, count: buf.count) }
+            else { hasKernel = false }
+        }
+    }
+
+    func setKernelPtr(_ ptr: UnsafePointer<Double>, count: Int) {
+        guard let fwd = fwdSetup, count > 0 else { hasKernel = false; return }
+        let n = min(count, hopN + 1)
+        for i in 0..<n { tmpInReal[i] = Float(ptr[i]); tmpInImag[i] = 0 }
+        for i in n..<fftN { tmpInReal[i] = 0; tmpInImag[i] = 0 }
+        for i in 0..<n { tmpInImag[i] = 0 }
+        vDSP_DFT_Execute(fwd, tmpInReal, tmpInImag, &kerReal, &kerImag)
         hasKernel = true
     }
 
@@ -293,20 +301,29 @@ private struct ScalarSnapshot {
 }
 
 final class RealTimeDSP: @unchecked Sendable {
+    private let maxSections = 64
+    private let maxFirTaps = 4096
+
     // Config mailbox: writer locks cfgLock; real-time audio thread uses non-blocking trylock only
     private var cfgLock = os_unfair_lock()
     private var cfgDirty = false
     private var pendingPhaseMode: PhaseMode = .natural
     private var pendingMonoCheck = false
-    private var pendingSections: [BiquadSection] = []
-    private var pendingFir: [Double] = []
+    private let pendingSecBuf: UnsafeMutablePointer<BiquadSection>
+    private var pendingSecCount = 0
+    private let pendingFirBuf: UnsafeMutablePointer<Double>
+    private var pendingFirCount = 0
     private var pendingPreampLin = 1.0
 
-    // Audio-thread-owned DSP state (never touched by telemetry or stdin threads)
+    // Audio-thread-owned preallocated DSP state (zero heap alloc / zero ARC on RT thread!)
     private var phaseMode: PhaseMode = .natural
     private var monoCheck = false
-    private var sections: [BiquadSection] = []
-    private var z1L: [Double] = [], z2L: [Double] = [], z1R: [Double] = [], z2R: [Double] = []
+    private let activeSecBuf: UnsafeMutablePointer<BiquadSection>
+    private var activeSecCount = 0
+    private let z1L: UnsafeMutablePointer<Double>
+    private let z2L: UnsafeMutablePointer<Double>
+    private let z1R: UnsafeMutablePointer<Double>
+    private let z2R: UnsafeMutablePointer<Double>
     private var preampLin = 1.0
     private var sampleRate = 48000.0
 
@@ -345,15 +362,28 @@ final class RealTimeDSP: @unchecked Sendable {
     private var logFreqs: [Double], rtaFreqs: [Double]
     private var ringCopy: [Float], ringCopyL: [Float], ringCopyR: [Float]
     private var fftRealIn: [Float], fftImagIn: [Float], fftRealOut: [Float], fftImagOut: [Float]
+    private var fftRealOutR: [Float], fftImagOutR: [Float]
 
     init(sampleRate: Double) {
         self.sampleRate = sampleRate
+        pendingSecBuf = .allocate(capacity: maxSections)
+        activeSecBuf = .allocate(capacity: maxSections)
+        let idSec = BiquadSection(b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0)
+        pendingSecBuf.initialize(repeating: idSec, count: maxSections)
+        activeSecBuf.initialize(repeating: idSec, count: maxSections)
+        pendingFirBuf = .allocate(capacity: maxFirTaps)
+        pendingFirBuf.initialize(repeating: 0.0, count: maxFirTaps)
+        z1L = .allocate(capacity: maxSections); z1L.initialize(repeating: 0.0, count: maxSections)
+        z2L = .allocate(capacity: maxSections); z2L.initialize(repeating: 0.0, count: maxSections)
+        z1R = .allocate(capacity: maxSections); z1R.initialize(repeating: 0.0, count: maxSections)
+        z2R = .allocate(capacity: maxSections); z2R.initialize(repeating: 0.0, count: maxSections)
         let zeros = [Float](repeating: 0, count: 2048)
         fftRing = zeros; fftRingL = zeros; fftRingR = zeros
         ringCopy = zeros; ringCopyL = zeros; ringCopyR = zeros
         fftRealIn = zeros; fftImagIn = zeros; fftRealOut = zeros; fftImagOut = zeros
+        fftRealOutR = zeros; fftImagOutR = zeros
         hannWin = zeros
-        vDSP_hann_window(&hannWin, vDSP_Length(2048), Int32(vDSP_HANN_NORM))
+        vDSP_hann_window(&hannWin, vDSP_Length(2048), Int32(vDSP_HANN_DENORM))
         fftSetup = vDSP_DFT_zop_CreateSetup(nil, vDSP_Length(2048), .FORWARD)
 
         let logMin = log10(20.0), logSpan = log10(20000.0) - logMin
@@ -361,10 +391,18 @@ final class RealTimeDSP: @unchecked Sendable {
         rtaFreqs = (0..<32).map { pow(10.0, logMin + logSpan * Double($0) / 31.0) }
     }
 
+    deinit {
+        pendingSecBuf.deallocate()
+        activeSecBuf.deallocate()
+        pendingFirBuf.deallocate()
+        z1L.deallocate(); z2L.deallocate(); z1R.deallocate(); z2R.deallocate()
+    }
+
     func update(phaseModeStr: String, sos: [[Double]], fir: [Double], preampLin: Double, monoCheck: Bool = false) {
         var newSec: [BiquadSection] = []
-        newSec.reserveCapacity(sos.count)
+        newSec.reserveCapacity(min(maxSections, sos.count))
         for row in sos {
+            if newSec.count >= maxSections { break }
             if row.count >= 6 {
                 newSec.append(BiquadSection(b0: row[0], b1: row[1], b2: row[2], a1: row[4], a2: row[5]))
             } else if row.count == 5 {
@@ -372,19 +410,22 @@ final class RealTimeDSP: @unchecked Sendable {
             }
         }
         let nextMode = PhaseMode(rawValue: phaseModeStr) ?? .natural
+        let nFir = min(maxFirTaps, fir.count)
 
         os_unfair_lock_lock(&cfgLock)
         pendingPhaseMode = nextMode
         pendingMonoCheck = monoCheck
-        pendingSections = newSec
-        pendingFir = fir
+        for i in 0..<newSec.count { pendingSecBuf[i] = newSec[i] }
+        pendingSecCount = newSec.count
+        for i in 0..<nFir { pendingFirBuf[i] = fir[i] }
+        pendingFirCount = nFir
         pendingPreampLin = preampLin
         cfgDirty = true
         os_unfair_lock_unlock(&cfgLock)
     }
 
     @inline(__always)
-    private func runBiquads(_ xL: Double, _ xR: Double, secs: [BiquadSection], nSec: Int) -> (Double, Double) {
+    private func runBiquads(_ xL: Double, _ xR: Double, secs: UnsafePointer<BiquadSection>, nSec: Int) -> (Double, Double) {
         var yL = xL, yR = xR
         for s in 0..<nSec {
             let c = secs[s]
@@ -403,28 +444,33 @@ final class RealTimeDSP: @unchecked Sendable {
     func processBlock(inL: UnsafePointer<Float>, inR: UnsafePointer<Float>, strideIn: Int,
                       outL: UnsafeMutablePointer<Float>, outR: UnsafeMutablePointer<Float>, strideOut: Int,
                       frames: Int) {
-        // Non-blocking config swap: real-time audio thread NEVER stalls waiting on a mutex
+        // Non-blocking config swap: zero heap allocations, zero ARC on real-time audio thread
         if os_unfair_lock_trylock(&cfgLock) {
             if cfgDirty {
                 let modeChanged = pendingPhaseMode != phaseMode
-                let countChanged = pendingSections.count != sections.count
+                let countChanged = pendingSecCount != activeSecCount
                 phaseMode = pendingPhaseMode
                 monoCheck = pendingMonoCheck
-                sections = pendingSections
+                if pendingSecCount > 0 { activeSecBuf.update(from: pendingSecBuf, count: pendingSecCount) }
+                activeSecCount = pendingSecCount
                 preampLin = pendingPreampLin
                 if countChanged || modeChanged {
-                    let z = [Double](repeating: 0.0, count: sections.count)
-                    z1L = z; z2L = z; z1R = z; z2R = z
+                    z1L.update(repeating: 0.0, count: maxSections)
+                    z2L.update(repeating: 0.0, count: maxSections)
+                    z1R.update(repeating: 0.0, count: maxSections)
+                    z2R.update(repeating: 0.0, count: maxSections)
                     if modeChanged { hbL.reset(); hbR.reset(); linearConv.reset() }
                     xfadeTotal = max(128, Int(0.015 * sampleRate))
                     xfadeRemaining = xfadeTotal
                 }
-                if phaseMode == .linear && !pendingFir.isEmpty { linearConv.setKernel(pendingFir) }
+                if phaseMode == .linear && pendingFirCount > 0 {
+                    linearConv.setKernelPtr(pendingFirBuf, count: pendingFirCount)
+                }
                 cfgDirty = false
             }
             os_unfair_lock_unlock(&cfgLock)
         }
-        let mode = phaseMode, isMono = monoCheck, secs = sections, nSec = secs.count, targetGain = preampLin
+        let mode = phaseMode, isMono = monoCheck, secs = UnsafePointer(activeSecBuf), nSec = activeSecCount, targetGain = preampLin
         let gainAlpha = 1.0 - exp(-1.0 / max(1.0, 0.008 * sampleRate))
         let vuAlpha = 1.0 - exp(-1.0 / max(1.0, 0.300 * sampleRate))
         let lufsAlpha = 1.0 - exp(-1.0 / max(1.0, 0.400 * sampleRate))
@@ -529,7 +575,7 @@ final class RealTimeDSP: @unchecked Sendable {
         publishedSlot = Int32(writeIdx)
     }
 
-    private func integrateBands(realOut: [Float], imagOut: [Float], freqs: [Double],
+    private func integrateBands(realL: [Float], imagL: [Float], realR: [Float], imagR: [Float], freqs: [Double],
                                 halfFactor: Double, binHz: Double, normSq: Double) -> [Double] {
         let half = fftSize / 2
         return freqs.map { hz in
@@ -537,8 +583,9 @@ final class RealTimeDSP: @unchecked Sendable {
             let b1 = min(half - 1, max(b0, Int(ceil((hz * halfFactor) / binHz))))
             var power = 0.0
             for b in b0...b1 {
-                let r = Double(realOut[b]), im = Double(imagOut[b])
-                power += (r * r + im * im) / normSq
+                let rL = Double(realL[b]), iL = Double(imagL[b])
+                let rR = Double(realR[b]), iR = Double(imagR[b])
+                power += 0.5 * ((rL * rL + iL * iL) + (rR * rR + iR * iR)) / normSq
             }
             return max(-90.0, min(0.0, roundN(10.0 * log10(max(power, 1e-10)), 10.0)))
         }
@@ -598,12 +645,14 @@ final class RealTimeDSP: @unchecked Sendable {
         var spectrum = [Double](repeating: -90.0, count: 64)
         var rta = [Double](repeating: -90.0, count: 32)
         if let setup = fftSetup {
-            vDSP_vmul(ringCopy, 1, hannWin, 1, &fftRealIn, 1, vDSP_Length(fftSize))
+            vDSP_vmul(ringCopyL, 1, hannWin, 1, &fftRealIn, 1, vDSP_Length(fftSize))
             vDSP_DFT_Execute(setup, fftRealIn, fftImagIn, &fftRealOut, &fftImagOut)
+            vDSP_vmul(ringCopyR, 1, hannWin, 1, &fftRealIn, 1, vDSP_Length(fftSize))
+            vDSP_DFT_Execute(setup, fftRealIn, fftImagIn, &fftRealOutR, &fftImagOutR)
             let binHz = sampleRate / Double(fftSize)
-            let normSq = pow(Double(fftSize) * 0.25, 2.0) // Hann coherent gain (0.5*N -> 0.25*N single-sided RMS)
-            spectrum = integrateBands(realOut: fftRealOut, imagOut: fftImagOut, freqs: logFreqs, halfFactor: 1.055, binHz: binHz, normSq: normSq)
-            rta = integrateBands(realOut: fftRealOut, imagOut: fftImagOut, freqs: rtaFreqs, halfFactor: 1.122462, binHz: binHz, normSq: normSq)
+            let normSq = pow(Double(fftSize) * 0.25, 2.0) * 1.5 // Hann DENORM coherent gain (0.5*N) * ENBW (1.5) -> exact dBFS
+            spectrum = integrateBands(realL: fftRealOut, imagL: fftImagOut, realR: fftRealOutR, imagR: fftImagOutR, freqs: logFreqs, halfFactor: 1.055, binHz: binHz, normSq: normSq)
+            rta = integrateBands(realL: fftRealOut, imagL: fftImagOut, realR: fftRealOutR, imagR: fftImagOutR, freqs: rtaFreqs, halfFactor: 1.122462, binHz: binHz, normSq: normSq)
         }
 
         return [
@@ -651,11 +700,38 @@ func emitJSON(_ dict: [String: Any]) {
 
 var activeTapID: AudioObjectID = kAudioObjectUnknown
 var activeAggID: AudioObjectID = kAudioObjectUnknown
+var activeOutDevID: AudioObjectID = kAudioObjectUnknown
 var activeProcID: AudioDeviceIOProcID?
 var activeStreamStarted = false
+var aliveListenerBlock: AudioObjectPropertyListenerBlock?
+var srListenerBlock: AudioObjectPropertyListenerBlock?
+var teardownLock = os_unfair_lock()
+var isTearingDown = false
 
 @available(macOS 14.2, *)
 func teardownAndExit(_ code: Int32 = 0, errorMessage: String? = nil) -> Never {
+    os_unfair_lock_lock(&teardownLock)
+    if isTearingDown {
+        os_unfair_lock_unlock(&teardownLock)
+        // Another thread is already executing CoreAudio teardown; wait briefly then exit cleanly
+        Thread.sleep(forTimeInterval: 0.5)
+        exit(code)
+    }
+    isTearingDown = true
+    os_unfair_lock_unlock(&teardownLock)
+
+    if activeOutDevID != kAudioObjectUnknown {
+        if let blk = aliveListenerBlock {
+            var addr = sysAddr(kAudioDevicePropertyDeviceIsAlive)
+            AudioObjectRemovePropertyListenerBlock(activeOutDevID, &addr, DispatchQueue.main, blk)
+            aliveListenerBlock = nil
+        }
+        if let blk = srListenerBlock {
+            var addr = sysAddr(kAudioDevicePropertyNominalSampleRate)
+            AudioObjectRemovePropertyListenerBlock(activeOutDevID, &addr, DispatchQueue.main, blk)
+            srListenerBlock = nil
+        }
+    }
     if activeStreamStarted, let proc = activeProcID {
         AudioDeviceStop(activeAggID, proc)
         activeStreamStarted = false
@@ -695,10 +771,11 @@ if let idx = args.firstIndex(of: "--output-uid"), idx + 1 < args.count {
 } else {
     targetUID = getDeviceStringProperty(objectID: defaultOutputDeviceID(), selector: kAudioDevicePropertyDeviceUID)
 }
-guard let outUID = targetUID, let (_, outName, sampleRate) = findDeviceByUID(outUID) else {
+guard let outUID = targetUID, let (outDevID, outName, sampleRate) = findDeviceByUID(outUID) else {
     emitJSON(["event": "error", "message": "Selected audio output device not found"])
     exit(1)
 }
+activeOutDevID = outDevID
 
 // Always exclude self + parent PID + any user-excluded app PIDs to prevent feedback loops
 var excludedProcs: [AudioObjectID] = []
@@ -766,6 +843,29 @@ guard startStatus == noErr else {
     teardownAndExit(1, errorMessage: "Failed to start CoreAudio Tap stream (OSStatus \(startStatus))")
 }
 activeStreamStarted = true
+
+// Register CoreAudio device-alive & sample-rate listeners so unplug / rate changes tear down cleanly
+let initialSR = actualSR
+let aliveBlk: AudioObjectPropertyListenerBlock = { _, _ in
+    let alive = getDevicePropertyData(objectID: activeOutDevID, selector: kAudioDevicePropertyDeviceIsAlive, defaultValue: UInt32(1)) ?? 1
+    if alive == 0 {
+        teardownAndExit(1, errorMessage: "Audio output device disconnected")
+    }
+}
+var aliveAddr = sysAddr(kAudioDevicePropertyDeviceIsAlive)
+if AudioObjectAddPropertyListenerBlock(activeOutDevID, &aliveAddr, DispatchQueue.main, aliveBlk) == noErr {
+    aliveListenerBlock = aliveBlk
+}
+let srBlk: AudioObjectPropertyListenerBlock = { _, _ in
+    let newSR = getDevicePropertyData(objectID: activeOutDevID, selector: kAudioDevicePropertyNominalSampleRate, defaultValue: initialSR) ?? initialSR
+    if abs(newSR - initialSR) > 1.0 {
+        teardownAndExit(1, errorMessage: "Audio sample rate changed (\(Int(initialSR)) -> \(Int(newSR)) Hz)")
+    }
+}
+var srAddr = sysAddr(kAudioDevicePropertyNominalSampleRate)
+if AudioObjectAddPropertyListenerBlock(activeOutDevID, &srAddr, DispatchQueue.main, srBlk) == noErr {
+    srListenerBlock = srBlk
+}
 
 signal(SIGTERM, SIG_IGN)
 signal(SIGINT, SIG_IGN)

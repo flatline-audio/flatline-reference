@@ -417,10 +417,13 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
             spaceChangeObserver = nil
         }
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         let dnc = DistributedNotificationCenter.default()
         for obs in [spotifyDistObserver, musicDistObserver, itunesDistObserver].compactMap({ $0 }) {
             dnc.removeObserver(obs)
         }
+        dnc.removeObserver(self)
         spotifyDistObserver = nil; musicDistObserver = nil; itunesDistObserver = nil
         stopVolumeKeyTap()
         stopSystemVolumeMonitor()
@@ -1453,26 +1456,31 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 uri = resizedArtworkDataURI(from: img)
             }
         } else if artHint == "music_art" {
+            // Run Apple Music artwork extraction completely off the main thread via timeout-guarded osascript
+            let tmpArtPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("flatline_art_\(UUID().uuidString).dat")
+            defer { try? FileManager.default.removeItem(atPath: tmpArtPath) }
             let script = """
             with timeout of 2 seconds
               tell application id "com.apple.Music"
                 if (count of artworks of current track) > 0 then
-                  set artObj to artwork 1 of current track
-                  set d to raw data of artObj
-                  return d
+                  set d to raw data of artwork 1 of current track
+                  set f to open for access (POSIX file "\(tmpArtPath)") with write permission
+                  set eof of f to 0
+                  write d to f
+                  close access f
+                  return "OK"
                 end if
               end tell
             end timeout
+            return ""
             """
-            let artWork = {
-                var err: NSDictionary?
-                if let desc = NSAppleScript(source: script)?.executeAndReturnError(&err),
-                   let img = NSImage(data: desc.data) {
-                    uri = self.resizedArtworkDataURI(from: img)
-                }
+            let res = runOsaScript(script, timeoutSec: 2.2)
+            if res.exitCode == 0,
+               res.out.trimmingCharacters(in: .whitespacesAndNewlines) == "OK",
+               let data = try? Data(contentsOf: URL(fileURLWithPath: tmpArtPath)),
+               let img = NSImage(data: data) {
+                uri = resizedArtworkDataURI(from: img)
             }
-            if Thread.isMainThread { artWork() }
-            else { DispatchQueue.main.sync { artWork() } }
         }
         cachedArtworkKey = key
         cachedArtworkDataURI = uri

@@ -213,7 +213,7 @@ function hydrateStaticDom() {
     $('spane-about').innerHTML = `
       <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div><div class="shortcut-grid">${shortcuts}</div>
       <div class="settings-group-lbl" style="margin-top:6px;">About</div>
-      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.19</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
+      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.20</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
   }
   if ($('strip-modules-scroll') && !$('strip-modules-scroll').childElementCount) {
     const wfShapeOpts = optHtml([['bipolar_hd', 'Bipolar HD'], ['dual_hd', 'Dual-Env HD'], ['silk_hd', 'Silk Core'], ['mastering_hd', 'Mastering'], ['multiband_hd', '3-Band HD'], ['crest_hd', 'Crest Dyn'], ['ms_overlay_hd', 'M/S Width'], ['sub_iso_hd', 'Sub Iso']], 'bipolar_hd');
@@ -2166,6 +2166,7 @@ async function applyPreset(presetId) {
   const lm = p.loudness_mode || (state.safeHeadroom ? 'smart' : 'manual');
   state.loudnessMode = lm === 'loud' ? 'smart' : lm === 'off' ? 'manual' : lm;
   if (p.phase_mode) state.phaseMode = p.phase_mode;
+  if (typeof p.mono_check === 'boolean') applyMonoCheck(p.mono_check, false);
   state.outputGainDb = p.output_gain_db ?? 0;
   state.customBands = cloneBands((p.custom_bands || []).map((b, i) => ({ ...b, id: b.id || `band-p-${i}-${Date.now()}` })));
   state.selectedBandId = state.customBands[0]?.id || null;
@@ -2191,7 +2192,7 @@ async function confirmSavePreset() {
       sim_id: state.simProfile?.id || null, sim_name: state.simProfile?.name || null,
       dry_wet: state.dryWet, calibration_enabled: state.calibrationEnabled, custom_eq_enabled: state.customEqEnabled,
       safe_headroom: state.safeHeadroom, loudness_mode: state.loudnessMode, phase_mode: state.phaseMode,
-      output_gain_db: state.outputGainDb, custom_bands: cloneBands(state.customBands),
+      output_gain_db: state.outputGainDb, mono_check: !!state.monoCheck, custom_bands: cloneBands(state.customBands),
     });
     state.activePresetId = saved.id; $('preset-modal').classList.add('hidden');
     await loadPresets(); showToast(`Saved preset "${saved.name}"`);
@@ -2244,13 +2245,19 @@ async function refreshAudioDevices() {
     updateSystemStatusUI(data.tap_status?.running ? data.tap_status : data.status, data.blackhole_detected, data.default_output_name);
   } catch (err) { if ($('sys-status-text')) $('sys-status-text').textContent = `CoreAudio error: ${err.message}`; }
 }
+let _sysAudioBusy = false;
 async function toggleSystemAudio() {
-  if (state.systemRunning) {
-    const s = await apiPost('/api/audio/stop', {});
-    updateSystemStatusUI(s, state.systemDevices?.blackhole_detected, state.systemDevices?.default_output_name);
-    showToast('System-wide CoreAudio DSP stopped'); return;
-  }
+  if (_sysAudioBusy) return;
+  _sysAudioBusy = true;
+  const btn = $('sys-toggle-btn');
+  if (btn) btn.disabled = true;
   try {
+    if (state.systemRunning) {
+      const s = await apiPost('/api/audio/stop', {});
+      updateSystemStatusUI(s, state.systemDevices?.blackhole_detected, state.systemDevices?.default_output_name);
+      showToast('System-wide CoreAudio DSP stopped');
+      return;
+    }
     await apiPost('/api/dsp/update', buildDspPayload());
     const useTap = state.systemCaptureMode === 'tap' && state.systemDevices?.tap_available;
     const excludedPids = _lastRunningApps.filter((a) => (state.excludedApps || []).includes(a.bundleId || a.name)).map((a) => a.pid);
@@ -2259,25 +2266,46 @@ async function toggleSystemAudio() {
       : await apiPost('/api/audio/start', { input_device: Number($('sys-in-select').value), output_device: Number($('sys-out-select').value), block_size: 256 });
     updateSystemStatusUI(s, state.systemDevices?.blackhole_detected, state.systemDevices?.default_output_name);
     showToast(useTap ? `Direct Tap LIVE → ${s.output_name || 'Output'}` : 'System-wide CoreAudio DSP running!');
-  } catch (err) { showToast(err.message); }
+  } catch (err) {
+    showToast(err.message || 'CoreAudio start/stop failed');
+  } finally {
+    _sysAudioBusy = false;
+    if (btn) btn.disabled = false;
+  }
 }
 let telemetrySeq = 0;
 let standaloneSeq = 0;
 let mainWindowVisible = true;
 let _renderLoopActive = false;
+let _rafId = 0;
+let _rafTimer = 0;
+let _wsReconnectTimer = 0;
 
 function connectTelemetryWS() {
   if (VIEW_MODE === 'settings') return;
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/telemetry`);
-  ws.onmessage = (evt) => {
+  if (_wsReconnectTimer) { clearTimeout(_wsReconnectTimer); _wsReconnectTimer = 0; }
+  if (ws) {
+    try { ws.onclose = null; ws.close(); } catch {}
+    ws = null;
+  }
+  const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/telemetry`);
+  ws = sock;
+  sock.onmessage = (evt) => {
     try {
       const data = JSON.parse(evt.data);
       data._seq = data.seq != null ? data.seq : ++telemetrySeq;
       state.systemTelemetry = data;
+      if (VIEW_MODE === 'main' && state.systemRunning && !data.running && !_sysAudioBusy) {
+        updateSystemStatusUI({ running: false, mode: state.systemCaptureMode }, state.systemDevices?.blackhole_detected, state.systemDevices?.default_output_name);
+      }
       // Background data-only ring ingestion when on another macOS Desktop Space (0 GPU paint!)
       if (document.hidden && VIEW_MODE === 'strip' && data.running) {
         if (state.stripModules.waveform && stripWaveCanvas) {
-          stripWaveCanvas.ingest({ outL: data.out_l, outR: data.out_r, rmsL: data.rms_l, rmsR: data.rms_r, wfSlices: data.wf_slices, seq: data._seq }, true, { zoomSec: state.wfZoomSec, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast, rtaBins: data.rta });
+          _wfInput.outL = data.out_l; _wfInput.outR = data.out_r; _wfInput.rmsL = data.rms_l; _wfInput.rmsR = data.rms_r;
+          _wfInput.corr = data.corr ?? 1; _wfInput.isClip = false; _wfInput.wfSlices = data.wf_slices; _wfInput.seq = data._seq;
+          _wfOpts.zoomSec = state.wfZoomSec; _wfOpts.midPop = state.wfMidPop; _wfOpts.pastelLum = state.wfPastelLum;
+          _wfOpts.contrast = state.wfContrast; _wfOpts.rtaBins = data.rta;
+          stripWaveCanvas.ingest(_wfInput, true, _wfOpts);
         }
         if (state.stripModules.spectrogram && stripSpecCanvas) {
           stripSpecCanvas.ingest(data.rta, true, getModulePalette('spectrogram'), state.stripSpecFloorDb, data._seq);
@@ -2285,7 +2313,11 @@ function connectTelemetryWS() {
       }
     } catch {}
   };
-  ws.onclose = () => setTimeout(connectTelemetryWS, 2000);
+  sock.onclose = () => {
+    if (ws !== sock) return;
+    if (_wsReconnectTimer) clearTimeout(_wsReconnectTimer);
+    _wsReconnectTimer = setTimeout(() => { _wsReconnectTimer = 0; connectTelemetryWS(); }, 2000);
+  };
 }
 function syncControlsToState() {
   $('drywet-slider').value = state.dryWet; $('drywet-val').textContent = `${state.dryWet}%`;
@@ -3125,12 +3157,39 @@ const _meterCache = {};
 const _setTextIf = (k, el, txt) => { if (el && _meterCache[k] !== txt) { _meterCache[k] = txt; el.textContent = txt; } };
 const _setStyleIf = (k, el, prop, val) => { if (el && _meterCache[k] !== val) { _meterCache[k] = val; el.style[prop] = val; } };
 
+function _cancelPendingFrame() {
+  if (_rafId) { cancelAnimationFrame(_rafId); _rafId = 0; }
+  if (_rafTimer) { clearTimeout(_rafTimer); _rafTimer = 0; }
+}
+function _scheduleNextFrame(delayMs = 0) {
+  _cancelPendingFrame();
+  if (!_renderLoopActive) return;
+  if (delayMs > 0) {
+    _rafTimer = setTimeout(() => { _rafTimer = 0; if (_renderLoopActive) _rafId = requestAnimationFrame(tickFrame); }, delayMs);
+  } else {
+    _rafId = requestAnimationFrame(tickFrame);
+  }
+}
 function resumeRenderLoop() {
-  if (VIEW_MODE === 'settings' || _renderLoopActive) return;
+  if (VIEW_MODE === 'settings') return;
   _renderLoopActive = true;
-  requestAnimationFrame(tickFrame);
+  if (!_rafId && !_rafTimer) _rafId = requestAnimationFrame(tickFrame);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeRenderLoop(); });
+
+// Preallocated scratch objects reused on every rAF tick (zero per-frame GC allocations)
+const _normOut = {
+  active: false, seq: null, outL: -90, outR: -90, tpL: -90, tpR: -90,
+  vuL: -90, vuR: -90, rmsL: -90, rmsR: -90, lufs: -70, corr: 1.0,
+  clipOver: 0, maxTp: -90, rta: null, vec: null, wfSlices: null,
+  sampleRate: 48000, bufFrames: 256, cbMs: 0.16, xruns: 0,
+};
+const _wfInput = { outL: -90, outR: -90, rmsL: -90, rmsR: -90, corr: 1, isClip: false, wfSlices: null, seq: null };
+const _wfOpts = { channels: 'stereo', zoomSec: 3, trimDb: 0, shape: 'bipolar_hd', midPop: 1.3, pastelLum: 0.24, contrast: 1.45, rtaBins: null };
+const _specOpts = { floorDb: -74, seq: null, style: 'hd_crisp', linkWfSpeed: false, wfZoomSec: 3, speed: 'normal' };
+const _gonioOpts = { autoGain: true, gainDb: 0, lufsBaseline: -14, mode: 'classic', seq: null };
+const _eqTelem = {};
+const _notchEarCols = ['#ff4d5a', '#fbbf24', '#4ade80', '#38bdf8', '#e879f9'];
 
 function normTelem(t) {
   const isWeb = t?.mode === 'standalone';
@@ -3138,15 +3197,24 @@ function normTelem(t) {
   const tpL = isWeb ? (t.tpL ?? outL) : (t?.tp_l ?? outL), tpR = isWeb ? (t.tpR ?? outR) : (t?.tp_r ?? outR);
   const vuL = isWeb ? (t.vuL ?? outL) : (t?.vu_l ?? outL), vuR = isWeb ? (t.vuR ?? outR) : (t?.vu_r ?? outR);
   const rmsL = isWeb ? (t.rmsL ?? outL) : (t?.rms_l ?? outL), rmsR = isWeb ? (t.rmsR ?? outR) : (t?.rms_r ?? outR);
-  const clipOver = t?.clipOverDb ?? t?.clip_over_db ?? 0;
-  return {
-    active: isWeb ? !!t.active : !!t?.running, seq: t?._seq ?? t?.seq ?? null,
-    outL, outR, tpL, tpR, vuL, vuR, rmsL, rmsR,
-    lufs: t?.lufs ?? -70, corr: t?.corr ?? 1.0, clipOver, maxTp: Math.max(tpL, tpR),
-    rta: t?.rta || null, vec: t?.vec || null, wfSlices: t?.wf_slices || null,
-    sampleRate: t?.sampleRate || t?.sample_rate || 48000, bufFrames: t?.bufFrames || t?.buf_frames || 256,
-    cbMs: t?.cbMs ?? t?.cb_ms ?? 0.16, xruns: t?.xruns ?? 0,
-  };
+  _normOut.active = isWeb ? !!t.active : !!t?.running;
+  _normOut.seq = t?._seq ?? t?.seq ?? null;
+  _normOut.outL = outL; _normOut.outR = outR;
+  _normOut.tpL = tpL; _normOut.tpR = tpR;
+  _normOut.vuL = vuL; _normOut.vuR = vuR;
+  _normOut.rmsL = rmsL; _normOut.rmsR = rmsR;
+  _normOut.lufs = t?.lufs ?? -70;
+  _normOut.corr = t?.corr ?? 1.0;
+  _normOut.clipOver = t?.clipOverDb ?? t?.clip_over_db ?? 0;
+  _normOut.maxTp = tpL > tpR ? tpL : tpR;
+  _normOut.rta = t?.rta || null;
+  _normOut.vec = t?.vec || null;
+  _normOut.wfSlices = t?.wf_slices || null;
+  _normOut.sampleRate = t?.sampleRate || t?.sample_rate || 48000;
+  _normOut.bufFrames = t?.bufFrames || t?.buf_frames || 256;
+  _normOut.cbMs = t?.cbMs ?? t?.cb_ms ?? 0.16;
+  _normOut.xruns = t?.xruns ?? 0;
+  return _normOut;
 }
 
 function updateMeters(m, activeLabel, srLabel, updateText = true) {
@@ -3199,25 +3267,43 @@ function updateClipBadge(overDb) {
 
 function renderSharedMeter(mod, target, m, telem, bandEnergies, wfChannels) {
   if (!target) return;
-  if (mod === 'waveform') target.render({ outL: m.outL, outR: m.outR, rmsL: m.rmsL, rmsR: m.rmsR, corr: m.corr, isClip: m.clipOver > 0.05 || m.maxTp > -0.1, wfSlices: m.wfSlices, seq: m.seq }, m.active, getModulePalette('waveform'), bandEnergies, { channels: wfChannels, zoomSec: state.wfZoomSec, trimDb: state.wfTrimDb, shape: state.wfShape, midPop: state.wfMidPop, pastelLum: state.wfPastelLum, contrast: state.wfContrast, rtaBins: m.rta });
-  else if (mod === 'rta') target.render(m.rta, m.active, getModulePalette('rta'), state.stripRtaSpeed, state.stripRtaStyle);
-  else if (mod === 'spectrogram') target.render(m.rta, m.active, getModulePalette('spectrogram'), { floorDb: state.stripSpecFloorDb, seq: m.seq, style: state.stripSpecStyle, linkWfSpeed: state.stripSpecLinkWf, wfZoomSec: state.wfZoomSec, speed: state.stripSpecSpeed });
-  else if (mod === 'vu') target.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline, state.meterDecay);
-  else if (mod === 'eq') target.render(state, { ...(telem || {}), stripPalette: getModulePalette('eq') });
-  else if (mod === 'goniometer') target.render(m.vec, m.corr, m.active, getModulePalette('goniometer'), bandEnergies, { autoGain: state.stripGonioAutoGain, gainDb: state.stripGonioGainDb, lufsBaseline: state.lufsBaseline, mode: state.stripGonioMode, seq: m.seq });
+  if (mod === 'waveform') {
+    _wfInput.outL = m.outL; _wfInput.outR = m.outR; _wfInput.rmsL = m.rmsL; _wfInput.rmsR = m.rmsR;
+    _wfInput.corr = m.corr; _wfInput.isClip = m.clipOver > 0.05 || m.maxTp > -0.1; _wfInput.wfSlices = m.wfSlices; _wfInput.seq = m.seq;
+    _wfOpts.channels = wfChannels; _wfOpts.zoomSec = state.wfZoomSec; _wfOpts.trimDb = state.wfTrimDb; _wfOpts.shape = state.wfShape;
+    _wfOpts.midPop = state.wfMidPop; _wfOpts.pastelLum = state.wfPastelLum; _wfOpts.contrast = state.wfContrast; _wfOpts.rtaBins = m.rta;
+    target.render(_wfInput, m.active, getModulePalette('waveform'), bandEnergies, _wfOpts);
+  } else if (mod === 'rta') target.render(m.rta, m.active, getModulePalette('rta'), state.stripRtaSpeed, state.stripRtaStyle);
+  else if (mod === 'spectrogram') {
+    _specOpts.floorDb = state.stripSpecFloorDb; _specOpts.seq = m.seq; _specOpts.style = state.stripSpecStyle;
+    _specOpts.linkWfSpeed = state.stripSpecLinkWf; _specOpts.wfZoomSec = state.wfZoomSec; _specOpts.speed = state.stripSpecSpeed;
+    target.render(m.rta, m.active, getModulePalette('spectrogram'), _specOpts);
+  } else if (mod === 'vu') target.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline, state.meterDecay);
+  else if (mod === 'eq') {
+    for (const k in _eqTelem) delete _eqTelem[k];
+    if (telem) Object.assign(_eqTelem, telem);
+    _eqTelem.stripPalette = getModulePalette('eq');
+    target.render(state, _eqTelem);
+  } else if (mod === 'goniometer') {
+    _gonioOpts.autoGain = state.stripGonioAutoGain; _gonioOpts.gainDb = state.stripGonioGainDb;
+    _gonioOpts.lufsBaseline = state.lufsBaseline; _gonioOpts.mode = state.stripGonioMode; _gonioOpts.seq = m.seq;
+    target.render(m.vec, m.corr, m.active, getModulePalette('goniometer'), bandEnergies, _gonioOpts);
+  }
 }
 
 function tickFrame(now = performance.now()) {
+  _rafId = 0;
   if (VIEW_MODE === 'settings' || document.hidden || (VIEW_MODE === 'main' && !mainWindowVisible)) {
     _renderLoopActive = false;
+    _cancelPendingFrame();
     return;
   }
   if (VIEW_MODE === 'notch' && !notchExpanded && state.notchIdleMode === 'stealth') {
-    setTimeout(() => { if (_renderLoopActive) requestAnimationFrame(tickFrame); }, 250);
+    _scheduleNextFrame(250);
     return;
   }
   if (state.ecoMode && now - _lastFrameTs < 32) {
-    requestAnimationFrame(tickFrame);
+    _scheduleNextFrame(0);
     return;
   }
   _lastFrameTs = now;
@@ -3261,12 +3347,12 @@ function tickFrame(now = performance.now()) {
     const eb = $('notch-ear-bars');
     if (eb && now - _lastNotchEarTs >= earInterval) {
       _lastNotchEarTs = now;
-      const ctx = eb.getContext('2d'), cols = ['#ff4d5a', '#fbbf24', '#4ade80', '#38bdf8', '#e879f9'];
+      const ctx = eb.getContext('2d');
       ctx.clearRect(0, 0, eb.width, eb.height);
       for (let i = 0; i < 5; i++) {
         const db = m.active && m.rta && isFinite(m.rta[Math.min(31, i * 7 + 2)]) ? m.rta[Math.min(31, i * 7 + 2)] : -80;
         const bh = Math.round(Math.max(0.08, Math.min(1, (db + 64) / 56)) * 13);
-        ctx.fillStyle = cols[i]; ctx.fillRect(i * 4.6 + 0.5, 14 - bh, 3.0, bh);
+        ctx.fillStyle = _notchEarCols[i]; ctx.fillRect(i * 4.6 + 0.5, 14 - bh, 3.0, bh);
       }
     }
     const idleDot = $('notch-idle-dot'), idleChip = $('notch-idle-chip');
@@ -3285,8 +3371,11 @@ function tickFrame(now = performance.now()) {
       renderSharedMeter(nMod, ensureNotchCanvas(nMod), m, telemetry, be, 'mono');
     }
   } else if (state.stripMode) {
-    [['eq', stripCanvas], ['rta', stripRtaCanvas], ['spectrogram', stripSpecCanvas], ['goniometer', stripGonioCanvas], ['waveform', stripWaveCanvas]]
-      .forEach(([mod, cv]) => state.stripModules[mod] && renderSharedMeter(mod, cv, m, telemetry, be, state.wfChannels));
+    if (state.stripModules.eq && stripCanvas) renderSharedMeter('eq', stripCanvas, m, telemetry, be, state.wfChannels);
+    if (state.stripModules.rta && stripRtaCanvas) renderSharedMeter('rta', stripRtaCanvas, m, telemetry, be, state.wfChannels);
+    if (state.stripModules.spectrogram && stripSpecCanvas) renderSharedMeter('spectrogram', stripSpecCanvas, m, telemetry, be, state.wfChannels);
+    if (state.stripModules.goniometer && stripGonioCanvas) renderSharedMeter('goniometer', stripGonioCanvas, m, telemetry, be, state.wfChannels);
+    if (state.stripModules.waveform && stripWaveCanvas) renderSharedMeter('waveform', stripWaveCanvas, m, telemetry, be, state.wfChannels);
     if (state.stripModules.pan_field && stripPanCanvas) stripPanCanvas.render(m.outL, m.outR, m.corr, m.rta, m.active, getModulePalette('pan_field'), state.stripPanHold);
     if (state.stripModules.macro_lufs && stripMacroCanvas) stripMacroCanvas.render(m.lufs, m.maxTp, m.active, getModulePalette('macro_lufs'), state.lufsBaseline);
     if (state.stripModules.stereo_radar && stripRadarCanvas) stripRadarCanvas.render(m.rta, m.corr, m.vec, m.active, getModulePalette('stereo_radar'));
@@ -3320,12 +3409,23 @@ function tickFrame(now = performance.now()) {
         if ($('strip-plr-val')) { _setTextIf('sPlr', $('strip-plr-val'), m.active && plr !== null ? plr.toFixed(1) : '--'); _setStyleIf('sPlrC', $('strip-plr-val'), 'color', lp.low); }
       }
     }
-    if (state.stripModules.corr && $('strip-corr-dot') && $('strip-corr-val')) {
-      const cp = getModulePalette('corr'), cCol = m.corr < 0 ? cp.clip : cp.high;
-      $('strip-corr-dot').style.background = cCol; $('strip-corr-dot').style.boxShadow = `0 0 8px ${cCol}`; $('strip-corr-val').style.color = cCol;
+    if (state.stripModules.corr) {
+      const dotEl = $('strip-corr-dot'), valEl = $('strip-corr-val');
+      const c = Math.max(-1, Math.min(1, isFinite(m.corr) ? m.corr : 1.0));
+      const pct = `${(((c + 1) / 2) * 100).toFixed(1)}%`;
+      const cp = getModulePalette('corr'), cCol = c < 0 ? cp.clip : c < 0.3 ? cp.mid : cp.high;
+      if (dotEl) {
+        _setStyleIf('scdL', dotEl, 'left', pct);
+        _setStyleIf('scdB', dotEl, 'background', cCol);
+        _setStyleIf('scdS', dotEl, 'boxShadow', `0 0 8px ${cCol}`);
+      }
+      if (valEl && shouldUpdateText) {
+        _setTextIf('scv', valEl, `${c >= 0 ? '+' : ''}${c.toFixed(2)}`);
+        _setStyleIf('scvC', valEl, 'color', cCol);
+      }
     }
   } else proqCanvas?.render(state, telemetry);
-  requestAnimationFrame(tickFrame);
+  _scheduleNextFrame(0);
 }
 
 // ============================================================

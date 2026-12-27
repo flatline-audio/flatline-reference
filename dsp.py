@@ -1,4 +1,4 @@
-import json, math, os, subprocess, threading, time
+import json, math, os, select, subprocess, threading, time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -261,10 +261,20 @@ class SystemAudioEngine:
         self._up_zi = np.zeros((len(_HALFBAND_15) - 1, 2), dtype=np.float64)
         self._dn_zi = np.zeros((len(_HALFBAND_15) - 1, 2), dtype=np.float64)
         self._in_peak_l = self._in_peak_r = self._out_peak_l = self._out_peak_r = -90.0
+        self._rms_l = self._rms_r = -90.0
+        self._vu_env_l = self._vu_env_r = 1e-10
+        self._lufs_ms = 1e-10
+        self._corr_smooth = 1.0
         self._clip_over_db = 0.0
         self._fft_buf = np.zeros(2048, dtype=np.float32)
+        self._fft_buf_l = np.zeros(2048, dtype=np.float32)
+        self._fft_buf_r = np.zeros(2048, dtype=np.float32)
         self._fft_bins = list(_EMPTY_BINS_64)
+        self._rta_bins = [-90.0] * 32
         self._fft_freqs = np.geomspace(20.0, 20000.0, 64)
+        self._rta_freqs = np.geomspace(20.0, 20000.0, 32)
+        self._vec_pairs: List[List[float]] = []
+        self._wf_slices: List[List[float]] = []
         self._last_fft_ts = 0.0
         self._telemetry_seq = 0
 
@@ -359,13 +369,38 @@ class SystemAudioEngine:
             self._in_peak_r = 20.0 * math.log10(max(in_r, 1e-5))
             self._out_peak_l = 20.0 * math.log10(max(out_l, 1e-5))
             self._out_peak_r = 20.0 * math.log10(max(out_r, 1e-5))
-            mono = (0.5 * (y[:, 0] + y[:, 1])).astype(np.float32)
+            yl, yr = y[:, 0], y[:, 1]
+            nf = max(1, len(yl))
+            sum_ll = float(np.dot(yl, yl))
+            sum_rr = float(np.dot(yr, yr))
+            sum_lr = float(np.dot(yl, yr))
+            denom = math.sqrt(sum_ll * sum_rr)
+            if denom > 1e-9:
+                c_inst = max(-1.0, min(1.0, sum_lr / denom))
+                self._corr_smooth += (c_inst - self._corr_smooth) * 0.25
+            ms_l, ms_r = sum_ll / nf, sum_rr / nf
+            self._rms_l = 20.0 * math.log10(max(math.sqrt(ms_l), 1e-5))
+            self._rms_r = 20.0 * math.log10(max(math.sqrt(ms_r), 1e-5))
+            vu_alpha = 1.0 - math.exp(-nf / max(1.0, 0.300 * sr))
+            lufs_alpha = 1.0 - math.exp(-nf / max(1.0, 0.400 * sr))
+            self._vu_env_l += (ms_l - self._vu_env_l) * vu_alpha
+            self._vu_env_r += (ms_r - self._vu_env_r) * vu_alpha
+            self._lufs_ms += ((ms_l + ms_r) - self._lufs_ms) * lufs_alpha
+            bl, br = yl.astype(np.float32), yr.astype(np.float32)
+            mono = 0.5 * (bl + br)
             n = len(mono)
-            if n < len(self._fft_buf):
+            buf_n = len(self._fft_buf)
+            if n < buf_n:
                 self._fft_buf = np.roll(self._fft_buf, -n)
                 self._fft_buf[-n:] = mono
+                self._fft_buf_l = np.roll(self._fft_buf_l, -n)
+                self._fft_buf_l[-n:] = bl
+                self._fft_buf_r = np.roll(self._fft_buf_r, -n)
+                self._fft_buf_r[-n:] = br
             else:
-                self._fft_buf[:] = mono[-len(self._fft_buf):]
+                self._fft_buf[:] = mono[-buf_n:]
+                self._fft_buf_l[:] = bl[-buf_n:]
+                self._fft_buf_r[:] = br[-buf_n:]
 
         try:
             self._stream = sd.Stream(
@@ -389,6 +424,10 @@ class SystemAudioEngine:
             self._stream = None
         self.running, self._clip_over_db = False, 0.0
         self._in_peak_l = self._in_peak_r = self._out_peak_l = self._out_peak_r = -90.0
+        self._rms_l = self._rms_r = -90.0
+        self._vu_env_l = self._vu_env_r = 1e-10
+        self._lufs_ms = 1e-10
+        self._corr_smooth = 1.0
         return self.get_status()
 
     def get_status(self) -> Dict[str, Any]:
@@ -404,17 +443,46 @@ class SystemAudioEngine:
         if self.running and (now - self._last_fft_ts) >= (1.0 / 60.0):
             self._last_fft_ts = now
             self._telemetry_seq += 1
-            spec = np.abs(np.fft.rfft(self._fft_buf * _HANN_2048)) / (len(self._fft_buf) * 0.5)
-            freqs = np.fft.rfftfreq(len(self._fft_buf), d=1.0 / self.sample_rate)
-            interp = np.interp(self._fft_freqs, freqs, 20.0 * np.log10(np.maximum(spec, 1e-5)))
-            self._fft_bins = [round(float(v), 1) for v in interp]
+            buf_n = len(self._fft_buf_l)
+            scale = buf_n * 0.25  # Hann single-sided RMS coherent gain
+            spec_l = np.abs(np.fft.rfft(self._fft_buf_l * _HANN_2048)) / scale
+            spec_r = np.abs(np.fft.rfft(self._fft_buf_r * _HANN_2048)) / scale
+            mag = np.sqrt(0.5 * (spec_l * spec_l + spec_r * spec_r))
+            freqs = np.fft.rfftfreq(buf_n, d=1.0 / self.sample_rate)
+            spec_db = 20.0 * np.log10(np.maximum(mag, 1e-5))
+            self._fft_bins = [round(float(v), 1) for v in np.interp(self._fft_freqs, freqs, spec_db)]
+            self._rta_bins = [round(float(v), 1) for v in np.interp(self._rta_freqs, freqs, spec_db)]
+            tail_l, tail_r = self._fft_buf_l[-256:], self._fft_buf_r[-256:]
+            self._vec_pairs = [[round(float(tail_l[k * 8]), 3), round(float(tail_r[k * 8]), 3)] for k in range(32)]
+            wl = self._fft_buf_l[-1536:].reshape(12, 128)
+            wr = self._fft_buf_r[-1536:].reshape(12, 128)
+            self._wf_slices = [
+                [
+                    round(float(np.min(wl[i])), 3), round(float(np.max(wl[i])), 3), round(float(np.sqrt(np.mean(wl[i] * wl[i]))), 3),
+                    round(float(np.min(wr[i])), 3), round(float(np.max(wr[i])), 3), round(float(np.sqrt(np.mean(wr[i] * wr[i]))), 3),
+                ]
+                for i in range(12)
+            ]
         elif not self.running:
             self._fft_bins = list(_EMPTY_BINS_64)
+            self._rta_bins = [-90.0] * 32
+            self._vec_pairs = []
+            self._wf_slices = []
+        vu_l = 10.0 * math.log10(max(self._vu_env_l, 1e-9)) + 3.01
+        vu_r = 10.0 * math.log10(max(self._vu_env_r, 1e-9)) + 3.01
+        lufs = -0.691 + 10.0 * math.log10(max(self._lufs_ms, 1e-9))
         return {
             "running": self.running, "seq": self._telemetry_seq,
             "in_l": round(self._in_peak_l, 1), "in_r": round(self._in_peak_r, 1),
             "out_l": round(self._out_peak_l, 1), "out_r": round(self._out_peak_r, 1),
-            "clip_over_db": round(self._clip_over_db, 1), "phase_mode": self._phase_mode, "spectrum": self._fft_bins,
+            "tp_l": round(self._out_peak_l, 1), "tp_r": round(self._out_peak_r, 1),
+            "vu_l": round(vu_l, 1), "vu_r": round(vu_r, 1),
+            "rms_l": round(self._rms_l, 1), "rms_r": round(self._rms_r, 1),
+            "lufs": round(lufs, 1), "corr": round(self._corr_smooth, 2),
+            "clip_over_db": round(self._clip_over_db, 1), "phase_mode": self._phase_mode,
+            "spectrum": self._fft_bins, "rta": self._rta_bins,
+            "vec": self._vec_pairs, "wf_slices": self._wf_slices,
+            "sample_rate": self.sample_rate, "buf_frames": self.block_size,
         }
 
 
@@ -423,6 +491,7 @@ class NativeTapEngine:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._lifecycle_lock = threading.RLock()
         self._proc: Optional[subprocess.Popen] = None
         self._reader_thread: Optional[threading.Thread] = None
         self.running = False
@@ -434,6 +503,75 @@ class NativeTapEngine:
         self._outputs_cache: List[Dict[str, Any]] = []
         self._outputs_cache_ts = 0.0
         self._telemetry = _idle_telemetry("natural", self.sample_rate, full=False)
+
+    @staticmethod
+    def _close_pipes(proc: subprocess.Popen) -> None:
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            if pipe is not None:
+                try:
+                    pipe.close()
+                except Exception:
+                    pass
+
+    @classmethod
+    def _terminate_proc(cls, proc: Optional[subprocess.Popen]) -> None:
+        if proc is None:
+            return
+        if proc.poll() is None:
+            try:
+                if proc.stdin:
+                    proc.stdin.write('{"cmd":"stop"}\n')
+                    proc.stdin.flush()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=0.8)
+            except subprocess.TimeoutExpired:
+                pass
+            except Exception:
+                pass
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=0.6)
+            except subprocess.TimeoutExpired:
+                pass
+            except Exception:
+                pass
+        if proc.poll() is None:
+            try:
+                proc.kill()
+                proc.wait(timeout=0.5)
+            except Exception:
+                pass
+        cls._close_pipes(proc)
+
+    @staticmethod
+    def _read_line_with_timeout(stream, timeout_sec: float = 4.0) -> Optional[str]:
+        if stream is None:
+            return ""
+        try:
+            fd = stream.fileno()
+        except Exception:
+            return ""
+        deadline = time.monotonic() + timeout_sec
+        buf = bytearray()
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                return None
+            ready, _, _ = select.select([fd], [], [], rem)
+            if not ready:
+                return None
+            try:
+                chunk = os.read(fd, 1)
+            except OSError:
+                return buf.decode("utf-8", errors="replace") if buf else ""
+            if not chunk:
+                return buf.decode("utf-8", errors="replace")
+            if chunk == b"\n":
+                return buf.decode("utf-8", errors="replace")
+            buf.extend(chunk)
 
     def get_binary_path(self) -> Optional[Path]:
         env_path = os.environ.get("FLATLINE_TAP_BIN")
@@ -489,95 +627,113 @@ class NativeTapEngine:
             return self._send_dsp_locked(config)
 
     def start(self, output_uid: Optional[str] = None, excluded_pids: Optional[List[int]] = None) -> Dict[str, Any]:
-        bin_path = self.get_binary_path()
-        if not bin_path:
-            raise RuntimeError("Native macOS CoreAudio Process Tap binary not found")
-        self.stop()
-        cmd = [str(bin_path)] + (["--output-uid", output_uid] if output_uid else [])
-        clean_pids = [int(p) for p in (excluded_pids or []) if isinstance(p, (int, float)) and int(p) > 0]
-        if clean_pids:
-            cmd += ["--exclude-pids", ",".join(str(p) for p in clean_pids)]
-        try:
-            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
-        except Exception as exc:
-            self.last_error = str(exc)
-            raise RuntimeError(f"Could not launch FlatLineTap: {exc}") from exc
+        with self._lifecycle_lock:
+            bin_path = self.get_binary_path()
+            if not bin_path:
+                raise RuntimeError("Native macOS CoreAudio Process Tap binary not found")
+            self.stop()
+            cmd = [str(bin_path)] + (["--output-uid", output_uid] if output_uid else [])
+            clean_pids = [int(p) for p in (excluded_pids or []) if isinstance(p, (int, float)) and int(p) > 0]
+            if clean_pids:
+                cmd += ["--exclude-pids", ",".join(str(p) for p in clean_pids)]
+            try:
+                proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+            except Exception as exc:
+                self.last_error = str(exc)
+                raise RuntimeError(f"Could not launch FlatLineTap: {exc}") from exc
 
-        first_line = proc.stdout.readline() if proc.stdout else ""
-        if not first_line:
-            msg = (proc.stderr.read().strip() if proc.stderr else "") or "CoreAudio Process Tap exited before starting"
-            proc.terminate()
-            self.last_error = msg
-            raise RuntimeError(msg)
-        try:
-            evt = json.loads(first_line)
-        except Exception:
-            proc.terminate()
-            raise RuntimeError(f"Unexpected output from FlatLineTap: {first_line.strip()}")
-        if evt.get("event") == "error":
-            proc.terminate()
-            self.last_error = evt.get("message", "Process Tap failed")
-            raise RuntimeError(self.last_error)
-
-        with self._lock:
-            self._proc, self.running = proc, True
-            self.sample_rate = float(evt.get("sample_rate", 48000.0))
-            self.output_uid, self.output_name = evt.get("output_uid"), evt.get("output_name")
-            self.last_error, self._clip_over_db = None, 0.0
-            self._send_dsp_locked(self._config)
-
-        def reader():
-            assert proc.stdout is not None
-            for line in proc.stdout:
+            first_line = self._read_line_with_timeout(proc.stdout, timeout_sec=4.0)
+            if first_line is None:
+                self._terminate_proc(proc)
+                self.last_error = "CoreAudio Process Tap timed out during startup"
+                raise RuntimeError(self.last_error)
+            if not first_line.strip():
+                msg = ""
                 try:
-                    data = json.loads(line)
+                    err_line = self._read_line_with_timeout(proc.stderr, timeout_sec=0.25)
+                    msg = (err_line or "").strip()
                 except Exception:
-                    continue
-                if data.get("event") != "telemetry":
-                    continue
-                self._clip_over_db = max(self._clip_over_db, float(data.get("clip_over_db", 0.0)))
-                self._telemetry_seq += 1
-                out_l, out_r = data.get("out_l", -90.0), data.get("out_r", -90.0)
-                self._telemetry = {
-                    "running": True, "seq": self._telemetry_seq,
-                    "in_l": data.get("in_l", -90.0), "in_r": data.get("in_r", -90.0),
-                    "out_l": out_l, "out_r": out_r,
-                    "tp_l": data.get("tp_l", out_l), "tp_r": data.get("tp_r", out_r),
-                    "vu_l": data.get("vu_l", out_l), "vu_r": data.get("vu_r", out_r),
-                    "rms_l": data.get("rms_l", out_l), "rms_r": data.get("rms_r", out_r),
-                    "lufs": data.get("lufs", -70.0), "corr": data.get("corr", 1.0),
-                    "clip_over_db": round(self._clip_over_db, 1), "phase_mode": self._phase_mode,
-                    "spectrum": data.get("spectrum", list(_EMPTY_BINS_64)),
-                    "rta": data.get("rta", [-90.0] * 32), "vec": data.get("vec", []), "wf_slices": data.get("wf_slices", []),
-                    "cb_ms": data.get("cb_ms", 0.15), "jitter_ms": data.get("jitter_ms", 0.03),
-                    "xruns": data.get("xruns", 0), "buf_frames": data.get("buf_frames", 256),
-                    "sample_rate": data.get("sample_rate", self.sample_rate),
-                }
-            with self._lock:
-                if self._proc is proc:
-                    self.running, self._proc = False, None
-                    self._telemetry["running"] = False
+                    pass
+                self._terminate_proc(proc)
+                self.last_error = msg or "CoreAudio Process Tap exited before starting"
+                raise RuntimeError(self.last_error)
+            try:
+                evt = json.loads(first_line)
+            except Exception:
+                self._terminate_proc(proc)
+                self.last_error = f"Unexpected output from FlatLineTap: {first_line.strip()}"
+                raise RuntimeError(self.last_error)
+            if evt.get("event") == "error":
+                self._terminate_proc(proc)
+                self.last_error = evt.get("message", "Process Tap failed")
+                raise RuntimeError(self.last_error)
 
-        self._reader_thread = threading.Thread(target=reader, daemon=True)
-        self._reader_thread.start()
-        return self.get_status()
+            with self._lock:
+                self._proc, self.running = proc, True
+                self.sample_rate = float(evt.get("sample_rate", 48000.0))
+                self.output_uid, self.output_name = evt.get("output_uid"), evt.get("output_name")
+                self.last_error, self._clip_over_db = None, 0.0
+                self._send_dsp_locked(self._config)
+
+            def reader():
+                try:
+                    assert proc.stdout is not None
+                    for line in proc.stdout:
+                        try:
+                            data = json.loads(line)
+                        except Exception:
+                            continue
+                        ev_name = data.get("event")
+                        if ev_name == "error":
+                            with self._lock:
+                                if self._proc is proc:
+                                    self.last_error = data.get("message", "Process Tap error")
+                            continue
+                        if ev_name == "sample_rate_changed":
+                            with self._lock:
+                                if self._proc is proc:
+                                    self.sample_rate = float(data.get("sample_rate", self.sample_rate))
+                                    self._send_dsp_locked(self._config)
+                            continue
+                        if ev_name != "telemetry":
+                            continue
+                        self._clip_over_db = max(self._clip_over_db, float(data.get("clip_over_db", 0.0)))
+                        self._telemetry_seq += 1
+                        out_l, out_r = data.get("out_l", -90.0), data.get("out_r", -90.0)
+                        self._telemetry = {
+                            "running": True, "seq": self._telemetry_seq,
+                            "in_l": data.get("in_l", -90.0), "in_r": data.get("in_r", -90.0),
+                            "out_l": out_l, "out_r": out_r,
+                            "tp_l": data.get("tp_l", out_l), "tp_r": data.get("tp_r", out_r),
+                            "vu_l": data.get("vu_l", out_l), "vu_r": data.get("vu_r", out_r),
+                            "rms_l": data.get("rms_l", out_l), "rms_r": data.get("rms_r", out_r),
+                            "lufs": data.get("lufs", -70.0), "corr": data.get("corr", 1.0),
+                            "clip_over_db": round(self._clip_over_db, 1), "phase_mode": self._phase_mode,
+                            "spectrum": data.get("spectrum", list(_EMPTY_BINS_64)),
+                            "rta": data.get("rta", [-90.0] * 32), "vec": data.get("vec", []), "wf_slices": data.get("wf_slices", []),
+                            "cb_ms": data.get("cb_ms", 0.15), "jitter_ms": data.get("jitter_ms", 0.03),
+                            "xruns": data.get("xruns", 0), "buf_frames": data.get("buf_frames", 256),
+                            "sample_rate": data.get("sample_rate", self.sample_rate),
+                        }
+                except Exception:
+                    pass
+                finally:
+                    with self._lock:
+                        if self._proc is proc:
+                            self.running, self._proc = False, None
+                            self._telemetry["running"] = False
+
+            self._reader_thread = threading.Thread(target=reader, daemon=True)
+            self._reader_thread.start()
+            return self.get_status()
 
     def stop(self) -> Dict[str, Any]:
-        with self._lock:
-            proc, self._proc, self.running, self._clip_over_db = self._proc, None, False, 0.0
-            self._telemetry = _idle_telemetry(self._phase_mode, self.sample_rate, full=True)
-        if proc and proc.poll() is None:
-            try:
-                if proc.stdin:
-                    proc.stdin.write('{"cmd":"stop"}\n')
-                    proc.stdin.flush()
-            except Exception:
-                pass
-            try:
-                proc.wait(timeout=1.0)
-            except Exception:
-                proc.terminate()
-        return self.get_status()
+        with self._lifecycle_lock:
+            with self._lock:
+                proc, self._proc, self.running, self._clip_over_db = self._proc, None, False, 0.0
+                self._telemetry = _idle_telemetry(self._phase_mode, self.sample_rate, full=True)
+            self._terminate_proc(proc)
+            return self.get_status()
 
     def get_status(self) -> Dict[str, Any]:
         lat = 21.3 if self._phase_mode == "linear" else (2.7 if self._phase_mode == "natural" else 2.2)
