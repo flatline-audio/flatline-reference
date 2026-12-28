@@ -1,6 +1,7 @@
-import gzip, hashlib, json, os, re
+import gzip, hashlib, json, os, re, sqlite3, threading
+from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -11,6 +12,8 @@ USER_DATA_DIR = Path(
 )
 OPRA_BUNDLED_PATH = DATA_DIR / "opra_database_v1.jsonl.gz"
 OPRA_USER_PATH = USER_DATA_DIR / "opra_database_v1.jsonl.gz"
+OPRA_INDEX_PATH = USER_DATA_DIR / "opra_index_v1.sqlite3"
+OPRA_INDEX_SCHEMA_V = "1"
 OPRA_DOWNLOAD_URL = "https://raw.githubusercontent.com/opra-project/OPRA/main/dist/database_v1.jsonl"
 OPRA_LICENSE_LABEL = "CC BY-SA 4.0 (OPRA)"
 CUSTOM_PROFILES_USER = USER_DATA_DIR / "custom_profiles.json"
@@ -58,44 +61,226 @@ def _opra_priority(author: str, details: str) -> int:
     return 55
 
 
-def _parse_opra_jsonl_bytes(raw_bytes: bytes) -> Dict[str, Any]:
+def _build_opra_sqlite_index(db_path: Path, index_path: Path) -> Tuple[int, int, int]:
+    """Stream OPRA .jsonl.gz into an on-disk SQLite index so full filter lists stay out of RAM."""
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = index_path.with_suffix(".sqlite3.tmp")
+    if tmp_path.exists():
+        tmp_path.unlink()
+
+    st = db_path.stat()
     vendors: Dict[str, str] = {}
-    products: Dict[str, Dict[str, Any]] = {}
-    eqs: List[Dict[str, Any]] = []
-    for line in raw_bytes.decode("utf-8").splitlines():
-        if not line.strip():
+    products: Dict[str, Tuple[str, str, str]] = {}
+
+    # Pass 1: collect compact vendor & product lookup tables only (tiny RAM footprint)
+    with gzip.open(db_path, "rt", encoding="utf-8") as gz:
+        for line in gz:
+            if not line or line[0] != "{":
+                continue
+            if '"vendor"' not in line and '"product"' not in line:
+                continue
+            obj = json.loads(line)
+            otype = obj.get("type")
+            if otype == "vendor":
+                vendors[obj["id"]] = (obj.get("data", {}).get("name") or obj["id"]).strip()
+            elif otype == "product":
+                d = obj.get("data") or {}
+                pname = (d.get("name") or "").strip()
+                if pname:
+                    products[obj["id"]] = (
+                        d.get("vendor_id") or "",
+                        pname,
+                        (d.get("subtype") or "").lower(),
+                    )
+
+    conn = sqlite3.connect(str(tmp_path))
+    try:
+        conn.execute("PRAGMA journal_mode=OFF")
+        conn.execute("PRAGMA synchronous=OFF")
+        conn.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
+        conn.execute(
+            """CREATE TABLE opra_entries (
+                id TEXT PRIMARY KEY,
+                name TEXT,
+                source TEXT,
+                source_desc TEXT,
+                form TEXT,
+                license TEXT,
+                link TEXT,
+                search_key TEXT,
+                priority INTEGER,
+                preamp REAL,
+                filters_json TEXT,
+                opra_id TEXT
+            )"""
+        )
+        seen_ids = set()
+        batch: List[Tuple[Any, ...]] = []
+        opra_count = 0
+
+        # Pass 2: stream parametric EQ records straight into SQLite in chunks
+        with gzip.open(db_path, "rt", encoding="utf-8") as gz:
+            for line in gz:
+                if '"parametric_eq"' not in line:
+                    continue
+                obj = json.loads(line)
+                if obj.get("type") != "eq":
+                    continue
+                data = obj.get("data") or {}
+                if data.get("type") != "parametric_eq":
+                    continue
+                opra_id = obj.get("id", "")
+                pid = obj.get("product_id") or data.get("product_id") or ""
+                prod = products.get(pid)
+                if not opra_id or not prod:
+                    continue
+                vid, pname, subtype = prod
+                vendor = vendors.get(vid, "")
+                full_name = pname if (not vendor or pname.lower().startswith(vendor.lower())) else f"{vendor} {pname}"
+                form = OPRA_FORM_MAP.get(subtype, "over-ear")
+                author = (data.get("author") or "OPRA").strip()
+                details = (data.get("details") or "").strip()
+                source_desc = f"{author} · {details}" if details else author
+                params = data.get("parameters") or {}
+                raw_bands = params.get("bands") or []
+                filters = []
+                for b in raw_bands:
+                    btype = OPRA_BAND_MAP.get((b.get("type") or "").lower())
+                    if not btype:
+                        continue
+                    filters.append({
+                        "enabled": True, "type": btype,
+                        "freq": float(b.get("frequency", 1000.0)),
+                        "gain": float(b.get("gain_db", 0.0)),
+                        "q": max(0.05, float(b.get("q", 0.71))),
+                        "slope": 12,
+                    })
+                if not filters:
+                    continue
+                eid = "opra-" + hashlib.md5(opra_id.encode("utf-8")).hexdigest()[:10]
+                if eid in seen_ids:
+                    continue
+                seen_ids.add(eid)
+                batch.append((
+                    eid, full_name, f"OPRA ({author})", source_desc, form,
+                    OPRA_LICENSE_LABEL, data.get("link") or "",
+                    f"{full_name} {author} {details} {form}".lower(),
+                    _opra_priority(author, details),
+                    float(params.get("gain_db", 0.0)),
+                    json.dumps(filters, separators=(",", ":")),
+                    opra_id,
+                ))
+                opra_count += 1
+                if len(batch) >= 500:
+                    conn.executemany(
+                        "INSERT INTO opra_entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", batch
+                    )
+                    batch.clear()
+
+        if batch:
+            conn.executemany("INSERT INTO opra_entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", batch)
+            batch.clear()
+
+        vendor_count, product_count = len(vendors), len(products)
+        conn.executemany(
+            "INSERT INTO meta (k, v) VALUES (?, ?)",
+            [
+                ("schema_v", OPRA_INDEX_SCHEMA_V),
+                ("src_path", str(db_path)),
+                ("src_mtime_ns", str(st.st_mtime_ns)),
+                ("src_size", str(st.st_size)),
+                ("vendor_count", str(vendor_count)),
+                ("product_count", str(product_count)),
+                ("opra_count", str(opra_count)),
+            ],
+        )
+        conn.commit()
+    except Exception:
+        conn.close()
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
+    conn.close()
+    os.replace(tmp_path, index_path)
+    return vendor_count, product_count, opra_count
+
+
+def _index_is_fresh(db_path: Path, index_path: Path) -> bool:
+    if not index_path.exists():
+        return False
+    try:
+        st = db_path.stat()
+        conn = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
+        try:
+            meta = dict(conn.execute("SELECT k, v FROM meta").fetchall())
+        finally:
+            conn.close()
+        return (
+            meta.get("schema_v") == OPRA_INDEX_SCHEMA_V
+            and meta.get("src_path") == str(db_path)
+            and meta.get("src_mtime_ns") == str(st.st_mtime_ns)
+            and meta.get("src_size") == str(st.st_size)
+        )
+    except Exception:
+        return False
+
+
+def _validate_opra_jsonl_bytes(raw_bytes: bytes) -> Tuple[int, int]:
+    """Streaming validation of downloaded OPRA JSONL without retaining full EQ arrays."""
+    eq_count = 0
+    prod_count = 0
+    for line in raw_bytes.splitlines():
+        if not line:
             continue
-        obj = json.loads(line)
-        otype = obj.get("type")
-        if otype == "vendor":
-            vendors[obj["id"]] = obj.get("data", {}).get("name", obj["id"])
-        elif otype == "product":
-            products[obj["id"]] = obj.get("data", {})
-        elif otype == "eq" and obj.get("data", {}).get("type") == "parametric_eq":
-            eqs.append(obj)
-    return {"vendors": vendors, "products": products, "eqs": eqs}
+        if b'"parametric_eq"' in line:
+            obj = json.loads(line)
+            if obj.get("type") == "eq" and (obj.get("data") or {}).get("type") == "parametric_eq":
+                eq_count += 1
+        elif b'"product"' in line:
+            obj = json.loads(line)
+            if obj.get("type") == "product":
+                prod_count += 1
+    return eq_count, prod_count
 
 
 class AutoEqCatalog:
-    """Offline OPRA (CC BY-SA 4.0) headphone EQ catalog with user .txt import support."""
+    """Lazy SQLite-backed OPRA (CC BY-SA 4.0) headphone EQ catalog with user .txt import support."""
+
+    _PROFILE_CACHE_MAX = 32
 
     def __init__(self) -> None:
+        self._db_lock = threading.Lock()
+        self._conn: Optional[sqlite3.Connection] = None
+        self._profile_cache: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
         self.entries: List[Dict[str, Any]] = []
         self.by_id: Dict[str, Dict[str, Any]] = {}
-        self.opra_profiles: Dict[str, Dict[str, Any]] = {}
         self.custom_profiles: Dict[str, Dict[str, Any]] = {}
         self.vendor_count = 0
         self.product_count = 0
+        self.opra_count = 0
         self.reload()
 
+    def _close_conn(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+
     def reload(self) -> None:
-        self.entries = []
-        self.by_id = {}
-        self.opra_profiles = {}
-        self.custom_profiles = {}
-        self._load_custom_profiles()
-        self._load_opra()
-        self.entries = list(self.by_id.values())
+        with self._db_lock:
+            self._close_conn()
+            self._profile_cache.clear()
+            self.entries = []
+            self.by_id = {}
+            self.custom_profiles = {}
+            self.vendor_count = 0
+            self.product_count = 0
+            self.opra_count = 0
+            self._load_custom_profiles()
+            self._load_opra()
+            self.entries = list(self.by_id.values())
 
     def _load_custom_profiles(self) -> None:
         for p in _read_json_list(CUSTOM_PROFILES_USER):
@@ -107,7 +292,7 @@ class AutoEqCatalog:
             entry = {
                 "id": pid, "name": name, "source": source,
                 "source_desc": p.get("source_desc", "User Imported Profile"),
-                "form": form, "license": "User Imported",
+                "form": form, "license": "User Imported", "link": "",
                 "search_key": f"{name} {source} {form}".lower(),
                 "priority": 120,
             }
@@ -116,68 +301,44 @@ class AutoEqCatalog:
                 **self._public_entry(entry), "cached": True,
                 "preamp": float(p.get("preamp", 0.0)), "filters": p.get("filters", []),
             }
-        self.entries = list(self.by_id.values())
 
     def _load_opra(self) -> None:
         db_path = OPRA_USER_PATH if OPRA_USER_PATH.exists() else OPRA_BUNDLED_PATH
         if not db_path.exists():
             return
         try:
-            with gzip.open(db_path, "rb") as gz:
-                parsed = _parse_opra_jsonl_bytes(gz.read())
-        except Exception:
-            return
-        vendors, products, eqs = parsed["vendors"], parsed["products"], parsed["eqs"]
-        self.vendor_count = len(vendors)
-        self.product_count = len(products)
-        for obj in eqs:
-            opra_id = obj.get("id", "")
-            data = obj.get("data", {})
-            pid = obj.get("product_id") or data.get("product_id") or ""
-            prod = products.get(pid)
-            if not opra_id or not prod:
-                continue
-            vendor = vendors.get(prod.get("vendor_id", ""), "").strip()
-            pname = (prod.get("name") or "").strip()
-            if not pname:
-                continue
-            full_name = pname if (not vendor or pname.lower().startswith(vendor.lower())) else f"{vendor} {pname}"
-            form = OPRA_FORM_MAP.get((prod.get("subtype") or "").lower(), "over-ear")
-            author = (data.get("author") or "OPRA").strip()
-            details = (data.get("details") or "").strip()
-            source_desc = f"{author} · {details}" if details else author
-            params = data.get("parameters") or {}
-            raw_bands = params.get("bands") or []
-            filters = []
-            for b in raw_bands:
-                btype = OPRA_BAND_MAP.get((b.get("type") or "").lower())
-                if not btype:
+            index_path = OPRA_INDEX_PATH
+            if not _index_is_fresh(db_path, index_path):
+                _build_opra_sqlite_index(db_path, index_path)
+            conn = sqlite3.connect(str(index_path), check_same_thread=False)
+            meta = dict(conn.execute("SELECT k, v FROM meta").fetchall())
+            self.vendor_count = int(meta.get("vendor_count", "0"))
+            self.product_count = int(meta.get("product_count", "0"))
+            self.opra_count = int(meta.get("opra_count", "0"))
+            # Load ONLY lightweight search metadata (NO preamp / NO filters_json!) into RAM
+            rows = conn.execute(
+                "SELECT id, name, source, source_desc, form, license, link, search_key, priority FROM opra_entries"
+            )
+            by_id = self.by_id
+            for row in rows:
+                eid = row[0]
+                if eid in by_id:
                     continue
-                filters.append({
-                    "enabled": True, "type": btype,
-                    "freq": float(b.get("frequency", 1000.0)),
-                    "gain": float(b.get("gain_db", 0.0)),
-                    "q": max(0.05, float(b.get("q", 0.71))),
-                    "slope": 12,
-                })
-            if not filters:
-                continue
-            eid = "opra-" + hashlib.md5(opra_id.encode("utf-8")).hexdigest()[:10]
-            if eid in self.by_id:
-                continue
-            entry = {
-                "id": eid, "name": full_name, "source": f"OPRA ({author})",
-                "source_desc": source_desc, "form": form, "license": OPRA_LICENSE_LABEL,
-                "link": data.get("link") or "",
-                "search_key": f"{full_name} {author} {details} {form}".lower(),
-                "priority": _opra_priority(author, details),
-            }
-            self.by_id[eid] = entry
-            self.opra_profiles[eid] = {
-                **self._public_entry(entry), "cached": True,
-                "preamp": float(params.get("gain_db", 0.0)),
-                "filters": filters, "opra_id": opra_id,
-            }
+                by_id[eid] = {
+                    "id": eid,
+                    "name": row[1],
+                    "source": row[2],
+                    "source_desc": row[3],
+                    "form": row[4],
+                    "license": row[5],
+                    "link": row[6],
+                    "search_key": row[7],
+                    "priority": row[8],
+                }
+            self._conn = conn
+        except Exception:
+            self._close_conn()
+            return
 
     def sync_opra_database(self) -> Dict[str, Any]:
         """Download latest official OPRA database (CC BY-SA 4.0) into USER_DATA_DIR and reload."""
@@ -188,15 +349,15 @@ class AutoEqCatalog:
                 raw_bytes = resp.content
         except Exception as exc:
             raise RuntimeError(f"Could not download OPRA database: {exc}") from exc
-        parsed = _parse_opra_jsonl_bytes(raw_bytes)
-        if not parsed["eqs"] or not parsed["products"]:
+        eq_count, prod_count = _validate_opra_jsonl_bytes(raw_bytes)
+        if not eq_count or not prod_count:
             raise RuntimeError("Downloaded OPRA database appeared empty or invalid.")
         USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
         OPRA_USER_PATH.write_bytes(gzip.compress(raw_bytes, compresslevel=9))
         self.reload()
         return {
             "ok": True,
-            "count": len(self.opra_profiles),
+            "count": self.opra_count,
             "total_catalog": len(self.entries),
             "vendors": self.vendor_count,
             "products": self.product_count,
@@ -249,7 +410,31 @@ class AutoEqCatalog:
     def get_profile(self, entry_id: str) -> Optional[Dict[str, Any]]:
         if entry_id in self.custom_profiles:
             return self.custom_profiles[entry_id]
-        return self.opra_profiles.get(entry_id)
+        with self._db_lock:
+            cached = self._profile_cache.get(entry_id)
+            if cached is not None:
+                self._profile_cache.move_to_end(entry_id)
+                return cached
+            entry = self.by_id.get(entry_id)
+            if entry is None or self._conn is None:
+                return None
+            row = self._conn.execute(
+                "SELECT preamp, filters_json, opra_id FROM opra_entries WHERE id = ?",
+                (entry_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            profile = {
+                **self._public_entry(entry),
+                "cached": True,
+                "preamp": float(row[0]),
+                "filters": json.loads(row[1]),
+                "opra_id": row[2],
+            }
+            self._profile_cache[entry_id] = profile
+            if len(self._profile_cache) > self._PROFILE_CACHE_MAX:
+                self._profile_cache.popitem(last=False)
+            return profile
 
     @staticmethod
     def parse_parametric_eq(text: str) -> Dict[str, Any]:

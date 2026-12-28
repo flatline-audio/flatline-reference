@@ -1,6 +1,6 @@
-import asyncio, atexit, json, os
+import asyncio, atexit, json, os, time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -260,23 +260,129 @@ def delete_preset(preset_id: str) -> Dict[str, Any]:
     return {"deleted": True, "id": preset_id}
 
 
+_TELEM_JSON_CACHE: Dict[Tuple[Any, ...], str] = {}
+_TELEM_CACHE_SEQ: Optional[Tuple[Any, ...]] = None
+
+
+def _serialize_telemetry(
+    is_tap: bool,
+    payload: Dict[str, Any],
+    include_spec: bool,
+    include_vec: bool,
+    include_wf: bool,
+) -> str:
+    global _TELEM_CACHE_SEQ
+    running = bool(payload.get("running", False))
+    seq = payload.get("seq")
+    seq_key = (is_tap, running, seq)
+    if seq_key != _TELEM_CACHE_SEQ:
+        _TELEM_JSON_CACHE.clear()
+        _TELEM_CACHE_SEQ = seq_key
+    cache_key = (is_tap, running, seq, include_spec, include_vec, include_wf)
+    cached = _TELEM_JSON_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    if include_spec and include_vec and include_wf:
+        filtered = payload
+    else:
+        filtered = {}
+        for k, v in payload.items():
+            if k == "spectrum" and not include_spec:
+                continue
+            if k == "vec" and not include_vec:
+                continue
+            if k == "wf_slices" and not include_wf:
+                continue
+            filtered[k] = v
+    text = json.dumps(filtered, separators=(",", ":"))
+    if len(_TELEM_JSON_CACHE) > 12:
+        _TELEM_JSON_CACHE.clear()
+    _TELEM_JSON_CACHE[cache_key] = text
+    return text
+
+
+def _default_ws_sub(view: str) -> Dict[str, Any]:
+    if view == "notch":
+        return {"spec": False, "vec": False, "wf": False, "paused": False, "hz": 20}
+    if view == "strip":
+        return {"spec": True, "vec": True, "wf": True, "paused": False, "hz": 60}
+    return {"spec": True, "vec": False, "wf": False, "paused": False, "hz": 60}
+
+
 @app.websocket("/ws/telemetry")
-async def telemetry_ws(ws: WebSocket) -> None:
+async def telemetry_ws(ws: WebSocket, view: str = "main") -> None:
     await ws.accept()
-    last_key = None
-    cached_json = ""
+    sub = _default_ws_sub((view or "main").lower())
+    sub_updated = asyncio.Event()
+
+    async def _recv_sub_updates() -> None:
+        try:
+            while True:
+                raw = await ws.receive_text()
+                try:
+                    msg = json.loads(raw)
+                except Exception:
+                    continue
+                if not isinstance(msg, dict):
+                    continue
+                if "spec" in msg:
+                    sub["spec"] = bool(msg["spec"])
+                if "vec" in msg:
+                    sub["vec"] = bool(msg["vec"])
+                if "wf" in msg:
+                    sub["wf"] = bool(msg["wf"])
+                if "paused" in msg:
+                    sub["paused"] = bool(msg["paused"])
+                if "hz" in msg:
+                    try:
+                        sub["hz"] = max(1, min(60, int(msg["hz"])))
+                    except Exception:
+                        pass
+                sub_updated.set()
+        except (WebSocketDisconnect, asyncio.CancelledError, Exception):
+            return
+
+    recv_task = asyncio.create_task(_recv_sub_updates())
+    last_sent_key = None
+    last_send_ts = 0.0
     try:
         while True:
             is_tap = native_tap.running
             payload = native_tap.get_telemetry() if is_tap else audio_engine.get_telemetry()
-            key = (is_tap, payload.get("running", False), payload.get("seq"))
-            if key != last_key or not cached_json:
-                cached_json = json.dumps(payload)
-                last_key = key
-            await ws.send_text(cached_json)
-            await asyncio.sleep(1.0 / 60.0 if payload.get("running", False) else 0.5)
+            running = bool(payload.get("running", False))
+            include_spec = bool(sub["spec"])
+            include_vec = bool(sub["vec"])
+            include_wf = bool(sub["wf"])
+            paused = bool(sub["paused"])
+            hz = int(sub["hz"])
+            key = (is_tap, running, payload.get("seq"), include_spec, include_vec, include_wf)
+            now = time.monotonic()
+            need_heartbeat = (now - last_send_ts) >= 0.5
+            should_send = (not paused and (key != last_sent_key or need_heartbeat)) or (paused and (key != last_sent_key and include_wf or need_heartbeat))
+            if should_send:
+                text = _serialize_telemetry(is_tap, payload, include_spec, include_vec, include_wf)
+                await ws.send_text(text)
+                last_sent_key = key
+                last_send_ts = now
+            if not running:
+                sleep_s = 0.5
+            elif paused:
+                sleep_s = (1.0 / 20.0) if include_wf else 0.5
+            else:
+                sleep_s = 1.0 / max(1, hz)
+            sub_updated.clear()
+            try:
+                await asyncio.wait_for(sub_updated.wait(), timeout=sleep_s)
+            except asyncio.TimeoutError:
+                pass
     except (WebSocketDisconnect, Exception):
         return
+    finally:
+        recv_task.cancel()
+        try:
+            await recv_task
+        except (asyncio.CancelledError, Exception):
+            pass
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

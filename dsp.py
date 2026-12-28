@@ -749,4 +749,4 @@ class NativeTapEngine:
         }
 
     def get_telemetry(self) -> Dict[str, Any]:
-        return dict(self._telemetry)
+        return self._telemetry

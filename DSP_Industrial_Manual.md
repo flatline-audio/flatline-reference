@@ -2,8 +2,8 @@
 
 > **Document Classification:** Technical Reference, System Architecture & Operator Manual  
 > **System Under Documentation:** FlatLine Pro (`com.flatlinereference.studio`)  
-> **Release Baseline:** `v1.4.0` (OPRA Open Database, Zero-Norm RAW IN Metering, HD 5-Mode Goniometer & Free 2D Reorder)  
-> **Effective Date:** 2026-12-26
+> **Release Baseline:** `v1.4.1` (Efficiency Patch: Lazy SQLite OPRA Index, View-Scoped Telemetry & Native Occlusion Pause)  
+> **Effective Date:** 2026-12-28
 
 ---
 
@@ -31,10 +31,10 @@
 | **System Name** | FlatLine Pro |
 | **Bundle Identifier** | `com.flatlinereference.studio` |
 | **Package Identifier** | `com.flatlinereference.studio.pkg` |
-| **Software Version** | `1.4.0` (`CFBundleShortVersionString` / `CFBundleVersion`) |
-| **Source Commit / Tag** | `v1.4.0` |
+| **Software Version** | `1.4.1` (`CFBundleShortVersionString` / `CFBundleVersion`) |
+| **Source Commit / Tag** | `v1.4.1` |
 | **Target Platform** | macOS 14.2+ (`arm64-apple-macosx14.2`, Apple Silicon) + Chromium/WebKit Browser |
-| **Release Date** | 2026-12-26 |
+| **Release Date** | 2026-12-28 |
 | **Repository** | `https://github.com/flatline-audio/flatline-reference` |
 | **Authoring Format** | GitHub-Flavored Markdown with Mermaid Diagrams & KaTeX Equations (PDF-ready) |
 

@@ -329,9 +329,11 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if anyFlatLineOnSpace {
             updateNotchFrame(expanded: notchExpandedState, idleMode: notchIdleMode, animated: false)
             notchWindow?.orderFrontRegardless()
+            notchWebView?.evaluateJavaScript("window.__onWindowOcclusion?.(true)", completionHandler: nil)
         } else {
             if notchExpandedState { setNotchExpandedFromNative(false) }
             notchWindow?.orderOut(nil)
+            notchWebView?.evaluateJavaScript("window.__onWindowOcclusion?.(false)", completionHandler: nil)
         }
     }
 
@@ -348,6 +350,37 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func windowDidBecomeKey(_ notification: Notification) {
         enforceWindowZOrder()
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow else { return }
+        if w === window {
+            let vis = w.isVisible && w.occlusionState.contains(.visible)
+            webView?.evaluateJavaScript("window.__onWindowOcclusion?.(\(vis ? "true" : "false"))", completionHandler: nil)
+        } else if w === stripWindow {
+            let vis = w.isVisible && w.occlusionState.contains(.visible)
+            stripWebView?.evaluateJavaScript("window.__onWindowOcclusion?.(\(vis ? "true" : "false"))", completionHandler: nil)
+        }
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow else { return }
+        if w === window {
+            webView?.evaluateJavaScript("window.__onWindowOcclusion?.(false)", completionHandler: nil)
+        } else if w === stripWindow {
+            stripWebView?.evaluateJavaScript("window.__onWindowOcclusion?.(false)", completionHandler: nil)
+        }
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow else { return }
+        if w === window {
+            let vis = w.isVisible && w.occlusionState.contains(.visible)
+            webView?.evaluateJavaScript("window.__onWindowOcclusion?.(\(vis ? "true" : "false"))", completionHandler: nil)
+        } else if w === stripWindow {
+            let vis = w.isVisible && w.occlusionState.contains(.visible)
+            stripWebView?.evaluateJavaScript("window.__onWindowOcclusion?.(\(vis ? "true" : "false"))", completionHandler: nil)
+        }
     }
 
     @objc private func handleSystemWake() {

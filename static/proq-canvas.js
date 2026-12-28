@@ -358,6 +358,18 @@ export class ProQCanvas {
     this.curves = curves;
     const isGlass = document.body.classList.contains('glass-on');
 
+    // Main Window idle dirty-check: skip repainting the full canvas when audio is stopped/decayed & nothing changed
+    if (!this.compactMode) {
+      const activeAudio = !!(telemetry?.mode === 'standalone' ? telemetry.active : telemetry?.running);
+      const isStatic = !activeAudio && !this.draggingBandId && !this.hoveredBandId;
+      const l = state.layers || {};
+      const idleKey = `${this.width}|${this.height}|${this.dpr}|${this.dbRange}|${isGlass}|${dspRev}|${state.selectedBandId}|${state.masterBypass}|${state.calibrationEnabled}|${state.customEqEnabled}|${state.targetMode}|${state.dryWet}|${state.phaseMode}|${state.phaseOverlayEnabled}|${state.phaseFocusMode}|${state.tonalSlopeEnabled}|${state.tonalSlopeDbOct}|${state.deltaTargetMode}|${l.raw}|${l.sim}|${l.cal}|${l.custom}|${l.output}|${l.spectrum}|${l.peakHold}|${c.graphBg}|${c.accent}|${c.raw}|${c.sim}|${c.cal}|${c.custom}`;
+      if (isStatic && idleKey === this._lastIdleKey) {
+        return curves;
+      }
+      this._lastIdleKey = isStatic ? idleKey : '';
+    }
+
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
     ctx.font = `11px ${c.mono}`;

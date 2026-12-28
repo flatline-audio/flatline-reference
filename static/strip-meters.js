@@ -310,7 +310,11 @@ export class RtaMeterCanvas extends BaseMeterCanvas {
         } else if (visualStyle === 'led') {
           for (let s = 0, segs = Math.floor(h / segStep); s < segs; s++) ctx.fillRect(x, padT + plotH - (s + 1) * segStep, barW, segStep - 1.3);
         } else if (h > 0.6) {
-          ctx.beginPath(); ctx.roundRect(x, padT + plotH - h, barW, h, 1.3); ctx.fill();
+          if (barW <= 6) {
+            ctx.fillRect(x, padT + plotH - h, barW, h);
+          } else {
+            ctx.beginPath(); ctx.roundRect(x, padT + plotH - h, barW, h, 1.3); ctx.fill();
+          }
         }
         if (visualStyle !== 'mirror' && pkNorms[i] > 0.04) {
           ctx.fillStyle = pkNorms[i] > 0.92 ? pal.clip : pal.peak; ctx.globalAlpha = 0.88;
@@ -357,6 +361,10 @@ export class GoniometerCanvas extends BaseMeterCanvas {
     this._lpL1 = 0; this._lpR1 = 0; this._lpL2 = 0; this._lpR2 = 0;
     this._hpL1 = 0; this._hpR1 = 0;
     this._lastTs = performance.now();
+    this._trailAlive = 0;
+    this._topoEnergy = 0;
+    this._nebulaLut = null;
+    this._nebulaLutKey = '';
   }
   reset() {
     if (this._trailCtx) {
@@ -365,19 +373,23 @@ export class GoniometerCanvas extends BaseMeterCanvas {
       this._trailCtx.clearRect(0, 0, this._trailCv.width, this._trailCv.height);
       this._trailCtx.restore();
     }
+    this._trailAlive = 0;
+    this._topoEnergy = 0;
     this._polarBins.fill(0); this._polarPeaks.fill(0);
     if (this._topoGrid) this._topoGrid.fill(0);
     this._agcGain = 1.0;
     this._lpL1 = this._lpR1 = this._lpL2 = this._lpR2 = this._hpL1 = this._hpR1 = 0;
   }
   _ensureTrail() {
-    const pw = this.canvas.width, ph = this.canvas.height;
+    const tdpr = Math.min(this.dpr, 1.0);
+    const pw = Math.max(1, Math.round(this.width * tdpr));
+    const ph = Math.max(1, Math.round(this.height * tdpr));
     if (this._trailW !== pw || this._trailH !== ph || !this._trailCtx) {
       this._trailW = pw; this._trailH = ph;
-      this._trailCv.width = Math.max(1, pw); this._trailCv.height = Math.max(1, ph);
+      this._trailCv.width = pw; this._trailCv.height = ph;
       this._trailCtx = this._trailCv.getContext('2d');
     }
-    this._trailCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this._trailCtx.setTransform(tdpr, 0, 0, tdpr, 0, 0);
     return this._trailCtx;
   }
   // Pure linear 1:1 M/S mapping (0 dBFS = full scope radius, ZERO Math.tanh distortion!)
@@ -512,23 +524,52 @@ export class GoniometerCanvas extends BaseMeterCanvas {
         this._topoCtx = this._topoCv.getContext('2d'); this._topoImg = this._topoCtx.createImageData(G, G);
       }
       const grid = this._topoGrid, decay = 0.88 + (persist / 100) * 0.095;
-      for (let i = 0; i < grid.length; i++) grid[i] *= decay;
+      if (!nPts && this._topoEnergy < 0.02) {
+        ctx.restore();
+        return;
+      }
+      let maxEnergy = 0;
+      for (let i = 0; i < grid.length; i++) {
+        const gVal = grid[i] * decay;
+        grid[i] = gVal;
+        if (gVal > maxEnergy) maxEnergy = gVal;
+      }
       const half = G * 0.5, dep = 0.55 * (G / 48);
       for (let i = 0; i < nPts; i++) {
         const sVal = ((vecPairs[i][0] || 0) - (vecPairs[i][1] || 0)) * 0.7071 * totalGain;
         const mVal = ((vecPairs[i][0] || 0) + (vecPairs[i][1] || 0)) * 0.7071 * totalGain;
         const gx = Math.floor(half + sVal * (half - 1)), gy = Math.floor(half - mVal * (half - 1));
-        if (gx >= 0 && gx < G && gy >= 0 && gy < G) grid[gy * G + gx] = Math.min(8, grid[gy * G + gx] + dep);
+        if (gx >= 0 && gx < G && gy >= 0 && gy < G) {
+          const nv = Math.min(8, grid[gy * G + gx] + dep);
+          grid[gy * G + gx] = nv;
+          if (nv > maxEnergy) maxEnergy = nv;
+        }
+      }
+      this._topoEnergy = maxEnergy;
+      if (maxEnergy < 0.02) {
+        ctx.restore();
+        return;
       }
       const data = this._topoImg.data;
       for (let i = 0; i < grid.length; i++) {
         const v = clamp01(Math.log1p(grid[i] * 2.1) / 2.2), off = i * 4;
         if (v < 0.04) { data[off + 3] = 0; continue; }
-        let c;
-        if (v < 0.5) { const k = v * 2; c = [lowRgb[0] + (midRgb[0] - lowRgb[0]) * k, lowRgb[1] + (midRgb[1] - lowRgb[1]) * k, lowRgb[2] + (midRgb[2] - lowRgb[2]) * k]; }
-        else { const k = (v - 0.5) * 2; c = [midRgb[0] + (hiRgb[0] - midRgb[0]) * k, midRgb[1] + (hiRgb[1] - midRgb[1]) * k, midRgb[2] + (hiRgb[2] - midRgb[2]) * k]; }
-        if (topoContours && ((v > 0.34 && v < 0.37) || (v > 0.62 && v < 0.65) || (v > 0.86 && v < 0.89))) c = [255, 255, 255];
-        data[off] = Math.round(c[0]); data[off + 1] = Math.round(c[1]); data[off + 2] = Math.round(c[2]); data[off + 3] = Math.round(v * 235);
+        let cr, cg, cb;
+        if (v < 0.5) {
+          const k = v * 2;
+          cr = lowRgb[0] + (midRgb[0] - lowRgb[0]) * k;
+          cg = lowRgb[1] + (midRgb[1] - lowRgb[1]) * k;
+          cb = lowRgb[2] + (midRgb[2] - lowRgb[2]) * k;
+        } else {
+          const k = (v - 0.5) * 2;
+          cr = midRgb[0] + (hiRgb[0] - midRgb[0]) * k;
+          cg = midRgb[1] + (hiRgb[1] - midRgb[1]) * k;
+          cb = midRgb[2] + (hiRgb[2] - midRgb[2]) * k;
+        }
+        if (topoContours && ((v > 0.34 && v < 0.37) || (v > 0.62 && v < 0.65) || (v > 0.86 && v < 0.89))) {
+          cr = 255; cg = 255; cb = 255;
+        }
+        data[off] = cr | 0; data[off + 1] = cg | 0; data[off + 2] = cb | 0; data[off + 3] = (v * 235) | 0;
       }
       this._topoCtx.putImageData(this._topoImg, 0, 0);
       ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
@@ -538,6 +579,10 @@ export class GoniometerCanvas extends BaseMeterCanvas {
     }
 
     // Offscreen exponential phosphor persistence modes: CRT, Nebula, 3-Band Crossover Field
+    if (nPts > 0) this._trailAlive = 55;
+    else if (this._trailAlive > 0) this._trailAlive--;
+    else { ctx.restore(); return; }
+
     const tCtx = this._ensureTrail();
     const fade = 0.04 + (1 - persist / 100) * 0.34;
     tCtx.save();
@@ -550,11 +595,20 @@ export class GoniometerCanvas extends BaseMeterCanvas {
       tCtx.save();
       tCtx.globalCompositeOperation = 'lighter';
       if (mode === 'nebula') {
+        const nlKey = `${pal.id}|${pal.low}|${pal.mid}|${pal.high}`;
+        if (!this._nebulaLut || this._nebulaLutKey !== nlKey) {
+          this._nebulaLut = Array.from({ length: 32 }, (_, idx) => {
+            const u = idx / 31;
+            return u < 0.5 ? mixRgb(lowRgb, midRgb, u * 2) : mixRgb(midRgb, hiRgb, (u - 0.5) * 2);
+          });
+          this._nebulaLutKey = nlKey;
+        }
         const cfg = { ultra: [0.9, 1, 0.42], fine: [1.35, 1, 0.45], balanced: [2.1, 2, 0.50], coarse: [3.6, 4, 0.58] }[gran] || [0.9, 1, 0.42];
+        const lut = this._nebulaLut;
         for (let i = 0; i < nPts; i += cfg[1]) {
           const l = vecPairs[i][0] || 0, r = vecPairs[i][1] || 0;
           const x = this._projX(l, r, totalGain, cx, rad), y = this._projY(l, r, totalGain, cy, rad);
-          const col = bad ? pal.clip : mixRgb(this._deriv[i] < 0.5 ? lowRgb : midRgb, this._deriv[i] < 0.5 ? midRgb : hiRgb, this._deriv[i] < 0.5 ? this._deriv[i] * 2 : (this._deriv[i] - 0.5) * 2);
+          const col = bad ? pal.clip : lut[Math.min(31, (this._deriv[i] * 31) | 0)];
           tCtx.fillStyle = col; tCtx.globalAlpha = cfg[2];
           if (cfg[0] <= 1.2) tCtx.fillRect(x, y, cfg[0] * 1.4, cfg[0] * 1.4);
           else { tCtx.beginPath(); tCtx.arc(x, y, cfg[0], 0, Math.PI * 2); tCtx.fill(); }
@@ -976,7 +1030,10 @@ export class SpectrogramCanvas extends BaseMeterCanvas {
     this._lastSeq = -1;
     this._off = null;
     this._offCtx = null;
+    this._offImg = null;
+    this._offW = 0;
     this._lut = null;
+    this._lutRgb = null;
     this._lutKey = '';
   }
   ingest(rtaBins, active, palOrFloor = -74, maybeFloor = null, maybeSeq = null) {
@@ -1002,9 +1059,17 @@ export class SpectrogramCanvas extends BaseMeterCanvas {
     this._lastArgs = [rtaBins, active, pal, opts, useSeq];
     this.ingest(rtaBins, active, floorDb, useSeq);
 
-    const lKey = `${pal.id}|${pal.low}|${pal.mid}|${pal.high}`;
+    const lKey = `${pal.id}|${pal.low}|${pal.mid}|${pal.high}|${pal.peak}`;
     if (!this._lut || this._lutKey !== lKey) {
       this._lut = Array.from({ length: 32 }, (_, r) => freqToPaletteColor(r / 31, pal, 0.78));
+      this._lutRgb = this._lut.map((col) => {
+        if (col.startsWith('rgb')) {
+          const m = col.match(/\d+/g);
+          return m ? [+m[0], +m[1], +m[2]] : [56, 189, 248];
+        }
+        return hexToRgb(col);
+      });
+      this._peakRgb = hexToRgb(pal.peak || '#fde047');
       this._lutKey = lKey;
     }
     const span = Math.max(24, Math.abs(floorDb));
@@ -1018,35 +1083,7 @@ export class SpectrogramCanvas extends BaseMeterCanvas {
     const ctx = this._begin(false, '#000000');
     if (nS < 1) { ctx.restore(); return; }
 
-    if (style === 'soft_blur') {
-      const cols = Math.max(48, Math.min(240, Math.floor(w / 2)));
-      if (!this._off || this._off.width !== cols) {
-        this._off = document.createElement('canvas');
-        this._off.width = cols; this._off.height = 32;
-        this._offCtx = this._off.getContext('2d');
-      }
-      const octx = this._offCtx;
-      octx.clearRect(0, 0, cols, 32);
-      const msPerCol = winMs / cols;
-      let pos = 0;
-      for (let cx = 0; cx < cols; cx++) {
-        const t = tStart + cx * msPerCol;
-        while (pos < nS - 1 && this._ts[(this._head + pos) & SPEC_MASK] < t) pos++;
-        const ri = (this._head + pos) & SPEC_MASK;
-        if (Math.abs(this._ts[ri] - t) > 250) continue;
-        const base = ri * 32;
-        for (let r = 0; r < 32; r++) {
-          const v = clamp01((this._bins[base + r] - floorDb) / span);
-          if (v < 0.04) continue;
-          octx.fillStyle = isThermal ? freqToPaletteColor(r / 31, pal, v) : this._lut[r];
-          octx.globalAlpha = Math.pow(v, 1.15);
-          octx.fillRect(cx, 31 - r, 1, 1);
-        }
-      }
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(this._off, 0, 0, w, h);
-    } else if (style === 'tiled') {
+    if (style === 'tiled') {
       const cols = Math.max(18, Math.min(72, Math.floor(w / 6)));
       const rows = Math.max(8, Math.min(18, Math.floor(h / 5)));
       const cw = w / cols, ch = h / rows, msPerCol = winMs / cols;
@@ -1066,39 +1103,83 @@ export class SpectrogramCanvas extends BaseMeterCanvas {
           ctx.fillRect(cx * cw + 0.5, (rows - 1 - ry) * ch + 0.5, Math.max(1, cw - 1), Math.max(1, ch - 1));
         }
       }
-    } else {
-      const colStep = style === 'hd_crisp' ? Math.max(1, Math.floor(w / 220)) : Math.max(2, Math.floor(w / 140));
-      const msPerPx = winMs / Math.max(1, w), rowH = h / 32;
-      let pos = 0;
-      for (let x = 0; x < w; x += colStep) {
-        const t = tStart + x * msPerPx;
-        while (pos < nS - 1 && this._ts[(this._head + pos) & SPEC_MASK] < t) pos++;
-        const ri = (this._head + pos) & SPEC_MASK;
-        if (Math.abs(this._ts[ri] - t) > 250) continue;
-        const base = ri * 32;
-        for (let r = 0; r < 32; r++) {
-          const db = this._bins[base + r];
-          const v = clamp01((db - floorDb) / span);
-          if (v < 0.05) continue;
-          const y = h - (r + 1) * rowH;
-          if (style === 'contour') {
-            const prev = r > 0 ? this._bins[base + r - 1] : -96;
-            const next = r < 31 ? this._bins[base + r + 1] : -96;
-            const isRidge = db > prev + 1.4 && db >= next + 0.6;
-            const isIso = Math.abs(((db - floorDb) % 12)) < 2.2;
-            ctx.fillStyle = isRidge ? (pal.peak || '#ffffff') : this._lut[r];
-            ctx.globalAlpha = isRidge ? Math.min(1, v * 1.1) : (isIso ? v * 0.72 : v * 0.24);
-          } else if (style === 'peak_heat') {
-            ctx.fillStyle = v > 0.84 ? '#ffffff' : v > 0.66 ? (pal.peak || '#fde047') : (isThermal ? freqToPaletteColor(r / 31, pal, v) : this._lut[r]);
-            ctx.globalAlpha = Math.pow(v, 0.92);
+      ctx.restore();
+      return;
+    }
+
+    // Fast single-ImageData path for hd_crisp, soft_blur, contour, and peak_heat (zero per-cell fillRect!)
+    const cols = style === 'hd_crisp'
+      ? Math.max(64, Math.min(240, Math.floor(w)))
+      : (style === 'soft_blur' ? Math.max(48, Math.min(200, Math.floor(w / 2))) : Math.max(48, Math.min(160, Math.floor(w / 2))));
+    if (!this._off || this._offW !== cols || !this._offImg) {
+      this._off = document.createElement('canvas');
+      this._off.width = cols; this._off.height = 32;
+      this._offW = cols;
+      this._offCtx = this._off.getContext('2d');
+      this._offImg = this._offCtx.createImageData(cols, 32);
+    }
+    const data = this._offImg.data;
+    data.fill(0);
+    const msPerCol = winMs / cols;
+    const lowR = isThermal ? hexToRgb(pal.low || '#6366f1') : null;
+    const midR = isThermal ? hexToRgb(pal.mid || '#ec4899') : null;
+    const hiR = isThermal ? hexToRgb(pal.high || '#fb923c') : null;
+    const pkR = this._peakRgb;
+    let pos = 0;
+    for (let cx = 0; cx < cols; cx++) {
+      const t = tStart + cx * msPerCol;
+      while (pos < nS - 1 && this._ts[(this._head + pos) & SPEC_MASK] < t) pos++;
+      const ri = (this._head + pos) & SPEC_MASK;
+      if (Math.abs(this._ts[ri] - t) > 250) continue;
+      const base = ri * 32;
+      for (let r = 0; r < 32; r++) {
+        const db = this._bins[base + r];
+        const v = clamp01((db - floorDb) / span);
+        if (v < 0.045) continue;
+        let cr, cg, cb, alpha;
+        if (isThermal) {
+          if (v < 0.5) {
+            const k = v * 2;
+            cr = lowR[0] + (midR[0] - lowR[0]) * k;
+            cg = lowR[1] + (midR[1] - lowR[1]) * k;
+            cb = lowR[2] + (midR[2] - lowR[2]) * k;
           } else {
-            ctx.fillStyle = isThermal ? freqToPaletteColor(r / 31, pal, v) : this._lut[r];
-            ctx.globalAlpha = Math.pow(v, 1.2);
+            const k = (v - 0.5) * 2;
+            cr = midR[0] + (hiR[0] - midR[0]) * k;
+            cg = midR[1] + (hiR[1] - midR[1]) * k;
+            cb = midR[2] + (hiR[2] - midR[2]) * k;
           }
-          ctx.fillRect(x, y, colStep + 0.3, rowH + 0.3);
+        } else {
+          const rgb = this._lutRgb[r];
+          cr = rgb[0]; cg = rgb[1]; cb = rgb[2];
         }
+        if (style === 'contour') {
+          const prev = r > 0 ? this._bins[base + r - 1] : -96;
+          const next = r < 31 ? this._bins[base + r + 1] : -96;
+          const isRidge = db > prev + 1.4 && db >= next + 0.6;
+          const isIso = Math.abs((db - floorDb) % 12) < 2.2;
+          if (isRidge) { cr = pkR[0]; cg = pkR[1]; cb = pkR[2]; alpha = Math.min(1, v * 1.1); }
+          else alpha = isIso ? v * 0.72 : v * 0.24;
+        } else if (style === 'peak_heat') {
+          if (v > 0.84) { cr = 255; cg = 255; cb = 255; }
+          else if (v > 0.66) { cr = pkR[0]; cg = pkR[1]; cb = pkR[2]; }
+          alpha = Math.pow(v, 0.92);
+        } else if (style === 'soft_blur') {
+          alpha = Math.pow(v, 1.15);
+        } else {
+          alpha = Math.pow(v, 1.2);
+        }
+        const off = ((31 - r) * cols + cx) * 4;
+        data[off] = cr | 0;
+        data[off + 1] = cg | 0;
+        data[off + 2] = cb | 0;
+        data[off + 3] = (alpha * 255) | 0;
       }
     }
+    this._offCtx.putImageData(this._offImg, 0, 0);
+    ctx.imageSmoothingEnabled = style === 'soft_blur';
+    if (style === 'soft_blur') ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(this._off, 0, 0, w, h);
     ctx.restore();
   }
 }

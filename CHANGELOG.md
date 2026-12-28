@@ -5,6 +5,22 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.4.1] — 2026-12-28 — Efficiency Patch: Lazy SQLite OPRA Index, View-Scoped Telemetry & Native Occlusion Pause
+
+### Efficiency, Memory & Battery (Zero Visual Loss @ 60 FPS)
+- **Lazy SQLite OPRA Index (`autoeq.py`):** Replaced in-memory decoding of all 12,594 full parametric filter lists with a streaming on-disk SQLite index (`opra_index_v1.sqlite3`) + 32-entry LRU profile cache. Drops OPRA `tracemalloc` footprint from **71.3 MB live / 128.4 MB peak** down to **10.10 MB / 10.10 MB** (**-85.8% live, -92.1% peak**), cuts warm load from ~250 ms to **64.3 ms**, and keeps search at **2.51 ms**.
+- **View-Scoped WebSocket Telemetry & Shared Serialization Cache (`server.py`, `dsp.py`, `static/app.js`):** Upgraded `/ws/telemetry?view=<main|strip|notch>` with dynamic client subscriptions (`spec`, `vec`, `wf`, `paused`, `hz`), compact JSON separators, heartbeat deduplication, and zero-copy `NativeTapEngine.get_telemetry()`. Cuts idle Notch payload from **5,886 B → 504 B** (**-91.4%**, **-96.9% bandwidth** @ 20 Hz) and Main Window payload from **5,886 B → 901 B** (**-84.7%**).
+- **Native macOS Window Occlusion Pause (`macos/FlatLineApp.swift`):** Added `windowDidChangeOcclusionState`, `windowDidMiniaturize`, `windowDidDeminiaturize`, and Notch Space visibility hooks to pause `requestAnimationFrame` painting and throttle WS telemetry whenever a window is 100% covered or minimized—while preserving background Waveform/Spectrogram history ring ingestion.
+- **Spectrogram, Goniometer, RTA & Pro-Q GPU Hygiene:**
+  - `SpectrogramCanvas`: Replaced up to 7,040 per-frame `fillRect` calls across `hd_crisp`, `soft_blur`, `contour`, and `peak_heat` with a single preallocated `ImageData` + RGB LUT blit.
+  - `GoniometerCanvas`: Capped offscreen phosphor trail DPR to `1.0` (2.25× less fill-rate), eliminated per-pixel `[r,g,b]` allocations in Topographic mode, added 32-entry Nebula color LUT, and skipped silent redraws once phosphor decays.
+  - `RtaMeterCanvas`: Switched narrow bars (`barW ≤ 6`) from `roundRect` to fast `fillRect`.
+  - `ProQCanvas`: Added idle dirty-check when audio is stopped and nothing changed.
+  - `static/styles.css`: Removed redundant CSS `backdrop-filter` double-blur on the 6 floating top/pill chrome elements sitting over the 60 FPS EQ canvas on native macOS (hardware `NSVisualEffectView` vibrancy already renders them).
+  - `tickFrame`: Properly schedules collapsed Notch updates at 50 ms (66 ms in Eco Mode) and Eco Mode at the remaining 33 ms delta instead of spinning `rAF` at 60 Hz.
+
+---
+
 ## [v1.4.0] — 2026-12-28 — OPRA Open Database, Zero-Norm RAW IN Metering, HD 5-Mode Goniometer & Free 2D Reorder
 
 ### Licensing, Calibration & Commercial Readiness

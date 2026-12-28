@@ -215,7 +215,7 @@ function hydrateStaticDom() {
     $('spane-about').innerHTML = `
       <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div><div class="shortcut-grid">${shortcuts}</div>
       <div class="settings-group-lbl" style="margin-top:6px;">About</div>
-      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.4.0</span>', '12,500+ OPRA &amp; Custom .txt Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>
+      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.4.1</span>', '12,500+ OPRA &amp; Custom .txt Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>
       <div class="settings-group-lbl" style="margin-top:6px;">Credits &amp; Open Data Licenses</div>
       <div class="settings-inset-group"><div class="opra-credit-card">
         <div class="opra-credit-head">
@@ -1035,6 +1035,7 @@ function setNotchExpandedUI(expanded) {
   const next = !!expanded;
   notchExpanded = next;
   $('notch-island')?.classList.toggle('expanded', notchExpanded);
+  syncTelemetrySubscription();
   postNativeWindow({
     action: 'setNotchExpanded', expanded: notchExpanded, idleMode: state.notchIdleMode,
     trigger: state.notchTrigger, contentMode: state.notchContentMode,
@@ -1076,6 +1077,7 @@ function applyEcoMode(enabled, announce = false) {
   localStorage.setItem(PREFS.ecoMode, String(state.ecoMode));
   document.body.classList.toggle('eco-mode', state.ecoMode);
   $('settings-eco-mode-switch')?.classList.toggle('on', state.ecoMode);
+  syncTelemetrySubscription();
   if (announce) showToast(state.ecoMode ? 'Low-Power / Eco Mode ON (30 fps · Blur OFF)' : 'Low-Power / Eco Mode OFF (60 fps)');
 }
 
@@ -1301,6 +1303,7 @@ function applyNotchSettings(patch = {}, announce = false, syncNative = true) {
   setP('replaceVolOsd', 'notchReplaceVolOsd', PREFS.notchReplaceVolOsd, null, Boolean);
   setP('spaceMode', 'notchSpaceMode', PREFS.notchSpaceMode, 'settings-notch-space-mode');
   syncParentDependencies(); syncNotchModuleUI(); updateSettingsNotchPreview();
+  syncTelemetrySubscription();
   if (syncNative) {
     postNativeWindow({
       action: 'setNotchIsland', enabled: state.notchEnabled, idleMode: state.notchIdleMode,
@@ -1316,7 +1319,19 @@ window.__onMainWindowVisibility = (visible) => {
   mainWindowVisible = !!visible;
   $('strip-expand-btn')?.classList.toggle('active-tool', !!visible);
   $('notch-eq-win-btn')?.classList.toggle('active-blue', !!visible);
-  if (visible && VIEW_MODE === 'main') resumeRenderLoop();
+  syncTelemetrySubscription();
+  if (visible && VIEW_MODE === 'main' && !windowOccluded) resumeRenderLoop();
+};
+
+window.__onWindowOcclusion = (visible) => {
+  windowOccluded = !visible;
+  syncTelemetrySubscription();
+  if (windowOccluded) {
+    _renderLoopActive = false;
+    _cancelPendingFrame();
+  } else {
+    resumeRenderLoop();
+  }
 };
 
 function applyTranslationMode(mode, announce = false) {
@@ -1571,6 +1586,7 @@ function applyStripModulesLayout(resizeWindow = false, animate = false, idealWid
   }
 
   syncParentDependencies();
+  syncTelemetrySubscription();
   localStorage.setItem(PREFS.stripModules, JSON.stringify(state.stripModules));
   saveStripLayout();
   if (resizeWindow && state.stripMode) {
@@ -2387,10 +2403,67 @@ async function toggleSystemAudio() {
 let telemetrySeq = 0;
 let standaloneSeq = 0;
 let mainWindowVisible = true;
+let windowOccluded = false;
+let _lastWsSubKey = '';
 let _renderLoopActive = false;
 let _rafId = 0;
 let _rafTimer = 0;
 let _wsReconnectTimer = 0;
+
+function syncTelemetrySubscription() {
+  if (!ws || ws.readyState !== WebSocket.OPEN || VIEW_MODE === 'settings') return;
+  const hidden = document.hidden || windowOccluded;
+  let sub;
+  if (VIEW_MODE === 'notch') {
+    if (!notchExpanded) {
+      sub = {
+        spec: false, vec: false, wf: false,
+        paused: hidden || state.notchIdleMode === 'stealth',
+        hz: state.ecoMode ? 15 : 20,
+      };
+    } else {
+      const nMod = state.notchModule || 'waveform';
+      sub = {
+        spec: nMod === 'eq',
+        vec: nMod === 'goniometer',
+        wf: nMod === 'waveform',
+        paused: hidden || state.notchContentMode === 'now_playing',
+        hz: state.ecoMode ? 30 : 60,
+      };
+    }
+  } else if (VIEW_MODE === 'strip') {
+    if (hidden) {
+      const needHist = !!(state.stripModules.waveform || state.stripModules.spectrogram || state.stripModules.macro_lufs);
+      sub = {
+        spec: false,
+        vec: false,
+        wf: !!state.stripModules.waveform,
+        paused: !needHist,
+        hz: needHist ? 20 : 2,
+      };
+    } else {
+      sub = {
+        spec: !!state.stripModules.eq,
+        vec: !!(state.stripModules.goniometer || state.stripModules.stereo_radar),
+        wf: !!state.stripModules.waveform,
+        paused: false,
+        hz: state.ecoMode ? 30 : 60,
+      };
+    }
+  } else {
+    sub = {
+      spec: !!state.layers.spectrum,
+      vec: false,
+      wf: false,
+      paused: hidden || !mainWindowVisible,
+      hz: state.ecoMode ? 30 : 60,
+    };
+  }
+  const key = `${sub.spec ? 1 : 0}|${sub.vec ? 1 : 0}|${sub.wf ? 1 : 0}|${sub.paused ? 1 : 0}|${sub.hz}`;
+  if (key === _lastWsSubKey) return;
+  _lastWsSubKey = key;
+  try { ws.send(JSON.stringify(sub)); } catch {}
+}
 
 function connectTelemetryWS() {
   if (VIEW_MODE === 'settings') return;
@@ -2399,8 +2472,10 @@ function connectTelemetryWS() {
     try { ws.onclose = null; ws.close(); } catch {}
     ws = null;
   }
-  const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/telemetry`);
+  _lastWsSubKey = '';
+  const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/telemetry?view=${encodeURIComponent(VIEW_MODE)}`);
   ws = sock;
+  sock.onopen = () => { if (ws === sock) { _lastWsSubKey = ''; syncTelemetrySubscription(); } };
   sock.onmessage = (evt) => {
     try {
       const data = JSON.parse(evt.data);
@@ -2409,17 +2484,17 @@ function connectTelemetryWS() {
       if (VIEW_MODE === 'main' && state.systemRunning && !data.running && !_sysAudioBusy) {
         updateSystemStatusUI({ running: false, mode: state.systemCaptureMode }, state.systemDevices?.blackhole_detected, state.systemDevices?.default_output_name);
       }
-      // Background data-only ring ingestion when on another macOS Desktop Space (0 GPU paint!)
-      if (document.hidden && VIEW_MODE === 'strip' && data.running) {
+      // Background data-only ring ingestion when occluded or on another macOS Desktop Space (0 GPU paint!)
+      if ((document.hidden || windowOccluded) && VIEW_MODE === 'strip' && data.running) {
         if (state.stripModules.waveform && stripWaveCanvas) {
           _wfInput.outL = data.out_l; _wfInput.outR = data.out_r; _wfInput.rmsL = data.rms_l; _wfInput.rmsR = data.rms_r;
           _wfInput.corr = data.corr ?? 1; _wfInput.isClip = false; _wfInput.wfSlices = data.wf_slices; _wfInput.seq = data._seq;
           _wfOpts.zoomSec = state.wfZoomSec; _wfOpts.midPop = state.wfMidPop; _wfOpts.pastelLum = state.wfPastelLum;
-          _wfOpts.contrast = state.wfContrast; _wfOpts.rtaBins = data.rta;
+          _wfOpts.contrast = state.wfContrast; _wfOpts.rtaBins = data.rta; _wfOpts.rawNoNorm = state.meterSource === 'pre';
           stripWaveCanvas.ingest(_wfInput, true, _wfOpts);
         }
         if (state.stripModules.spectrogram && stripSpecCanvas) {
-          stripSpecCanvas.ingest(data.rta, true, getModulePalette('spectrogram'), state.stripSpecFloorDb, data._seq);
+          stripSpecCanvas.ingest(data.rta, true, state.stripSpecFloorDb, data._seq);
         }
       }
     } catch {}
@@ -3141,6 +3216,7 @@ function bindAllEvents() {
     localStorage.setItem(PREFS.fftOn, String(state.layers.spectrum));
     document.querySelectorAll('.layer-row[data-layer="spectrum"]').forEach((r) => r.classList.toggle('on', state.layers.spectrum));
     $('settings-fft-switch').classList.toggle('on', state.layers.spectrum);
+    syncTelemetrySubscription();
     syncFftSubControlsDisabled(); syncFftBtnLabel();
   });
   on('settings-peak-switch', 'click', () => {
@@ -3339,7 +3415,7 @@ function bindAllEvents() {
     const key = row.dataset.layer; row.classList.toggle('on', !!state.layers[key]);
     row.addEventListener('click', () => {
       state.layers[key] = !state.layers[key]; row.classList.toggle('on', state.layers[key]);
-      if (key === 'spectrum') { localStorage.setItem(PREFS.fftOn, String(state.layers.spectrum)); $('settings-fft-switch')?.classList.toggle('on', state.layers.spectrum); syncFftSubControlsDisabled(); syncFftBtnLabel(); }
+      if (key === 'spectrum') { localStorage.setItem(PREFS.fftOn, String(state.layers.spectrum)); $('settings-fft-switch')?.classList.toggle('on', state.layers.spectrum); syncFftSubControlsDisabled(); syncFftBtnLabel(); syncTelemetrySubscription(); }
       if (key === 'peakHold') { localStorage.setItem(PREFS.fftPeakHold, String(state.layers.peakHold)); $('settings-peak-switch')?.classList.toggle('on', state.layers.peakHold); if (!state.layers.peakHold) proqCanvas?.resetPeaks(); }
     });
   });
@@ -3487,11 +3563,15 @@ function _scheduleNextFrame(delayMs = 0) {
   }
 }
 function resumeRenderLoop() {
-  if (VIEW_MODE === 'settings') return;
+  if (VIEW_MODE === 'settings' || document.hidden || windowOccluded) return;
+  if (VIEW_MODE === 'main' && !mainWindowVisible) return;
   _renderLoopActive = true;
   if (!_rafId && !_rafTimer) _rafId = requestAnimationFrame(tickFrame);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeRenderLoop(); });
+document.addEventListener('visibilitychange', () => {
+  syncTelemetrySubscription();
+  if (!document.hidden && !windowOccluded) resumeRenderLoop();
+});
 
 // Preallocated scratch objects reused on every rAF tick (zero per-frame GC allocations)
 const _normOut = {
@@ -3615,7 +3695,7 @@ function renderSharedMeter(mod, target, m, telem, bandEnergies, wfChannels) {
 
 function tickFrame(now = performance.now()) {
   _rafId = 0;
-  if (VIEW_MODE === 'settings' || document.hidden || (VIEW_MODE === 'main' && !mainWindowVisible)) {
+  if (VIEW_MODE === 'settings' || document.hidden || windowOccluded || (VIEW_MODE === 'main' && !mainWindowVisible)) {
     _renderLoopActive = false;
     _cancelPendingFrame();
     return;
@@ -3625,7 +3705,7 @@ function tickFrame(now = performance.now()) {
     return;
   }
   if (state.ecoMode && now - _lastFrameTs < 32) {
-    _scheduleNextFrame(0);
+    _scheduleNextFrame(Math.max(4, Math.ceil(33 - (now - _lastFrameTs))));
     return;
   }
   _lastFrameTs = now;
@@ -3747,7 +3827,8 @@ function tickFrame(now = performance.now()) {
       }
     }
   } else proqCanvas?.render(state, telemetry);
-  _scheduleNextFrame(0);
+  if (VIEW_MODE === 'notch' && !notchExpanded) _scheduleNextFrame(state.ecoMode ? 66 : 50);
+  else _scheduleNextFrame(0);
 }
 
 // ============================================================
