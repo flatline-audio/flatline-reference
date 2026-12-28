@@ -50,9 +50,8 @@ if [ -f "$ROOT_DIR/DSP_Industrial_Manual.pdf" ]; then
 fi
 cp "$ROOT_DIR"/{server.py,dsp.py,autoeq.py,presets.py,requirements.txt} "$BACKEND/"
 cp -R "$ROOT_DIR/static/" "$BACKEND/static/"
-cp "$ROOT_DIR/data/INDEX.md" "$BACKEND/data/"
-[ -f "$ROOT_DIR/data/custom_profiles.json" ] && cp "$ROOT_DIR/data/custom_profiles.json" "$BACKEND/data/"
-[ -d "$ROOT_DIR/data/autoeq_cache" ] && mkdir -p "$BACKEND/data/autoeq_cache" && cp -R "$ROOT_DIR/data/autoeq_cache/" "$BACKEND/data/autoeq_cache/" 2>/dev/null || true
+cp "$ROOT_DIR/data/opra_database_v1.jsonl.gz" "$BACKEND/data/"
+[ -f "$ROOT_DIR/data/OPRA_LICENSE_CC_BY_SA_4.0.md" ] && cp "$ROOT_DIR/data/OPRA_LICENSE_CC_BY_SA_4.0.md" "$BACKEND/data/"
 cp -a "$ROOT_DIR/.venv" "$BACKEND/.venv"
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF

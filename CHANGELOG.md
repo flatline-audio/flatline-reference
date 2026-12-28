@@ -5,6 +5,31 @@ Runnable app snapshots (`.zip`) and macOS installers (`.pkg`) are stored in `rel
 
 ---
 
+## [v1.4.0] — 2026-12-28 — OPRA Open Database, Zero-Norm RAW IN Metering, HD 5-Mode Goniometer & Free 2D Reorder
+
+### Licensing, Calibration & Commercial Readiness
+- **Migrated Built-In Library to OPRA (`opra-project/OPRA`, CC BY-SA 4.0):**
+  - Replaced legacy bundled AutoEq files (`data/INDEX.md`, `data/autoeq_cache/`, `data/custom_profiles.json`) with the official offline compressed OPRA database (`data/opra_database_v1.jsonl.gz`, 1.17 MB — **12,594 parametric EQ profiles** across **6,230 products** & **714 vendors**, loading in ~250 ms with zero network calls).
+  - Bundled `OPRA_LICENSE_CC_BY_SA_4.0.md` and `static/opra_logo.png`, with full CC BY-SA 4.0 attribution in the Spotlight Library footer, per-profile author credits, and **Settings → Shortcuts & About**.
+  - Added `/api/opra/search`, `/api/opra/profile/{id}`, and `POST /api/opra/sync` (**Sync OPRA** button in **Settings → General & Data**), keeping custom EqualizerAPO / Squiglink `.txt` import (`+ Import`) fully intact.
+
+### Metering Accuracy & HD Visualization
+- **Pre/Post-Calibration Meter Source Toggle (`POST CAL` ↔ `RAW IN`, Zero Normalization):**
+  - Added zero-overhead lock-free tap-point multiplexing across `FlatLineTap.swift`, `dsp.py`, and `static/dsp-web.js` (`meter_source: "pre" | "post"`), while keeping DAC output, clip detection (`> 0.989`), and the `±0.999` safety clamp strictly post-calibration.
+  - Added `#strip-meter-src-btn` (`POST` / `RAW`) inside `#strip-ghost-bar` and the two-pane Metering menu (`Output Metering → Meter Source Tap`), persisted via `flatline_meter_source_v1` and synced across windows.
+  - In **`RAW IN`** mode, all display scaling/normalization is bypassed: `GoniometerCanvas` forces pure 1:1 linear M/S (`0 dBFS = full radius`), `WaveformCanvas` locks `trimMul = 1.0`, `1.0×` RMS, and `pinkPowerGain = 1.0`, and `StereoVuCanvas` disables reference-baseline offset shifting.
+- **HD 5-Mode Goniometer Replacement + 256-Pair Stereo Vector Stream:**
+  - Upgraded the real-time stereo vector stream from **32 decimated pairs** (`k * 8`) to **256 consecutive audio-rate L/R pairs** across `FlatLineTap.swift`, `dsp.py`, and `dsp-web.js`.
+  - Replaced all 5 legacy modes with true-signal HD scopes: **CRT Phosphor Lissajous**, **Spectral Nebula Cloud**, **True Polar Vector Histogram** (`180°` ↔ `360°`), **3-Band Crossover Stereo Field** (real `<180 Hz` / `180–2500 Hz` / `>2500 Hz` stereo crossover), and **Topographic Stereo Density Map** (with toggleable iso-contours) — removing `Math.tanh()` distortion.
+  - Added persistent **`Ultra-Fine` / `Fine` / `Balanced` / `Coarse`** granularity controls, **Trail / Persistence** slider (`5–95%`), and linear **`Fit`** vs **`RAW 1:1`** scaling.
+
+### Usability, Bug Fixes & Whole-App Proportions
+- **Fixed Clipped Bottom of Metering Window Two-Pane Module Menu:** Added dynamic panel height calculation and scrollable `.left` category pane inside `FlatLineApp.swift` so `Meter Color ▸` and all categories render cleanly with zero bottom clipping.
+- **Free 2D Module Drag-and-Drop Reorder (Left / Right / Up / Down):** Replaced 1D `clientX`-only reordering with full 2D `(clientX, clientY)` hit-testing, 4-direction drop indicators, safe cross-row insertion (eliminating `DOMException: NotFoundError` in Bento Workstation mode), `pointercancel` cleanup, and persistent `flatline_bento_rows_v1` row memory (including custom presets).
+- **Whole-App Proportion & Responsive Scaling Sweep:** Made `#notch-gonio-canvas` scale fluidly inside the Notch UI (removed hardcoded `88×88 px` clamp), made `.strip-web-popover.two-pane` viewport-safe, kept `#layers-btn` & `#scale-menu-btn` reachable at `≤ 980 px` with tighter `.horizon-dock` scaling, clamped `#sidebar` & `#band-inspector` at `560 px` min height, enabled clean wrapping in Settings at `640×460`, and added clean ellipsis truncation in the Menu Bar popover.
+
+---
+
 ## [v1.3.21] — 2026-12-27 — Full-Bleed Ghost Edge Controls, 4-Edge Zero-Lag Resizing & All-17-Module Proportion Polish
 
 ### Metering Window Redesign, Clean UI & Universal Resizing

@@ -1,4 +1,4 @@
-import hashlib, json, os, re, shutil, urllib.parse
+import gzip, hashlib, json, os, re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -6,35 +6,31 @@ import httpx
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
-INDEX_PATH = DATA_DIR / "INDEX.md"
 USER_DATA_DIR = Path(
     os.environ.get("FLATLINE_DATA_DIR", str(Path.home() / "Library" / "Application Support" / "FlatLineReference"))
 )
-CACHE_DIR, LEGACY_CACHE_DIR = USER_DATA_DIR / "autoeq_cache", DATA_DIR / "autoeq_cache"
-CUSTOM_PROFILES_BUNDLED, CUSTOM_PROFILES_USER = DATA_DIR / "custom_profiles.json", USER_DATA_DIR / "custom_profiles.json"
-RAW_BASE = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results"
+OPRA_BUNDLED_PATH = DATA_DIR / "opra_database_v1.jsonl.gz"
+OPRA_USER_PATH = USER_DATA_DIR / "opra_database_v1.jsonl.gz"
+OPRA_DOWNLOAD_URL = "https://raw.githubusercontent.com/opra-project/OPRA/main/dist/database_v1.jsonl"
+OPRA_LICENSE_LABEL = "CC BY-SA 4.0 (OPRA)"
+CUSTOM_PROFILES_USER = USER_DATA_DIR / "custom_profiles.json"
 
-SOURCE_PRIORITY = {
-    "unheardlab (flatline fit)": 115, "oratory1990": 100, "crinacle": 90,
-    "rtings": 75, "super review": 70, "innerfidelity": 65, "hypethesonics": 60, "headphone.com legacy": 55,
-}
 FEATURED_QUERIES = [
-    ("Moondrop NiceBuds (with foam)", "UnheardLab"), ("Moondrop NiceBuds (no foam)", "UnheardLab"),
-    ("Shure SE215", "oratory1990"), ("Audeze LCD-2", "oratory1990"), ("Audeze LCD-2 Classic", "oratory1990"),
-    ("Sennheiser HD 600", "oratory1990"), ("Sennheiser HD 650", "oratory1990"), ("Sennheiser HD 800 S", "oratory1990"),
-    ("Sony WH-1000XM4", "oratory1990"), ("Sony WH-1000XM5", "oratory1990"), ("Apple AirPods Pro 2", "crinacle"),
-    ("Moondrop Blessing 3", "crinacle"), ("Moondrop Chu II", "crinacle"),
-    ("Beyerdynamic DT 770 Pro 250 Ohm", "oratory1990"), ("Beyerdynamic DT 990 Pro 250 Ohm", "oratory1990"),
-    ("Audio-Technica ATH-M50x", "oratory1990"), ("HIFIMAN Sundara", "oratory1990"),
-    ("Focal Clear", "oratory1990"), ("Truthear HEXA", "crinacle"), ("7Hz Timeless", "crinacle"),
+    ("Sennheiser HD 650", "oratory1990"), ("Sennheiser HD 600", "oratory1990"), ("Sennheiser HD 800 S", "oratory1990"),
+    ("Audio-Technica ATH-M50x", "oratory1990"), ("Beyerdynamic DT 770 Pro", "oratory1990"), ("Beyerdynamic DT 990 Pro", "oratory1990"),
+    ("Sony WH-1000XM4", "oratory1990"), ("Sony WH-1000XM5", "oratory1990"), ("Apple AirPods Pro 2", "AutoEQ"),
+    ("Apple AirPods Max", "oratory1990"), ("Shure SE215", "oratory1990"), ("Audeze LCD-2", "oratory1990"),
+    ("HIFIMAN Sundara", "oratory1990"), ("Focal Clear", "oratory1990"), ("Moondrop Blessing 3", "AutoEQ"),
+    ("Moondrop Chu II", "AutoEQ"), ("Truthear HEXA", "AutoEQ"), ("7Hz Timeless", "AutoEQ"),
 ]
-LINE_RE = re.compile(r"^- \[(.+?)\]\(\./(.+?)\)\s+by\s+(.+)$")
 FILTER_RE = re.compile(
     r"^Filter\s+\d+:\s+(ON|OFF)\s+(PK|LSC|HSC|LP|HP|LPQ|HPQ)\s+Fc\s+([\d.]+)\s+Hz\s+Gain\s+([+-]?[\d.]+)\s+dB\s+Q\s+([\d.]+)",
     re.IGNORECASE,
 )
 PREAMP_RE = re.compile(r"^Preamp:\s+([+-]?[\d.]+)\s+dB", re.IGNORECASE)
 TYPE_MAP = {"PK": "bell", "LSC": "low_shelf", "HSC": "high_shelf", "LP": "high_cut", "LPQ": "high_cut", "HP": "low_cut", "HPQ": "low_cut"}
+OPRA_BAND_MAP = {"peak_dip": "bell", "low_shelf": "low_shelf", "high_shelf": "high_shelf", "low_pass": "high_cut", "high_pass": "low_cut"}
+OPRA_FORM_MAP = {"in_ear": "in-ear", "earbuds": "earbud", "over_the_ear": "over-ear", "on_ear": "over-ear"}
 
 
 def _read_json_list(path: Path) -> List[Dict[str, Any]]:
@@ -47,75 +43,165 @@ def _read_json_list(path: Path) -> List[Dict[str, Any]]:
         return []
 
 
+def _opra_priority(author: str, details: str) -> int:
+    a, d = author.lower(), details.lower()
+    if a == "oratory1990" and "harman" in d:
+        return 105
+    if a == "oratory1990":
+        return 100
+    if "oratory1990" in d:
+        return 95
+    if "crinacle" in d:
+        return 85
+    if "rtings" in a or "rtings" in d:
+        return 70
+    return 55
+
+
+def _parse_opra_jsonl_bytes(raw_bytes: bytes) -> Dict[str, Any]:
+    vendors: Dict[str, str] = {}
+    products: Dict[str, Dict[str, Any]] = {}
+    eqs: List[Dict[str, Any]] = []
+    for line in raw_bytes.decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        obj = json.loads(line)
+        otype = obj.get("type")
+        if otype == "vendor":
+            vendors[obj["id"]] = obj.get("data", {}).get("name", obj["id"])
+        elif otype == "product":
+            products[obj["id"]] = obj.get("data", {})
+        elif otype == "eq" and obj.get("data", {}).get("type") == "parametric_eq":
+            eqs.append(obj)
+    return {"vendors": vendors, "products": products, "eqs": eqs}
+
+
 class AutoEqCatalog:
+    """Offline OPRA (CC BY-SA 4.0) headphone EQ catalog with user .txt import support."""
+
     def __init__(self) -> None:
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        if LEGACY_CACHE_DIR.exists() and LEGACY_CACHE_DIR != CACHE_DIR:
-            for item in LEGACY_CACHE_DIR.glob("*.json"):
-                dest = CACHE_DIR / item.name
-                if not dest.exists():
-                    try:
-                        shutil.copy2(item, dest)
-                    except Exception:
-                        pass
         self.entries: List[Dict[str, Any]] = []
         self.by_id: Dict[str, Dict[str, Any]] = {}
+        self.opra_profiles: Dict[str, Dict[str, Any]] = {}
         self.custom_profiles: Dict[str, Dict[str, Any]] = {}
+        self.vendor_count = 0
+        self.product_count = 0
+        self.reload()
+
+    def reload(self) -> None:
+        self.entries = []
+        self.by_id = {}
+        self.opra_profiles = {}
+        self.custom_profiles = {}
         self._load_custom_profiles()
-        self._load_index()
+        self._load_opra()
+        self.entries = list(self.by_id.values())
 
     def _load_custom_profiles(self) -> None:
-        changed = False
-        for path in (CUSTOM_PROFILES_BUNDLED, CUSTOM_PROFILES_USER):
-            for p in _read_json_list(path):
-                pid, name = p.get("id"), p.get("name")
-                if not pid or not name:
-                    continue
-                source, form = p.get("source", "Custom"), p.get("form", "earbud")
-                alias = "moondrop nice buds nicebuds" if "nicebuds" in name.lower() else ""
-                entry = {
-                    "id": pid, "name": name, "source": source,
-                    "source_desc": p.get("source_desc", source), "form": form,
-                    "rel_path": "", "decoded_path": f"custom/{form}/{name}",
-                    "search_key": f"{name} {source} {form} {alias}".lower(),
-                    "priority": SOURCE_PRIORITY.get(source.lower(), 110),
-                }
-                self.by_id[pid] = entry
-                self.custom_profiles[pid] = {
-                    **self._public_entry(entry), "cached": True,
-                    "preamp": float(p.get("preamp", 0.0)), "filters": p.get("filters", []),
-                }
-                changed = True
-        if changed:
-            self.entries = list(self.by_id.values())
+        for p in _read_json_list(CUSTOM_PROFILES_USER):
+            pid, name = p.get("id"), p.get("name")
+            if not pid or not name:
+                continue
+            source = p.get("source", "Imported (.txt)")
+            form = p.get("form", "in-ear")
+            entry = {
+                "id": pid, "name": name, "source": source,
+                "source_desc": p.get("source_desc", "User Imported Profile"),
+                "form": form, "license": "User Imported",
+                "search_key": f"{name} {source} {form}".lower(),
+                "priority": 120,
+            }
+            self.by_id[pid] = entry
+            self.custom_profiles[pid] = {
+                **self._public_entry(entry), "cached": True,
+                "preamp": float(p.get("preamp", 0.0)), "filters": p.get("filters", []),
+            }
+        self.entries = list(self.by_id.values())
 
-    def _load_index(self) -> None:
-        if not INDEX_PATH.exists():
+    def _load_opra(self) -> None:
+        db_path = OPRA_USER_PATH if OPRA_USER_PATH.exists() else OPRA_BUNDLED_PATH
+        if not db_path.exists():
             return
-        seen = set(self.by_id)
-        with INDEX_PATH.open("r", encoding="utf-8") as f:
-            for line in f:
-                m = LINE_RE.match(line.strip())
-                if not m:
+        try:
+            with gzip.open(db_path, "rb") as gz:
+                parsed = _parse_opra_jsonl_bytes(gz.read())
+        except Exception:
+            return
+        vendors, products, eqs = parsed["vendors"], parsed["products"], parsed["eqs"]
+        self.vendor_count = len(vendors)
+        self.product_count = len(products)
+        for obj in eqs:
+            opra_id = obj.get("id", "")
+            data = obj.get("data", {})
+            pid = obj.get("product_id") or data.get("product_id") or ""
+            prod = products.get(pid)
+            if not opra_id or not prod:
+                continue
+            vendor = vendors.get(prod.get("vendor_id", ""), "").strip()
+            pname = (prod.get("name") or "").strip()
+            if not pname:
+                continue
+            full_name = pname if (not vendor or pname.lower().startswith(vendor.lower())) else f"{vendor} {pname}"
+            form = OPRA_FORM_MAP.get((prod.get("subtype") or "").lower(), "over-ear")
+            author = (data.get("author") or "OPRA").strip()
+            details = (data.get("details") or "").strip()
+            source_desc = f"{author} · {details}" if details else author
+            params = data.get("parameters") or {}
+            raw_bands = params.get("bands") or []
+            filters = []
+            for b in raw_bands:
+                btype = OPRA_BAND_MAP.get((b.get("type") or "").lower())
+                if not btype:
                     continue
-                name, rel_path, source_desc = m.groups()
-                decoded = urllib.parse.unquote(rel_path)
-                parts = decoded.split("/")
-                source = parts[0] if parts else "AutoEq"
-                form_raw = parts[1].lower() if len(parts) > 1 else ""
-                form = "in-ear" if "in-ear" in form_raw else ("earbud" if "earbud" in form_raw else "over-ear")
-                eid = hashlib.md5(decoded.encode("utf-8")).hexdigest()[:12]
-                if eid in seen:
-                    continue
-                seen.add(eid)
-                entry = {
-                    "id": eid, "name": name, "source": source, "source_desc": source_desc.strip(),
-                    "form": form, "rel_path": rel_path, "decoded_path": decoded,
-                    "search_key": f"{name} {source} {form}".lower(),
-                    "priority": SOURCE_PRIORITY.get(source.lower(), 40),
-                }
-                self.entries.append(entry)
-                self.by_id[eid] = entry
+                filters.append({
+                    "enabled": True, "type": btype,
+                    "freq": float(b.get("frequency", 1000.0)),
+                    "gain": float(b.get("gain_db", 0.0)),
+                    "q": max(0.05, float(b.get("q", 0.71))),
+                    "slope": 12,
+                })
+            if not filters:
+                continue
+            eid = "opra-" + hashlib.md5(opra_id.encode("utf-8")).hexdigest()[:10]
+            if eid in self.by_id:
+                continue
+            entry = {
+                "id": eid, "name": full_name, "source": f"OPRA ({author})",
+                "source_desc": source_desc, "form": form, "license": OPRA_LICENSE_LABEL,
+                "link": data.get("link") or "",
+                "search_key": f"{full_name} {author} {details} {form}".lower(),
+                "priority": _opra_priority(author, details),
+            }
+            self.by_id[eid] = entry
+            self.opra_profiles[eid] = {
+                **self._public_entry(entry), "cached": True,
+                "preamp": float(params.get("gain_db", 0.0)),
+                "filters": filters, "opra_id": opra_id,
+            }
+
+    def sync_opra_database(self) -> Dict[str, Any]:
+        """Download latest official OPRA database (CC BY-SA 4.0) into USER_DATA_DIR and reload."""
+        try:
+            with httpx.Client(timeout=25.0, follow_redirects=True) as client:
+                resp = client.get(OPRA_DOWNLOAD_URL)
+                resp.raise_for_status()
+                raw_bytes = resp.content
+        except Exception as exc:
+            raise RuntimeError(f"Could not download OPRA database: {exc}") from exc
+        parsed = _parse_opra_jsonl_bytes(raw_bytes)
+        if not parsed["eqs"] or not parsed["products"]:
+            raise RuntimeError("Downloaded OPRA database appeared empty or invalid.")
+        USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        OPRA_USER_PATH.write_bytes(gzip.compress(raw_bytes, compresslevel=9))
+        self.reload()
+        return {
+            "ok": True,
+            "count": len(self.opra_profiles),
+            "total_catalog": len(self.entries),
+            "vendors": self.vendor_count,
+            "products": self.product_count,
+            "source": f"OPRA · {OPRA_LICENSE_LABEL}",
+        }
 
     def get_featured(self) -> List[Dict[str, Any]]:
         results, used = [], set()
@@ -124,7 +210,7 @@ class AutoEqCatalog:
             candidates = [e for e in self.entries if t_low in e["name"].lower()]
             if not candidates:
                 continue
-            candidates.sort(key=lambda e: (e["name"].lower() != t_low, p_low not in e["source"].lower(), -e["priority"], len(e["name"])))
+            candidates.sort(key=lambda e: (e["name"].lower() != t_low, p_low not in e["source_desc"].lower() and p_low not in e["source"].lower(), -e["priority"], len(e["name"])))
             best = candidates[0]
             if best["id"] not in used:
                 used.add(best["id"])
@@ -155,34 +241,15 @@ class AutoEqCatalog:
         return {
             "id": e["id"], "name": e["name"], "source": e["source"],
             "source_desc": e["source_desc"], "form": e["form"],
-            "cached": e["id"] in self.custom_profiles or (CACHE_DIR / f"{e['id']}.json").exists(),
+            "license": e.get("license", OPRA_LICENSE_LABEL),
+            "link": e.get("link", ""),
+            "cached": True,
         }
 
     def get_profile(self, entry_id: str) -> Optional[Dict[str, Any]]:
         if entry_id in self.custom_profiles:
             return self.custom_profiles[entry_id]
-        entry = self.by_id.get(entry_id)
-        if not entry:
-            return None
-        cache_file = CACHE_DIR / f"{entry_id}.json"
-        if cache_file.exists():
-            try:
-                return json.loads(cache_file.read_text(encoding="utf-8"))
-            except Exception:
-                pass
-        folder = entry["decoded_path"].split("/")[-1]
-        url = f"{RAW_BASE}/{entry['rel_path']}/{urllib.parse.quote(f'{folder} ParametricEQ.txt')}"
-        try:
-            with httpx.Client(timeout=12.0, follow_redirects=True) as client:
-                resp = client.get(url)
-                resp.raise_for_status()
-                raw_text = resp.text
-        except Exception as exc:
-            raise RuntimeError(f"Could not fetch AutoEq profile from GitHub: {exc}") from exc
-        parsed = self.parse_parametric_eq(raw_text)
-        profile = {**self._public_entry(entry), "cached": True, "preamp": parsed["preamp"], "filters": parsed["filters"], "raw_text": raw_text}
-        cache_file.write_text(json.dumps(profile, indent=2), encoding="utf-8")
-        return profile
+        return self.opra_profiles.get(entry_id)
 
     @staticmethod
     def parse_parametric_eq(text: str) -> Dict[str, Any]:
@@ -217,5 +284,8 @@ class AutoEqCatalog:
         existing = [p for p in _read_json_list(CUSTOM_PROFILES_USER) if p.get("id") != pid]
         existing.insert(0, record)
         CUSTOM_PROFILES_USER.write_text(json.dumps(existing, indent=2), encoding="utf-8")
-        self._load_custom_profiles()
+        self.reload()
         return self.custom_profiles[pid]
+
+
+OpraCatalog = AutoEqCatalog

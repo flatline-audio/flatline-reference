@@ -57,6 +57,7 @@ class DspUpdateRequest(BaseModel):
     phase_mode: str = "natural"
     output_gain_db: float = 0.0
     mono_check: bool = False
+    meter_source: str = "post"
 
 
 class SystemStartRequest(BaseModel):
@@ -87,6 +88,7 @@ class PresetSaveRequest(BaseModel):
     phase_mode: str = "natural"
     output_gain_db: float = 0.0
     mono_check: bool = False
+    meter_source: str = "post"
     custom_bands: List[Dict[str, Any]] = []
 
 
@@ -100,26 +102,34 @@ class ProfileImportRequest(BaseModel):
 def health() -> Dict[str, Any]:
     return {
         "ok": True, "version": APP_VERSION, "catalog_count": len(catalog.entries),
+        "catalog_source": "OPRA (CC BY-SA 4.0)",
         "tap_available": native_tap.is_available(),
         "system_audio": native_tap.get_status() if native_tap.running else audio_engine.get_status(),
     }
 
 
 @app.get("/api/autoeq/search")
+@app.get("/api/opra/search")
 def search_autoeq(q: str = Query("", max_length=120), form: str = Query("all"), limit: int = Query(60, ge=1, le=200)) -> Dict[str, Any]:
     items = catalog.search(query=q, form=form, limit=limit)
-    return {"total_catalog": len(catalog.entries), "count": len(items), "items": items}
+    return {"total_catalog": len(catalog.entries), "source": "OPRA (CC BY-SA 4.0)", "count": len(items), "items": items}
 
 
 @app.get("/api/autoeq/profile/{entry_id}")
+@app.get("/api/opra/profile/{entry_id}")
 def get_autoeq_profile(entry_id: str) -> Dict[str, Any]:
+    profile = catalog.get_profile(entry_id)
+    if not profile:
+        raise HTTPException(status_code=404, detail="OPRA profile not found")
+    return profile
+
+
+@app.post("/api/opra/sync")
+def sync_opra() -> Dict[str, Any]:
     try:
-        profile = catalog.get_profile(entry_id)
+        return catalog.sync_opra_database()
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    if not profile:
-        raise HTTPException(status_code=404, detail="AutoEq profile not found")
-    return profile
 
 
 @app.post("/api/profiles/import")

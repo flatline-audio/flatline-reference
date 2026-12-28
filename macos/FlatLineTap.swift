@@ -312,12 +312,14 @@ final class RealTimeDSP: @unchecked Sendable {
     private let pendingSecBuf: UnsafeMutablePointer<BiquadSection>
     private var pendingSecCount = 0
     private let pendingFirBuf: UnsafeMutablePointer<Double>
+    private var pendingMeterPre = false
     private var pendingFirCount = 0
     private var pendingPreampLin = 1.0
 
     // Audio-thread-owned preallocated DSP state (zero heap alloc / zero ARC on RT thread!)
     private var phaseMode: PhaseMode = .natural
     private var monoCheck = false
+    private var meterPre = false
     private let activeSecBuf: UnsafeMutablePointer<BiquadSection>
     private var activeSecCount = 0
     private let z1L: UnsafeMutablePointer<Double>
@@ -346,6 +348,8 @@ final class RealTimeDSP: @unchecked Sendable {
     // Metering states (4x True Peak dBTP, 300ms Analog VU, 400ms K-Weighted LUFS)
     private var tpHistL: (Double, Double, Double, Double) = (0, 0, 0, 0)
     private var tpHistR: (Double, Double, Double, Double) = (0, 0, 0, 0)
+    private var dispTpHistL: (Double, Double, Double, Double) = (0, 0, 0, 0)
+    private var dispTpHistR: (Double, Double, Double, Double) = (0, 0, 0, 0)
     private var vuEnvL = 1e-10, vuEnvR = 1e-10
     private var kwL = KWeightFilter(), kwR = KWeightFilter()
     private var lufsMsL = 1e-10, lufsMsR = 1e-10
@@ -398,7 +402,7 @@ final class RealTimeDSP: @unchecked Sendable {
         z1L.deallocate(); z2L.deallocate(); z1R.deallocate(); z2R.deallocate()
     }
 
-    func update(phaseModeStr: String, sos: [[Double]], fir: [Double], preampLin: Double, monoCheck: Bool = false) {
+    func update(phaseModeStr: String, sos: [[Double]], fir: [Double], preampLin: Double, monoCheck: Bool = false, meterPre: Bool = false) {
         var newSec: [BiquadSection] = []
         newSec.reserveCapacity(min(maxSections, sos.count))
         for row in sos {
@@ -415,6 +419,7 @@ final class RealTimeDSP: @unchecked Sendable {
         os_unfair_lock_lock(&cfgLock)
         pendingPhaseMode = nextMode
         pendingMonoCheck = monoCheck
+        pendingMeterPre = meterPre
         for i in 0..<newSec.count { pendingSecBuf[i] = newSec[i] }
         pendingSecCount = newSec.count
         for i in 0..<nFir { pendingFirBuf[i] = fir[i] }
@@ -449,8 +454,15 @@ final class RealTimeDSP: @unchecked Sendable {
             if cfgDirty {
                 let modeChanged = pendingPhaseMode != phaseMode
                 let countChanged = pendingSecCount != activeSecCount
+                let meterChanged = pendingMeterPre != meterPre
                 phaseMode = pendingPhaseMode
                 monoCheck = pendingMonoCheck
+                meterPre = pendingMeterPre
+                if meterChanged {
+                    vuEnvL = 1e-10; vuEnvR = 1e-10; lufsMsL = 1e-10; lufsMsR = 1e-10
+                    corrSmooth = 1.0; dispTpHistL = (0, 0, 0, 0); dispTpHistR = (0, 0, 0, 0)
+                    kwL = KWeightFilter(); kwR = KWeightFilter()
+                }
                 if pendingSecCount > 0 { activeSecBuf.update(from: pendingSecBuf, count: pendingSecCount) }
                 activeSecCount = pendingSecCount
                 preampLin = pendingPreampLin
@@ -470,7 +482,7 @@ final class RealTimeDSP: @unchecked Sendable {
             }
             os_unfair_lock_unlock(&cfgLock)
         }
-        let mode = phaseMode, isMono = monoCheck, secs = UnsafePointer(activeSecBuf), nSec = activeSecCount, targetGain = preampLin
+        let mode = phaseMode, isMono = monoCheck, isMeterPre = meterPre, secs = UnsafePointer(activeSecBuf), nSec = activeSecCount, targetGain = preampLin
         let gainAlpha = 1.0 - exp(-1.0 / max(1.0, 0.008 * sampleRate))
         let vuAlpha = 1.0 - exp(-1.0 / max(1.0, 0.300 * sampleRate))
         let lufsAlpha = 1.0 - exp(-1.0 / max(1.0, 0.400 * sampleRate))
@@ -509,12 +521,10 @@ final class RealTimeDSP: @unchecked Sendable {
                 xfadeRemaining -= 1
             }
 
-            // 4x Oversampled Inter-Sample True Peak + zero-compression clip detection / ±0.999 clamp
+            // 4x Oversampled Inter-Sample True Peak + zero-compression clip detection / ±0.999 clamp (ALWAYS POST-CAL)
             tpHistL = (tpHistL.1, tpHistL.2, tpHistL.3, yL)
             tpHistR = (tpHistR.1, tpHistR.2, tpHistR.3, yR)
             let curTpL = interpCatmullRomPeak(tpHistL), curTpR = interpCatmullRomPeak(tpHistR)
-            if curTpL > blockTpL { blockTpL = curTpL }
-            if curTpR > blockTpR { blockTpR = curTpR }
             let pk = max(curTpL, curTpR)
             if pk > 0.989 {
                 let ov = 20.0 * log10(pk / 0.989)
@@ -527,21 +537,38 @@ final class RealTimeDSP: @unchecked Sendable {
             if yL > 0.999 { yL = 0.999 } else if yL < -0.999 { yL = -0.999 }
             if yR > 0.999 { yR = 0.999 } else if yR < -0.999 { yR = -0.999 }
 
-            vuEnvL += (yL * yL - vuEnvL) * vuAlpha
-            vuEnvR += (yR * yR - vuEnvR) * vuAlpha
-            sumLR += yL * yR; sumLL += yL * yL; sumRR += yR * yR
-
-            let kL = kwL.process(yL), kR = kwR.process(yR)
-            lufsMsL += (kL * kL - lufsMsL) * lufsAlpha
-            lufsMsR += (kR * kR - lufsMsR) * lufsAlpha
-
             let oLf = Float(yL), oRf = Float(yR)
             outL[i * strideOut] = oLf; outR[i * strideOut] = oRf
             pkOutL = max(pkOutL, abs(oLf)); pkOutR = max(pkOutR, abs(oRf))
 
-            fftRing[fftWriteIdx] = 0.5 * (oLf + oRf)
-            fftRingL[fftWriteIdx] = oLf
-            fftRingR[fftWriteIdx] = oRf
+            // Zero-overhead tap-point multiplexer: RAW IN taps untouched input strictly before EQ/cal/headroom/trim/clamp
+            let mL = isMeterPre ? Double(xLf) : yL
+            let mR = isMeterPre ? Double(xRf) : yR
+            let mLf = isMeterPre ? xLf : oLf
+            let mRf = isMeterPre ? xRf : oRf
+
+            if isMeterPre {
+                dispTpHistL = (dispTpHistL.1, dispTpHistL.2, dispTpHistL.3, mL)
+                dispTpHistR = (dispTpHistR.1, dispTpHistR.2, dispTpHistR.3, mR)
+                let dTpL = interpCatmullRomPeak(dispTpHistL), dTpR = interpCatmullRomPeak(dispTpHistR)
+                if dTpL > blockTpL { blockTpL = dTpL }
+                if dTpR > blockTpR { blockTpR = dTpR }
+            } else {
+                if curTpL > blockTpL { blockTpL = curTpL }
+                if curTpR > blockTpR { blockTpR = curTpR }
+            }
+
+            vuEnvL += (mL * mL - vuEnvL) * vuAlpha
+            vuEnvR += (mR * mR - vuEnvR) * vuAlpha
+            sumLR += mL * mR; sumLL += mL * mL; sumRR += mR * mR
+
+            let kL = kwL.process(mL), kR = kwR.process(mR)
+            lufsMsL += (kL * kL - lufsMsL) * lufsAlpha
+            lufsMsR += (kR * kR - lufsMsR) * lufsAlpha
+
+            fftRing[fftWriteIdx] = 0.5 * (mLf + mRf)
+            fftRingL[fftWriteIdx] = mLf
+            fftRingR[fftWriteIdx] = mRf
             fftWriteIdx = (fftWriteIdx + 1) & (fftSize - 1)
         }
 
@@ -618,9 +645,9 @@ final class RealTimeDSP: @unchecked Sendable {
             ringCopyR[tailLen + i] = fftRingR[i]
         }
 
-        // 32 stereo pairs from the most recent 256 samples for M/S Lissajous Goniometer
-        let vecPairs: [[Double]] = (0..<32).map { k in
-            let idx = fftSize - 256 + k * 8
+        // 256 consecutive audio-rate stereo pairs for HD M/S Goniometer suite
+        let vecPairs: [[Double]] = (0..<256).map { k in
+            let idx = fftSize - 256 + k
             return [roundN(Double(ringCopyL[idx]), 1000.0), roundN(Double(ringCopyR[idx]), 1000.0)]
         }
 
@@ -915,7 +942,8 @@ DispatchQueue.global(qos: .userInitiated).async {
                 sos: obj["sos"] as? [[Double]] ?? [],
                 fir: obj["fir"] as? [Double] ?? [],
                 preampLin: obj["preamp_lin"] as? Double ?? 1.0,
-                monoCheck: obj["mono_check"] as? Bool ?? false
+                monoCheck: obj["mono_check"] as? Bool ?? false,
+                meterPre: (obj["meter_source"] as? String ?? "post") == "pre"
             )
         }
     }

@@ -528,9 +528,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         html,body{width:100%;height:100%;background:transparent;color:#f8fafc;overflow:hidden;-webkit-font-smoothing:antialiased}
         .card{width:100%;height:100%;border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:11px;
           background:rgba(16,19,26,0.92);border:1px solid rgba(255,255,255,0.13);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
-        .top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+        .top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+        .top>div{min-width:0;flex:1}
         .brand{font-size:14px;font-weight:700;letter-spacing:-0.015em;color:#f8fafc}
-        .status{font-size:11px;font-weight:500;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:204px;font-variant-numeric:tabular-nums}
+        .status{font-size:11px;font-weight:500;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-variant-numeric:tabular-nums}
         .pill-on{font-size:11px;font-weight:700;padding:5px 12px;border-radius:999px;border:1px solid rgba(52,211,153,0.45);background:rgba(16,185,129,0.2);color:#6ee7b7;cursor:pointer;transition:all 0.14s ease}
         .pill-on.off{border-color:rgba(244,63,94,0.45);background:rgba(244,63,94,0.2);color:#fda4af}
         .sec-lbl{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;margin-bottom:-6px}
@@ -546,7 +547,7 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         .srow span.lbl{width:34px;flex:0 0 34px;font-weight:600;color:#cbd5e1}
         .srow input{flex:1;accent-color:#38bdf8;height:4px;cursor:pointer}
         .srow span.val{width:46px;flex:0 0 46px;text-align:right;color:#f1f5f9;font-weight:600;font-variant-numeric:tabular-nums}
-        .prof-sel{width:100%;appearance:none;-webkit-appearance:none;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);border-radius:9px;color:#f1f5f9;font-size:11px;font-weight:500;padding:6px 10px;outline:none;cursor:pointer}
+        .prof-sel{width:100%;appearance:none;-webkit-appearance:none;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);border-radius:9px;color:#f1f5f9;font-size:11px;font-weight:500;padding:6px 10px;outline:none;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .prof-sel option{background:#12151d;color:#f1f5f9}
         .quick{display:grid;grid-template-columns:1fr 1fr;gap:7px}
         .btn-q{display:flex;align-items:center;justify-content:space-between;padding:7px 10px}
@@ -2384,10 +2385,10 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         html,body{width:100%;height:100%;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',sans-serif;color:#f1f5f9;overflow:hidden}
         .wrap{display:flex;align-items:\(alignItems);gap:8px;padding:4px;width:100%;height:100%}
         .pane{background:rgba(15,17,23,0.96);border:1px solid rgba(255,255,255,0.11);border-radius:14px;padding:6px;box-shadow:0 16px 38px rgba(0,0,0,0.55);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);\(paneLayout)}
-        .left{width:196px;flex:0 0 196px;display:flex;flex-direction:column;gap:2px}
+        .left{width:196px;flex:0 0 196px;max-height:\(maxH)px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
         .right{flex:1;max-height:\(maxH)px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
-        .pane::-webkit-scrollbar,.right::-webkit-scrollbar{width:4px}
-        .pane::-webkit-scrollbar-thumb,.right::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.16);border-radius:4px}
+        .pane::-webkit-scrollbar,.left::-webkit-scrollbar,.right::-webkit-scrollbar{width:4px}
+        .pane::-webkit-scrollbar-thumb,.left::-webkit-scrollbar-thumb,.right::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.16);border-radius:4px}
         .row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:9px;border:none;background:transparent;color:#e2e8f0;font-size:12.5px;font-weight:500;cursor:pointer;text-align:left;transition:background 0.1s ease}
         .row:hover{background:rgba(255,255,255,0.08)}
         .row.\(activeCls){background:#2f7cf6;color:#fff;font-weight:600}
@@ -2470,7 +2471,12 @@ final class FlatLineAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func showCustomStripMenuPanel(payload: [String: Any]) {
         let jsonStr = jsonLiteral(payload, fallback: "{}")
-        presentFloatingMenuPanel(size: NSSize(width: 468, height: 296), xOffset: 434, maxH: 286, isDual: true) { css in
+        let catCount = (payload["categories"] as? [[String: Any]])?.filter { ($0["sep"] as? Bool) != true }.count ?? 8
+        let sepCount = (payload["categories"] as? [[String: Any]])?.filter { ($0["sep"] as? Bool) == true }.count ?? 1
+        let estH = CGFloat(min(440, max(356, catCount * 35 + sepCount * 10 + 36)))
+        let anchor = (stripWindow?.isVisible == true ? stripWindow! : window!)
+        let clampedH = min(estH, visibleScreenFrame(for: anchor).height - 24)
+        presentFloatingMenuPanel(size: NSSize(width: 472, height: clampedH), xOffset: 438, maxH: Int(clampedH) - 10, isDual: true) { css in
             """
             <!doctype html><html><head><meta charset="utf-8"><style>\(css)</style></head><body>
             <div class="wrap"><div class="pane left" id="left"></div><div class="pane right" id="right"></div></div>

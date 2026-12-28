@@ -234,6 +234,7 @@ export class WebAudioEngine {
       this.postAnalyser = this.ctx.createAnalyser();
       this.preAnalyser.fftSize = this.postAnalyser.fftSize = 2048;
       this.setFftSpeed(this.fftSpeed);
+      this.meterSource = 'post';
       this.splitter = this.ctx.createChannelSplitter(2);
       this.analyserL = this.ctx.createAnalyser();
       this.analyserR = this.ctx.createAnalyser();
@@ -256,6 +257,15 @@ export class WebAudioEngine {
   applyDspConfig(state) {
     this.lastConfig = state;
     if (!this.ctx) return;
+    const nextSrc = state.meterSource === 'pre' ? 'pre' : 'post';
+    if (nextSrc !== this.meterSource && this.splitter && this.inputNode && this.postAnalyser) {
+      this.meterSource = nextSrc;
+      try { this.inputNode.disconnect(this.splitter); } catch {}
+      try { this.postAnalyser.disconnect(this.splitter); } catch {}
+      try { (nextSrc === 'pre' ? this.inputNode : this.postAnalyser).connect(this.splitter); } catch {}
+      this._vuEnvL = this._vuEnvR = this._lufsMs = 1e-9;
+      this._corrSmooth = 1.0;
+    }
     const now = this.ctx.currentTime, xfade = 0.015;
     const prevChainGain = this._activeChainGain, prevHead = this._activeChainHead, prevNodes = this.filterNodes.slice();
     if (prevChainGain) {
@@ -494,17 +504,19 @@ export class WebAudioEngine {
     const instCorr = corrDen > 1e-8 ? Math.max(-1, Math.min(1, sumLR / corrDen)) : 1.0;
     this._corrSmooth = (this._corrSmooth ?? 1.0) + (instCorr - (this._corrSmooth ?? 1.0)) * 0.22;
 
-    const vec = [], step = Math.max(1, Math.floor(len / 32));
-    for (let i = 0; i < len && vec.length < 32; i += step) vec.push([this._timeL[i], this._timeR[i]]);
+    // 256 consecutive audio-rate stereo pairs from tail for HD M/S Goniometer suite
+    const vec = [], vStart = Math.max(0, len - 256);
+    for (let i = vStart; i < len; i++) vec.push([this._timeL[i], this._timeR[i]]);
 
-    const rta = new Array(32), sr = this.ctx.sampleRate || 48000, binHz = sr / 2 / this._fftBufPost.length;
+    const activeFft = this.meterSource === 'pre' ? this._fftBufPre : this._fftBufPost;
+    const rta = new Array(32), sr = this.ctx.sampleRate || 48000, binHz = sr / 2 / activeFft.length;
     const lMin = Math.log10(20), lMax = Math.log10(20000);
     for (let b = 0; b < 32; b++) {
       const hz = Math.pow(10, lMin + ((lMax - lMin) * b) / 31);
-      const b0 = Math.max(1, Math.min(this._fftBufPost.length - 1, Math.floor(hz / 1.122462 / binHz)));
-      const b1 = Math.max(b0, Math.min(this._fftBufPost.length - 1, Math.ceil((hz * 1.122462) / binHz)));
+      const b0 = Math.max(1, Math.min(activeFft.length - 1, Math.floor(hz / 1.122462 / binHz)));
+      const b1 = Math.max(b0, Math.min(activeFft.length - 1, Math.ceil((hz * 1.122462) / binHz)));
       let pwr = 0;
-      for (let k = b0; k <= b1; k++) pwr += Math.pow(10, (isFinite(this._fftBufPost[k]) ? this._fftBufPost[k] : -100) / 10);
+      for (let k = b0; k <= b1; k++) pwr += Math.pow(10, (isFinite(activeFft[k]) ? activeFft[k] : -100) / 10);
       rta[b] = Math.max(-90, Math.min(0, 10 * Math.log10(Math.max(pwr, 1e-10))));
     }
 

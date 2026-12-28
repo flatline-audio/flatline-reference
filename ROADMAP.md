@@ -174,6 +174,15 @@
 
 ---
 
+## Shipped in v1.4.0 (OPRA Open Database, Zero-Norm RAW IN Metering, HD 5-Mode Goniometer & Free 2D Reorder)
+
+1. **[x] Shipped in v1.4.0 — Migrated to OPRA (`opra-project/OPRA`, CC BY-SA 4.0):** 12,594 offline parametric EQ profiles (6,230 products, 714 vendors), full attribution, live `Sync OPRA`, zero legacy AutoEq files bundled.
+2. **[x] Shipped in v1.4.0 — Pre/Post-Calibration Meter Source Toggle (`RAW IN` ↔ `POST CAL`):** Lock-free tap-point multiplexer across all 3 engines + Zero-Normalization `RAW IN` Guarantee.
+3. **[x] Shipped in v1.4.0 — HD 5-Mode Goniometer Replacement:** 256 consecutive stereo pairs, CRT Phosphor, Spectral Nebula, True Polar Histogram (`180°/360°`), 3-Band Crossover Field, Topographic Density Map (`iso-contours`), and `Ultra-Fine ↔ Coarse` + Trail controls.
+4. **[x] Shipped in v1.4.0 — Free 2D Module Reorder + Two-Pane Menu Clip Fix + Whole-App Proportion Sweep:** Safe 4-direction Bento reorder with persistent row memory, dynamic height for `Meter Color ▸` menu, fluid Notch goniometer, and responsive scaling across all 5 surfaces.
+
+---
+
 ## Planned for v2.0 (Major Milestone)
 
 1. **WebGL2 / GPU-Accelerated Analyzer Rewrite:**
@@ -185,5 +194,22 @@
 3. **One-Time "What's New" Update Summary Modal:**
    - Whenever a newly updated version of **FlatLine Pro** launches for the first time (comparing `appVersion` against last-seen version in `localStorage`), display a clean dismissible one-time **What's New** card with brief bullet points summarizing what changed in that update so users can quickly catch up without cluttering future launches.
 
+4. **2D Spatial Focus Lens ("Audio X-Ray Microscope"):**
+   - Interactive draggable spotlight over `Frequency (20 Hz–20 kHz) × Stereo Width (Mid→Side)` with instant `Solo Spotlight` / `Invert (Notch Out)` modes and quick-jump pins (`Sub-Bass Phase`, `Mud Zone`, `Vocal Pocket`, `Stereo Air`) at ~0.18% CPU.
+
+5. **Acoustic Ear-Fatigue Shield ("Fresh Ears" Suite):**
+   - **Late-Night Whisper Lock** (real-time ISO 226 inverse equal-loudness curve lifting sub-bass & upper air as level drops), **Ear Stamina Battery** (safe listening dose `%` & remaining time across `70–88 dB SPL`), and a **3-Second Pink Noise Palate Cleanser** with radial countdown.
+
+6. **Pure Dry Crossfeed Stage Sculptor ("Headphone De-Blobber"):**
+   - Pure acoustic interaural time delay (`ITD`, e.g., `260 µs`) + head-shadow low-pass filter (`450–1000 Hz`) with **0% fake room reverb**, adjustable speaker stage angle (`30°–90°`), and a 1-click **⇄ L↔R Head-Tilt Check** to spot mix bias or ear/driver mismatch.
+
+7. **Personal Ear-Canal Sweeper & Listener Hearing-Age Check:**
+   - 6-band personal offset matcher (`125 Hz → 12 kHz`) with reference tone auditioning + **L↔R Ear Balance trim**, plus 1-click **Hearing-Age Simulator** presets (`20s Flat`, `40s`, `60s`, `Club-Fatigued`) to test real-world mix translation.
+
+8. **Freely Resizable EQ-less Mini Main Window ("Micro Console" Mode):**
+   - Lower the Main Window `minSize` in `macos/FlatLineApp.swift` from `780×560` to `~200×64` so it can be resized to any dimension without locking open the full EQ canvas.
+   - Automatically hide the EQ graph below `640×340` with a 1-click **`EQ ⤢`** expand/collapse toggle to jump between Mini and Full Studio views.
+   - Implement the approved **Micro Console** hardware channel-strip aesthetic morphing across all 4 mini shapes — **Micro Pill** (`<330×120`), **Slim Horizontal Deck** (`≥330×<145`), **Compact Square Card**, and **Tall Vertical Channel-Strip Side-Dock** (`<275×≥145`) — featuring vertical/horizontal `Mix` & `Trim` faders, illuminated `CAL` / `EQ` / `TAP` LED switches, `IN · ACTIVE` / `BYPASS`, Phase toggle, stereo `L/R` ladder meter, and compact `Headphone → Target` readout.
+
 ---
-*Status: All 29 roadmap items shipped across Part 1 (`v1.3.15`, 10 items), Part 2 (`v1.3.16`, 8 items), and Part 3 (`v1.3.17`, 11 items)! 3 major `v2.0` milestones queued.*
+*Status: All 29 roadmap items shipped across Part 1 (`v1.3.15`, 10 items), Part 2 (`v1.3.16`, 8 items), and Part 3 (`v1.3.17`, 11 items)! 8 major `v2.0` milestones queued.*

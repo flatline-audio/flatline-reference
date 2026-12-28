@@ -2,7 +2,8 @@ import { WebAudioEngine, computeAllCurves } from './dsp-web.js';
 import { BAND_COLORS, ProQCanvas, formatFreq } from './proq-canvas.js';
 import {
   STRIP_COLOR_MODES, LUFS_BASELINES, DBTP_CEILINGS, WAVEFORM_ZOOMS, WAVEFORM_HD_MODES,
-  FFT_VISUAL_STYLES, SPEC_VISUAL_STYLES, GONIOMETER_MODES, resolveStripPalette, invalidateStripPaletteCache, computeBandEnergiesFromRta,
+  FFT_VISUAL_STYLES, SPEC_VISUAL_STYLES, GONIOMETER_MODES, GONIO_GRAN_PRESETS, normalizeGonioMode,
+  resolveStripPalette, invalidateStripPaletteCache, computeBandEnergiesFromRta,
   RtaMeterCanvas, GoniometerCanvas, WaveformCanvas, StereoVuCanvas, VerticalMeterCanvas,
   LoudnessStripCanvas, SpectrogramCanvas, StereoPanFieldCanvas, ImpulseResponseCanvas, DspHudCanvas,
   MacroDynamicsCanvas, StereoWidthRadarCanvas,
@@ -198,9 +199,10 @@ function hydrateStaticDom() {
   }
   if ($('spane-general') && !$('spane-general').childElementCount) {
     $('spane-general').innerHTML = `
-      <div class="settings-group-lbl">Guidance &amp; Export</div>
+      <div class="settings-group-lbl">Guidance, OPRA Library &amp; Export</div>
       <div class="settings-inset-group">
         ${rowHtml('Interactive Help Hints (?)', 'Show contextual hover descriptions over every studio control.', swHtml('settings-help-switch', 'Toggle Help Hints', true))}
+        ${rowHtml('Refresh OPRA Headphone Database', 'Download the latest open community parametric EQ database from opra-project/OPRA (CC BY-SA 4.0).', '<button id="sync-opra-btn" class="btn" type="button">Sync OPRA</button>')}
         ${rowHtml('Export Parametric EQ (EqualizerAPO)', 'Download your active calibration + simulation + Parametric EQ chain as a universal .txt file.', '<button id="export-apo-btn" class="btn">Export .txt</button>')}
         ${rowHtml('Backup Saved Presets', 'Download all saved presets as a JSON backup file.', '<button id="export-presets-btn" class="btn">Backup .json</button>')}
       </div>`;
@@ -213,7 +215,19 @@ function hydrateStaticDom() {
     $('spane-about').innerHTML = `
       <div class="settings-group-lbl">Keyboard &amp; Mouse Shortcuts</div><div class="shortcut-grid">${shortcuts}</div>
       <div class="settings-group-lbl" style="margin-top:6px;">About</div>
-      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.3.21</span>', '8,850+ AutoEq &amp; Custom Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>`;
+      <div class="settings-inset-group">${rowHtml('FlatLine Pro <span id="app-version-label" class="mono" style="color:var(--accent)">v1.4.0</span>', '12,500+ OPRA &amp; Custom .txt Profiles · 64-bit Uncompressed Mastering DSP · Native CoreAudio Process Tap', '<div style="display:flex;gap:8px;align-items:center;"><button id="open-manual-btn" class="btn" type="button">Manual (PDF)</button><a href="https://flatline-audio.github.io/" target="_blank" rel="noopener" class="btn">Website →</a></div>')}</div>
+      <div class="settings-group-lbl" style="margin-top:6px;">Credits &amp; Open Data Licenses</div>
+      <div class="settings-inset-group"><div class="opra-credit-card">
+        <div class="opra-credit-head">
+          <img src="/static/opra_logo.png" alt="OPRA" class="opra-attr-logo" style="height:22px;" />
+          <span class="mono" style="font-size:10.5px;color:var(--accent);font-weight:700;">CC BY-SA 4.0</span>
+        </div>
+        <div class="opra-credit-desc">Built-in headphone &amp; IEM parametric EQ profiles are powered by <strong>OPRA (Open Profiles for Revealing Audio)</strong> — an open, community-maintained directory of headphone EQ curves started at Roon Labs. FlatLine Pro serves OPRA data unmodified alongside user-imported EqualizerAPO / Squiglink <code>.txt</code> files.</div>
+        <div class="opra-credit-links">
+          <a href="https://github.com/opra-project/OPRA" target="_blank" rel="noopener">github.com/opra-project/OPRA ↗</a>
+          <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0 License ↗</a>
+        </div>
+      </div></div>`;
   }
   if ($('strip-modules-scroll') && !$('strip-modules-scroll').childElementCount) {
     const wfShapeOpts = optHtml([['bipolar_hd', 'Bipolar HD'], ['dual_hd', 'Dual-Env HD'], ['silk_hd', 'Silk Core'], ['mastering_hd', 'Mastering'], ['multiband_hd', '3-Band HD'], ['crest_hd', 'Crest Dyn'], ['ms_overlay_hd', 'M/S Width'], ['sub_iso_hd', 'Sub Iso']], 'bipolar_hd');
@@ -225,7 +239,7 @@ function hydrateStaticDom() {
       modBox('macro_lufs', 'strip-macro-box hidden', 'Macro-Dynamics Short-Term LUFS + PSR Timeline & LRA (~45s)', inner('strip-macro-lufs-canvas', 'LUFS/PSR'), 'Drag to resize LUFS + PSR Timeline'),
       modBox('stereo_radar', 'strip-radar-box hidden', '3-Band Stereo Width & Sub-Phase Safety Radar', inner('strip-stereo-radar-canvas', '3-BAND', '<button id="strip-radar-mono-btn" class="strip-mono-mini-btn" type="button" title="Toggle Mono Check (⌃⌥M)">MONO</button>'), 'Drag to resize 3-Band Width Radar'),
       modBox('translation', 'strip-translation-mod hidden', '1-Click Active DSP Translation Check Matrix', '<div class="strip-trans-grid"><button class="strip-trans-btn active" data-trans="flat" type="button">Flat</button><button class="strip-trans-btn" data-trans="ns10" type="button">NS-10</button><button class="strip-trans-btn" data-trans="car" type="button">Car</button><button class="strip-trans-btn" data-trans="phone" type="button">Phone</button><button class="strip-trans-btn" data-trans="club" type="button">Club</button><button class="strip-trans-btn" data-trans="airpods" type="button">AirPods</button></div>', 'Drag to resize Translation Check'),
-      modBox('goniometer', 'strip-gonio-box hidden', '5-Mode Stereo Goniometer · Scroll to trim zoom · Double-click to reset', inner('strip-goniometer-canvas', '', '<button id="strip-gonio-mode-chip" class="strip-chip" type="button" title="Cycle 5 Goniometer modes">Phos</button><button id="strip-gonio-agc-chip" class="strip-chip active" type="button" title="Toggle LUFS-calibrated Auto-Gain">AGC</button>'), 'Drag to resize Stereo Goniometer'),
+      modBox('goniometer', 'strip-gonio-box hidden', 'HD 5-Mode Stereo Goniometer · Fine ↔ Coarse detail · Alt+Scroll zoom · Double-click to reset', inner('strip-goniometer-canvas', '', '<button id="strip-gonio-mode-chip" class="strip-chip" type="button" title="Cycle 5 HD Goniometer modes">CRT</button><button id="strip-gonio-gran-chip" class="strip-chip" type="button" title="Cycle Detail: Ultra-Fine / Fine / Balanced / Coarse">UF</button><button id="strip-gonio-opt-chip" class="strip-chip hidden" type="button" title="Toggle Polar 180°/360° or Topo Iso-Contours">180°</button><button id="strip-gonio-agc-chip" class="strip-chip active" type="button" title="Toggle linear Auto-Fit vs strict RAW 1:1">Fit</button>'), 'Drag to resize Stereo Goniometer'),
       modBox('pan_field', 'strip-pan-box hidden', 'Stereo Pan & Driver-Balance Field · Double-click to clear drift hold', inner('strip-pan-canvas', 'PAN', '<button id="strip-pan-hold-chip" class="strip-chip active" type="button" title="Toggle peak-drift hold line">Hold</button>'), 'Drag to resize Stereo Pan Field'),
       modBox('waveform', 'strip-wave-box hidden', 'Dual-Envelope & Spectral RGB Waveform · Alt+Scroll Visual Trim · Double-click reset', inner('strip-waveform-canvas', 'WAVE', `<select id="strip-wf-shape-sel" class="strip-chip strip-chip-select" title="Switch HD Waveform Mode">${wfShapeOpts}</select><button id="strip-wf-trim-dec" class="strip-chip" type="button">−</button><button id="strip-wf-trim-val" class="strip-chip" type="button">0dB</button><button id="strip-wf-trim-inc" class="strip-chip" type="button">+</button><button id="strip-wf-zoom-chip" class="strip-chip" type="button">3s</button><button id="strip-wf-ch-chip" class="strip-chip" type="button">L·R</button>`), 'Drag to resize Waveform'),
       modBox('impulse', 'strip-ir-box hidden', 'Impulse Response Debugger · Click to cycle Phase Engine', inner('strip-impulse-canvas', 'IR', '', ' style="cursor:pointer;"'), 'Drag to resize Impulse Response'),
@@ -345,8 +359,10 @@ const PREFS = {
   notchSpaceMode: 'flatline_notch_space_mode_v1',
   meteringSplit: 'flatline_metering_split_v1',
   bentoWeights: 'flatline_bento_weights_v1',
+  bentoRows: 'flatline_bento_rows_v1',
   customPresets: 'flatline_metering_custom_presets_v1',
   meterDecay: 'flatline_meter_decay_v1',
+  meterSource: 'flatline_meter_source_v1',
   magneticSnap: 'flatline_magnetic_snap_v1',
   magneticFollow: 'flatline_magnetic_follow_v1',
   ecoMode: 'flatline_eco_mode_v1',
@@ -358,7 +374,9 @@ const PREFS = {
   translationMode: 'flatline_translation_mode_v1', deltaTargetMode: 'flatline_delta_target_v1',
   meteringPreset: 'flatline_metering_preset_v1',
   gonioAgc: 'flatline_strip_gonio_agc_v1', gonioGain: 'flatline_strip_gonio_gain_v1',
-  gonioMode: 'flatline_strip_gonio_mode_v1', panHold: 'flatline_strip_pan_hold_v1',
+  gonioMode: 'flatline_strip_gonio_mode_v1', gonioGran: 'flatline_gonio_gran_v1',
+  gonioPersist: 'flatline_gonio_persist_v1', gonioPolar360: 'flatline_gonio_polar360_v1',
+  gonioContours: 'flatline_gonio_contours_v1', panHold: 'flatline_strip_pan_hold_v1',
   phaseMode: 'flatline_phase_mode', fftOn: 'flatline_fft_on',
   fftPeakHold: 'flatline_fft_peak_hold', fftSpeed: 'flatline_fft_speed',
   fftPeakMode: 'flatline_fft_peak_mode', session: 'flatline_session_v1',
@@ -416,8 +434,10 @@ const state = {
   notchSpaceMode: lsGet(PREFS.notchSpaceMode, 'flatline_only'),
   meteringSplit: lsJson(PREFS.meteringSplit, { col: 54, row: 58 }),
   bentoWeights: lsJson(PREFS.bentoWeights, {}),
+  bentoRows: lsJson(PREFS.bentoRows, null),
   customPresets: (() => { try { const a = JSON.parse(localStorage.getItem(PREFS.customPresets) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } })(),
   meterDecay: lsGet(PREFS.meterDecay, 'normal'),
+  meterSource: lsGet(PREFS.meterSource, 'post') === 'pre' ? 'pre' : 'post',
   magneticSnap: lsBool(PREFS.magneticSnap, true),
   magneticFollow: lsBool(PREFS.magneticFollow, true),
   ecoMode: lsBool(PREFS.ecoMode, false),
@@ -437,7 +457,11 @@ const state = {
   meteringPreset: lsGet(PREFS.meteringPreset, 'strip'),
   stripGonioAutoGain: lsBool(PREFS.gonioAgc, true),
   stripGonioGainDb: lsNum(PREFS.gonioGain, 0),
-  stripGonioMode: lsGet(PREFS.gonioMode, 'classic'),
+  stripGonioMode: normalizeGonioMode(lsGet(PREFS.gonioMode, 'crt')),
+  stripGonioGran: lsGet(PREFS.gonioGran, 'ultra'),
+  stripGonioPersist: lsNum(PREFS.gonioPersist, 68),
+  stripGonioPolar360: lsBool(PREFS.gonioPolar360, false),
+  stripGonioContours: lsBool(PREFS.gonioContours, true),
   stripPanHold: lsBool(PREFS.panHold, true),
   xrunOffset: 0, quickHeadphones: [], engineMode: 'standalone',
   sourceProfile: null, sourceFilters: [], simProfile: null, simFilters: [],
@@ -807,10 +831,28 @@ function syncStripInlineChips() {
   $('strip-radar-mono-btn')?.classList.toggle('active', !!state.monoCheck);
   document.querySelectorAll('.strip-trans-btn').forEach((b) => b.classList.toggle('active', b.dataset.trans === state.translationMode));
   if ($('strip-gonio-agc-chip')) {
-    $('strip-gonio-agc-chip').classList.toggle('active', state.stripGonioAutoGain);
-    $('strip-gonio-agc-chip').textContent = state.stripGonioAutoGain ? 'AGC' : `${state.stripGonioGainDb >= 0 ? '+' : ''}${state.stripGonioGainDb}dB`;
+    const isRaw = state.meterSource === 'pre';
+    $('strip-gonio-agc-chip').classList.toggle('active', !isRaw && state.stripGonioAutoGain);
+    $('strip-gonio-agc-chip').textContent = isRaw ? 'RAW' : state.stripGonioAutoGain ? 'Fit' : `${state.stripGonioGainDb >= 0 ? '+' : ''}${state.stripGonioGainDb}dB`;
   }
   setTxt('strip-gonio-mode-chip', (GONIOMETER_MODES.find((x) => x.id === state.stripGonioMode) || GONIOMETER_MODES[0]).short);
+  setTxt('strip-gonio-gran-chip', (GONIO_GRAN_PRESETS.find((x) => x.id === state.stripGonioGran) || GONIO_GRAN_PRESETS[0]).short);
+  if ($('strip-gonio-opt-chip')) {
+    const showOpt = state.stripGonioMode === 'polar' || state.stripGonioMode === 'topo';
+    $('strip-gonio-opt-chip').classList.toggle('hidden', !showOpt);
+    if (state.stripGonioMode === 'polar') {
+      $('strip-gonio-opt-chip').textContent = state.stripGonioPolar360 ? '360°' : '180°';
+      $('strip-gonio-opt-chip').classList.toggle('active', !!state.stripGonioPolar360);
+    } else if (state.stripGonioMode === 'topo') {
+      $('strip-gonio-opt-chip').textContent = state.stripGonioContours ? 'Iso' : 'Flat';
+      $('strip-gonio-opt-chip').classList.toggle('active', !!state.stripGonioContours);
+    }
+  }
+  if ($('strip-meter-src-btn')) {
+    const isRaw = state.meterSource === 'pre';
+    $('strip-meter-src-btn').textContent = isRaw ? 'RAW' : 'POST';
+    $('strip-meter-src-btn').classList.toggle('is-raw', isRaw);
+  }
   if ($('strip-wf-shape-sel')) $('strip-wf-shape-sel').value = state.wfShape;
   $('strip-pan-hold-chip')?.classList.toggle('active', state.stripPanHold);
   if ($('strip-wf-trim-val')) {
@@ -1116,14 +1158,23 @@ function applyStripModuleOrder() {
   scroller.querySelectorAll('.strip-mod').forEach((el) => map.set(el.dataset.stripMod, el));
   order.forEach((id) => { const el = map.get(id); if (el) scroller.appendChild(el); });
 }
+function applyMeterSource(src, announce = false) {
+  const next = src === 'pre' ? 'pre' : 'post';
+  state.meterSource = next;
+  localStorage.setItem(PREFS.meterSource, next);
+  stripGonioCanvas?.reset?.();
+  syncStripInlineChips();
+  syncDspAll();
+  if (announce) showToast(next === 'pre' ? 'Meter Source: RAW IN (Zero Normalization · 1:1 Source)' : 'Meter Source: POST CAL (Calibrated Output)');
+}
+
 function resetStripModuleOrder() {
   state.stripModuleOrder = [];
+  state.bentoRows = null;
   localStorage.removeItem(PREFS.stripOrder);
-  const scroller = $('strip-modules-scroll');
-  if (scroller) {
-    STRIP_MODULE_DEFS.forEach((m) => { const el = scroller.querySelector(`.strip-mod[data-strip-mod="${m.id}"]`); if (el) scroller.appendChild(el); });
-  }
-  showToast('Strip module order reset');
+  localStorage.removeItem(PREFS.bentoRows);
+  applyStripModulesLayout(false, false);
+  showToast('Strip module order & rows reset');
 }
 function toggleMonoCheck() {
   state.monoCheck = !state.monoCheck;
@@ -1307,6 +1358,10 @@ function applyMeteringPreset(presetId, announce = true) {
   }
   state.bentoWeights = (preset.bentoWeights && typeof preset.bentoWeights === 'object') ? { ...preset.bentoWeights } : {};
   localStorage.setItem(PREFS.bentoWeights, JSON.stringify(state.bentoWeights));
+  state.bentoRows = (preset.bentoRows && Array.isArray(preset.bentoRows.top) && Array.isArray(preset.bentoRows.bot))
+    ? { top: [...preset.bentoRows.top], bot: [...preset.bentoRows.bot] } : null;
+  if (state.bentoRows) localStorage.setItem(PREFS.bentoRows, JSON.stringify(state.bentoRows));
+  else localStorage.removeItem(PREFS.bentoRows);
   renderPresetSelectorOptions();
   applyStripModulesLayout(true, true, preset.width || null);
   syncStripInlineChips();
@@ -1448,6 +1503,13 @@ function layoutWorkstationBento(scroller, modMap) {
   let topIds = [], botIds = [];
   if (visibleIds.length <= 1) {
     topIds = visibleIds;
+  } else if (state.bentoRows && Array.isArray(state.bentoRows.top) && Array.isArray(state.bentoRows.bot)) {
+    const visSet = new Set(visibleIds);
+    topIds = state.bentoRows.top.filter((id) => visSet.has(id));
+    botIds = state.bentoRows.bot.filter((id) => visSet.has(id) && !topIds.includes(id));
+    const placed = new Set([...topIds, ...botIds]);
+    visibleIds.filter((id) => !placed.has(id)).forEach((id) => (BENTO_TOP_PRIORITY.has(id) ? topIds : botIds).push(id));
+    if (!topIds.length && botIds.length > 1) topIds.push(botIds.shift());
   } else {
     const visualIds = visibleIds.filter((id) => BENTO_TOP_PRIORITY.has(id));
     const utilIds = visibleIds.filter((id) => !BENTO_TOP_PRIORITY.has(id));
@@ -1609,11 +1671,20 @@ function buildCustomStripMenuPayload() {
         rad('normal', 'Normal (Studio)', state.stripRtaSpeed, 'rta_sp', 'rta_speed'),
         rad('slow', 'Slow (Averaged)', state.stripRtaSpeed, 'rta_sp', 'rta_speed'),
       ] },
-      { id: 'gonio_opts', label: 'Goniometer Mode', kind: 'gonio_mode', items: [
-        { header: 'Stereo Goniometer Mode (5 Views)' }, ...GONIOMETER_MODES.map((g) => rad(g.id, g.name, state.stripGonioMode, 'gmod', 'gonio_mode')),
+      { id: 'gonio_opts', label: 'Goniometer HD', kind: 'gonio_mode', items: [
+        { header: 'HD Stereo Goniometer (5 Modes)' }, ...GONIOMETER_MODES.map((g) => rad(g.id, g.name, state.stripGonioMode, 'gmod', 'gonio_mode')),
+        { sep: true }, { header: 'Detail (Fine ↔ Coarse)' },
+        ...GONIO_GRAN_PRESETS.map((g) => rad(g.id, g.label, state.stripGonioGran, 'ggran', 'gonio_gran')),
+        { sep: true }, { header: 'Persistence & View Options' },
+        { slider: true, label: 'Trail', unit: '%', min: 5, max: 95, step: 1, value: state.stripGonioPersist, kind: 'gonio_persist' },
+        { id: 'toggle', title: 'Polar 360° Full Phase', checked: !!state.stripGonioPolar360, toggle: true, kind: 'gonio_polar360' },
+        { id: 'toggle', title: 'Topo Iso-Contour Lines', checked: !!state.stripGonioContours, toggle: true, kind: 'gonio_contours' },
       ] },
       { id: 'lufs_base', label: 'Output Metering', kind: 'lufs_baseline', items: [
-        { header: 'Output Meter Mode' },
+        { header: 'Meter Source Tap (All 17 Modules)' },
+        rad('post', 'POST CAL (After Calibration & EQ)', state.meterSource, 'msrc', 'meter_source'),
+        rad('pre', 'RAW IN (Pure 1:1 Source · No Norm)', state.meterSource, 'msrc', 'meter_source'),
+        { sep: true }, { header: 'Output Meter Mode' },
         rad('vu_tp', 'Stereo Analog VU (Toggle Below)', state.meterMode, 'mm', 'meter_mode'),
         rad('true_peak', 'Vertical 4× True Peak (dBTP)', state.meterMode, 'mm', 'meter_mode'),
         rad('lufs', 'Vertical EBU R128 LUFS', state.meterMode, 'mm', 'meter_mode'),
@@ -1678,7 +1749,11 @@ function showWebTwoPaneMenu(payload, anchorEl) {
   };
   render();
   const rect = anchorEl?.getBoundingClientRect();
-  if (rect) { pop.style.left = `${Math.max(8, Math.min(window.innerWidth - 426, rect.right - 418))}px`; pop.style.top = `${Math.max(8, Math.min(window.innerHeight - 240, rect.bottom + 6))}px`; }
+  if (rect) {
+    const maxW = Math.min(426, window.innerWidth - 16);
+    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - maxW - 8, rect.right - maxW))}px`;
+    pop.style.top = `${Math.max(8, Math.min(window.innerHeight - 280, rect.bottom + 6))}px`;
+  }
 }
 
 const openStripModulesMenu = (anchorEl) => {
@@ -1692,8 +1767,8 @@ function openStripProfileMenu(anchorEl) {
   if (state.presets.length) state.presets.forEach((p) => items.push({ id: `preset:${p.id}`, title: p.name, subtitle: p.source_name || '', checked: p.id === state.activePresetId }));
   else items.push({ id: '_no_p', title: 'No saved presets yet', disabled: true });
   items.push({ separator: true }, { id: '_hdr_h', title: 'Quick Headphones', disabled: true });
-  state.quickHeadphones.slice(0, 10).forEach((hp) => items.push({ id: `source:${hp.id}`, title: hp.name, subtitle: `${hp.source || 'AutoEq'} · ${hp.form || ''}`, checked: state.sourceProfile?.id === hp.id }));
-  items.push({ separator: true }, { id: 'action:open_library', title: 'Open Full 8,850+ Library…', subtitle: 'Expand window & search all AutoEq models' });
+  state.quickHeadphones.slice(0, 10).forEach((hp) => items.push({ id: `source:${hp.id}`, title: hp.name, subtitle: `${hp.source_desc || hp.source || 'OPRA'} · ${hp.form || ''}`, checked: state.sourceProfile?.id === hp.id }));
+  items.push({ separator: true }, { id: 'action:open_library', title: 'Open Full 12,500+ OPRA Library…', subtitle: 'Expand window & search all OPRA models' });
   showStripMenu('profile', items, anchorEl);
 }
 
@@ -1706,7 +1781,12 @@ const STRIP_POPUP_HANDLERS = {
   meter_mode: (id) => applyMeterMode(id, true),
   rta_style: (id) => { state.stripRtaStyle = id; localStorage.setItem(PREFS.rtaStyle, id); if ($('settings-fft-style')) $('settings-fft-style').value = id; syncStripInlineChips(); showToast(`FFT Style: ${id}`); },
   rta_speed: (id) => { state.stripRtaSpeed = id; localStorage.setItem(PREFS.rtaSpeed, id); syncStripInlineChips(); showToast(`FFT History Speed: ${id}`); },
-  gonio_mode: (id) => { state.stripGonioMode = id; localStorage.setItem(PREFS.gonioMode, id); syncStripInlineChips(); showToast(`Goniometer: ${GONIOMETER_MODES.find((g) => g.id === id)?.name || id}`); },
+  gonio_mode: (id) => { state.stripGonioMode = normalizeGonioMode(id); localStorage.setItem(PREFS.gonioMode, state.stripGonioMode); stripGonioCanvas?.reset?.(); syncStripInlineChips(); showToast(`Goniometer: ${GONIOMETER_MODES.find((g) => g.id === state.stripGonioMode)?.name || id}`); },
+  gonio_gran: (id) => { state.stripGonioGran = id; localStorage.setItem(PREFS.gonioGran, id); syncStripInlineChips(); showToast(`Goniometer Detail: ${GONIO_GRAN_PRESETS.find((g) => g.id === id)?.label || id}`); },
+  gonio_persist: (id) => { state.stripGonioPersist = Number(id); localStorage.setItem(PREFS.gonioPersist, String(state.stripGonioPersist)); },
+  gonio_polar360: () => { state.stripGonioPolar360 = !state.stripGonioPolar360; localStorage.setItem(PREFS.gonioPolar360, String(state.stripGonioPolar360)); stripGonioCanvas?.reset?.(); syncStripInlineChips(); },
+  gonio_contours: () => { state.stripGonioContours = !state.stripGonioContours; localStorage.setItem(PREFS.gonioContours, String(state.stripGonioContours)); syncStripInlineChips(); },
+  meter_source: (id) => applyMeterSource(id, true),
   tray_phase: (id) => applyPhaseMode(id, true),
   wf_shape: (id) => applyWaveformSettings({ shape: id }, true),
   wf_channels: (id) => applyWaveformSettings({ channels: id }, true),
@@ -1953,7 +2033,7 @@ const buildDspPayload = () => ({
   target_mode: state.targetMode, dry_wet: state.dryWet / 100, calibration_enabled: state.calibrationEnabled,
   custom_eq_enabled: state.customEqEnabled, master_bypass: state.masterBypass, safe_headroom: state.safeHeadroom,
   loudness_mode: state.loudnessMode, phase_mode: state.phaseMode, output_gain_db: state.outputGainDb,
-  mono_check: !!state.monoCheck,
+  mono_check: !!state.monoCheck, meter_source: state.meterSource === 'pre' ? 'pre' : 'post',
 });
 
 function saveSessionState() {
@@ -2038,6 +2118,7 @@ function syncDspAll() {
     broadcastSync({
       type: 'dsp_sync', masterBypass: state.masterBypass, dryWet: state.dryWet, outputGainDb: state.outputGainDb,
       phaseMode: state.phaseMode, loudnessMode: state.loudnessMode, targetMode: state.targetMode,
+      meterSource: state.meterSource,
       sourceId: state.sourceProfile?.id || null, simId: state.simProfile?.id || null,
     });
   }
@@ -2059,7 +2140,7 @@ async function searchAutoEq(query, form, containerId, mode) {
     const selCls = mode === 'source' ? 'selected' : 'selected-sim';
     const formLbl = { 'over-ear': 'Over-Ear', 'in-ear': 'In-Ear', earbud: 'Earbud' };
     if (mode === 'source' && !query && form === 'all') state.quickHeadphones = data.items.slice(0, 12);
-    container.innerHTML = data.items.map((item) => `<button class="hp-card ${item.id === activeId ? selCls : ''}" data-id="${item.id}"><div class="hp-card-top"><span class="hp-name">${item.name}</span>${item.cached ? '<span class="cached-dot"></span>' : ''}</div><div class="hp-meta"><span>${item.source} · ${formLbl[item.form] || item.form}</span></div></button>`).join('');
+    container.innerHTML = data.items.map((item) => `<button class="hp-card ${item.id === activeId ? selCls : ''}" data-id="${item.id}"><div class="hp-card-top"><span class="hp-name">${item.name}</span>${item.cached ? '<span class="cached-dot"></span>' : ''}</div><div class="hp-meta"><span>${item.source_desc || item.source} · ${formLbl[item.form] || item.form}</span></div></button>`).join('');
     container.querySelectorAll('.hp-card').forEach((btn) => btn.addEventListener('click', () => (mode === 'source' ? selectSourceProfile(btn.dataset.id) : selectSimProfile(btn.dataset.id))));
   } catch (err) {
     container.innerHTML = `<div class="pane-hint" style="padding:12px;color:var(--color-danger);">Search failed: ${err.message}</div>`;
@@ -2099,7 +2180,7 @@ function updateHeaderAndChain() {
     if ($('chain-target')) $('chain-target').textContent = state.simProfile ? `Sim: ${state.simProfile.name}` : 'Pick Target HP';
     if ($('chain-target-dot')) $('chain-target-dot').style.background = 'var(--color-sim)';
     if ($('stage-title')) $('stage-title').textContent = state.simProfile ? `${srcName} → ${state.simProfile.name}` : srcName;
-    if ($('stage-subtitle')) $('stage-subtitle').textContent = 'Headphone Simulation · AutoEq 10-Band Inverse + Target Imprint';
+    if ($('stage-subtitle')) $('stage-subtitle').textContent = 'Headphone Simulation · OPRA Inverse + Target Imprint';
   } else {
     if ($('chain-target')) $('chain-target').textContent = TARGET_NAMES[state.targetMode] || 'Flat (0 dB)';
     if ($('chain-target-dot')) $('chain-target-dot').style.background = 'var(--accent)';
@@ -2488,8 +2569,11 @@ function bindAllEvents() {
     ['strip-spec-link-chip', () => { state.stripSpecLinkWf = !state.stripSpecLinkWf; localStorage.setItem(PREFS.specLinkWf, String(state.stripSpecLinkWf)); syncStripInlineChips(); showToast(state.stripSpecLinkWf ? 'Spectrogram speed linked to Waveform' : 'Spectrogram speed detached'); }],
     ['strip-spec-color-chip', () => { const o = ['thermal', 'spectral_pro', 'greyscale']; setModuleColorMode('spectrogram', o[(o.indexOf(state.stripModuleColors?.spectrogram || 'thermal') + 1) % 3], true); syncStripInlineChips(); }],
     ['strip-radar-mono-btn', () => { toggleMonoCheck(); syncStripInlineChips(); }],
-    ['strip-gonio-mode-chip', () => { const n = GONIOMETER_MODES[(GONIOMETER_MODES.findIndex((g) => g.id === state.stripGonioMode) + 1) % GONIOMETER_MODES.length]; state.stripGonioMode = n.id; localStorage.setItem(PREFS.gonioMode, n.id); syncStripInlineChips(); showToast(`Goniometer: ${n.name}`); }],
-    ['strip-gonio-agc-chip', () => { state.stripGonioAutoGain = !state.stripGonioAutoGain; localStorage.setItem(PREFS.gonioAgc, String(state.stripGonioAutoGain)); syncStripInlineChips(); showToast(state.stripGonioAutoGain ? 'Goniometer: LUFS Auto-Gain ON' : `Goniometer: Fixed (${state.stripGonioGainDb >= 0 ? '+' : ''}${state.stripGonioGainDb} dB)`); }],
+    ['strip-gonio-mode-chip', () => { const n = GONIOMETER_MODES[(GONIOMETER_MODES.findIndex((g) => g.id === state.stripGonioMode) + 1) % GONIOMETER_MODES.length]; state.stripGonioMode = n.id; localStorage.setItem(PREFS.gonioMode, n.id); stripGonioCanvas?.reset?.(); syncStripInlineChips(); showToast(`Goniometer: ${n.name}`); }],
+    ['strip-gonio-gran-chip', () => { const idx = GONIO_GRAN_PRESETS.findIndex((g) => g.id === state.stripGonioGran); const n = GONIO_GRAN_PRESETS[(idx + 1) % GONIO_GRAN_PRESETS.length]; state.stripGonioGran = n.id; localStorage.setItem(PREFS.gonioGran, n.id); syncStripInlineChips(); showToast(`Goniometer Detail: ${n.label}`); }],
+    ['strip-gonio-opt-chip', () => { if (state.stripGonioMode === 'polar') { state.stripGonioPolar360 = !state.stripGonioPolar360; localStorage.setItem(PREFS.gonioPolar360, String(state.stripGonioPolar360)); stripGonioCanvas?.reset?.(); } else if (state.stripGonioMode === 'topo') { state.stripGonioContours = !state.stripGonioContours; localStorage.setItem(PREFS.gonioContours, String(state.stripGonioContours)); } syncStripInlineChips(); }],
+    ['strip-gonio-agc-chip', () => { if (state.meterSource === 'pre') { showToast('RAW IN active — locked to pure 1:1 (zero norm)'); return; } state.stripGonioAutoGain = !state.stripGonioAutoGain; localStorage.setItem(PREFS.gonioAgc, String(state.stripGonioAutoGain)); syncStripInlineChips(); showToast(state.stripGonioAutoGain ? 'Goniometer: Linear Auto-Fit ON' : `Goniometer: Fixed (${state.stripGonioGainDb >= 0 ? '+' : ''}${state.stripGonioGainDb} dB)`); }],
+    ['strip-meter-src-btn', () => applyMeterSource(state.meterSource === 'pre' ? 'post' : 'pre', true)],
     ['strip-pan-hold-chip', () => { state.stripPanHold = !state.stripPanHold; localStorage.setItem(PREFS.panHold, String(state.stripPanHold)); syncStripInlineChips(); showToast(`Stereo Pan Drift Hold ${state.stripPanHold ? 'ON' : 'OFF'}`); }],
     ['strip-wf-trim-dec', () => applyWaveformSettings({ trimDb: state.wfTrimDb - 1 }, false)],
     ['strip-wf-trim-inc', () => applyWaveformSettings({ trimDb: state.wfTrimDb + 1 }, false)],
@@ -2517,7 +2601,7 @@ function bindAllEvents() {
     }
   }, { passive: false });
 
-  // Protected drag-to-reorder exclusively via .strip-drag-grip (prevents accidental moves)
+  // Protected 2D drag-to-reorder exclusively via .strip-drag-grip (Left / Right / Up / Down, zero DOMException)
   stripScroller?.addEventListener('pointerdown', (e) => {
     const grip = e.target.closest?.('.strip-drag-grip'); if (!grip) return;
     e.preventDefault(); e.stopPropagation();
@@ -2525,36 +2609,79 @@ function bindAllEvents() {
     const srcId = srcEl.dataset.stripMod;
     srcEl.classList.add('is-dragging');
     grip.setPointerCapture?.(e.pointerId);
-    let targetEl = null, insertBefore = true;
-    const clearMarks = () => stripScroller.querySelectorAll('.strip-mod').forEach((el) => el.classList.remove('drag-over-left', 'drag-over-right'));
+    let targetEl = null, dropZone = 'left';
+    const clearMarks = () => stripScroller.querySelectorAll('.strip-mod').forEach((el) => el.classList.remove('drag-over-left', 'drag-over-right', 'drag-over-top', 'drag-over-bottom'));
     const onMove = (ev) => {
       clearMarks();
+      const ws = isWorkstationMode();
       const hit = Array.from(stripScroller.querySelectorAll('.strip-mod:not(.hidden)')).find((el) => {
         if (el === srcEl) return false;
         const r = el.getBoundingClientRect();
-        return ev.clientX >= r.left && ev.clientX <= r.right;
+        return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
       });
       if (!hit) { targetEl = null; return; }
       const r = hit.getBoundingClientRect();
-      insertBefore = ev.clientX < r.left + r.width * 0.5;
       targetEl = hit;
-      hit.classList.add(insertBefore ? 'drag-over-left' : 'drag-over-right');
+      if (ws) {
+        const dx = (ev.clientX - r.left) / Math.max(1, r.width);
+        const dy = (ev.clientY - r.top) / Math.max(1, r.height);
+        if (dy < 0.24) dropZone = 'top';
+        else if (dy > 0.76) dropZone = 'bottom';
+        else dropZone = dx < 0.5 ? 'left' : 'right';
+      } else {
+        dropZone = ev.clientX < r.left + r.width * 0.5 ? 'left' : 'right';
+      }
+      hit.classList.add(`drag-over-${dropZone}`);
     };
-    const onUp = () => {
+    const cleanup = () => {
       srcEl.classList.remove('is-dragging');
       clearMarks();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      if (targetEl && targetEl !== srcEl) {
-        scrollerInsert(stripScroller, srcEl, targetEl, insertBefore);
+      window.removeEventListener('pointercancel', cleanup);
+    };
+    const onUp = () => {
+      const dst = targetEl, zone = dropZone;
+      cleanup();
+      if (!dst || dst === srcEl || !dst.parentElement) return;
+      if (isWorkstationMode()) {
+        const tRowEl = stripScroller.querySelector(':scope > .strip-bento-row.is-top');
+        const bRowEl = stripScroller.querySelector(':scope > .strip-bento-row.is-bot');
+        let topIds = Array.from(tRowEl?.querySelectorAll(':scope > .strip-mod:not(.hidden)') || []).map((el) => el.dataset.stripMod).filter((id) => id !== srcId);
+        let botIds = Array.from(bRowEl?.querySelectorAll(':scope > .strip-mod:not(.hidden)') || []).map((el) => el.dataset.stripMod).filter((id) => id !== srcId);
+        const dstId = dst.dataset.stripMod;
+        if (zone === 'top') {
+          if (botIds.includes(dstId)) { const i = botIds.indexOf(dstId); botIds.splice(i, 0, srcId); }
+          else topIds.push(srcId);
+          // Explicit upward pull into top row if dragged onto top edge of bottom row
+          if (dst.parentElement === bRowEl) {
+            botIds = botIds.filter((id) => id !== srcId);
+            if (!topIds.includes(srcId)) topIds.push(srcId);
+          }
+        } else if (zone === 'bottom') {
+          topIds = topIds.filter((id) => id !== srcId);
+          if (!botIds.includes(srcId)) botIds.push(srcId);
+        } else {
+          const arr = dst.parentElement === bRowEl ? botIds : topIds;
+          const idx = arr.indexOf(dstId);
+          arr.splice(idx < 0 ? arr.length : (zone === 'left' ? idx : idx + 1), 0, srcId);
+        }
+        if (!topIds.length && botIds.length) topIds.push(botIds.shift());
+        state.bentoRows = { top: topIds, bot: botIds };
+        state.stripModuleOrder = [...topIds, ...botIds, ...getOrderedModIds().filter((id) => !topIds.includes(id) && !botIds.includes(id))];
+        localStorage.setItem(PREFS.bentoRows, JSON.stringify(state.bentoRows));
+        localStorage.setItem(PREFS.stripOrder, JSON.stringify(state.stripModuleOrder));
+        applyStripModulesLayout(false, false);
+      } else {
+        dst.parentElement.insertBefore(srcEl, zone === 'left' ? dst : dst.nextSibling);
         state.stripModuleOrder = Array.from(stripScroller.querySelectorAll('.strip-mod')).map((el) => el.dataset.stripMod);
         localStorage.setItem(PREFS.stripOrder, JSON.stringify(state.stripModuleOrder));
-        showToast(`Moved ${srcId.toUpperCase()} module`);
       }
+      showToast(`Moved ${srcId.toUpperCase()} module`);
     };
-    const scrollerInsert = (parent, node, ref, before) => before ? parent.insertBefore(node, ref) : parent.insertBefore(node, ref.nextSibling);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', cleanup);
   });
 
   on('strip-spectrogram-canvas', 'wheel', (e) => {
@@ -2783,6 +2910,7 @@ function bindAllEvents() {
       modules: { ...state.stripModules }, order: getOrderedModIds(),
       split: { col: Number(state.meteringSplit.col) || 54, row: Number(state.meteringSplit.row) || 58 },
       bentoWeights: { ...(state.bentoWeights || {}) },
+      bentoRows: state.bentoRows ? { top: [...state.bentoRows.top], bot: [...state.bentoRows.bot] } : null,
     });
     localStorage.setItem(PREFS.customPresets, JSON.stringify(state.customPresets));
     state.meteringPreset = id;
@@ -3181,6 +3309,19 @@ function bindAllEvents() {
   bindAutoEqSearch('source-search', 'source-form-pills', 'source-list', 'sourceFormFilter', 'source');
   bindAutoEqSearch('sim-search', 'sim-form-pills', 'sim-list', 'simFormFilter', 'sim');
   $('target-mode-grid')?.querySelectorAll('.target-mode-btn').forEach((b) => b.addEventListener('click', () => setTargetMode(b.dataset.target)));
+  on('sync-opra-btn', 'click', async () => {
+    const btn = $('sync-opra-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Syncing…'; }
+    try {
+      const res = await apiPost('/api/opra/sync', {});
+      await Promise.all([
+        searchAutoEq($('source-search')?.value || '', state.sourceFormFilter, 'source-list', 'source'),
+        searchAutoEq($('sim-search')?.value || '', state.simFormFilter, 'sim-list', 'sim'),
+      ]);
+      showToast(`OPRA synced: ${Number(res.count || 0).toLocaleString()} profiles ready`);
+    } catch (err) { showToast(`OPRA sync failed: ${err.message}`); }
+    finally { if (btn) { btn.disabled = false; btn.textContent = 'Sync OPRA'; } }
+  });
   on('import-profile-btn', 'click', () => $('import-profile-input')?.click());
   on('import-profile-input', 'change', async (e) => {
     const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
@@ -3442,18 +3583,21 @@ function updateClipBadge(overDb) {
 
 function renderSharedMeter(mod, target, m, telem, bandEnergies, wfChannels) {
   if (!target) return;
+  const rawNoNorm = state.meterSource === 'pre';
+  const effBe = rawNoNorm ? computeBandEnergiesFromRta(m.rta, true) : bandEnergies;
   if (mod === 'waveform') {
     _wfInput.outL = m.outL; _wfInput.outR = m.outR; _wfInput.rmsL = m.rmsL; _wfInput.rmsR = m.rmsR;
     _wfInput.corr = m.corr; _wfInput.isClip = m.clipOver > 0.05 || m.maxTp > -0.1; _wfInput.wfSlices = m.wfSlices; _wfInput.seq = m.seq;
     _wfOpts.channels = wfChannels; _wfOpts.zoomSec = state.wfZoomSec; _wfOpts.trimDb = state.wfTrimDb; _wfOpts.shape = state.wfShape;
     _wfOpts.midPop = state.wfMidPop; _wfOpts.pastelLum = state.wfPastelLum; _wfOpts.contrast = state.wfContrast; _wfOpts.rtaBins = m.rta;
-    target.render(_wfInput, m.active, getModulePalette('waveform'), bandEnergies, _wfOpts);
+    _wfOpts.rawNoNorm = rawNoNorm;
+    target.render(_wfInput, m.active, getModulePalette('waveform'), effBe, _wfOpts);
   } else if (mod === 'rta') target.render(m.rta, m.active, getModulePalette('rta'), state.stripRtaSpeed, state.stripRtaStyle);
   else if (mod === 'spectrogram') {
     _specOpts.floorDb = state.stripSpecFloorDb; _specOpts.seq = m.seq; _specOpts.style = state.stripSpecStyle;
     _specOpts.linkWfSpeed = state.stripSpecLinkWf; _specOpts.wfZoomSec = state.wfZoomSec; _specOpts.speed = state.stripSpecSpeed;
     target.render(m.rta, m.active, getModulePalette('spectrogram'), _specOpts);
-  } else if (mod === 'vu') target.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline, state.meterDecay);
+  } else if (mod === 'vu') target.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline, state.meterDecay, rawNoNorm);
   else if (mod === 'eq') {
     for (const k in _eqTelem) delete _eqTelem[k];
     if (telem) Object.assign(_eqTelem, telem);
@@ -3462,7 +3606,10 @@ function renderSharedMeter(mod, target, m, telem, bandEnergies, wfChannels) {
   } else if (mod === 'goniometer') {
     _gonioOpts.autoGain = state.stripGonioAutoGain; _gonioOpts.gainDb = state.stripGonioGainDb;
     _gonioOpts.lufsBaseline = state.lufsBaseline; _gonioOpts.mode = state.stripGonioMode; _gonioOpts.seq = m.seq;
-    target.render(m.vec, m.corr, m.active, getModulePalette('goniometer'), bandEnergies, _gonioOpts);
+    _gonioOpts.gran = state.stripGonioGran; _gonioOpts.persist = state.stripGonioPersist;
+    _gonioOpts.polarFull360 = state.stripGonioPolar360; _gonioOpts.topoContours = state.stripGonioContours;
+    _gonioOpts.rawNoNorm = rawNoNorm; _gonioOpts.sampleRate = m.sampleRate || 48000;
+    target.render(m.vec, m.corr, m.active, getModulePalette('goniometer'), effBe, _gonioOpts);
   }
 }
 
@@ -3568,7 +3715,7 @@ function tickFrame(now = performance.now()) {
       stripHudCanvas?.render(load, hp);
     }
     if (state.stripModules.meter) {
-      if (state.meterMode === 'vu_tp' && stripVuCanvas) stripVuCanvas.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline, state.meterDecay);
+      if (state.meterMode === 'vu_tp' && stripVuCanvas) stripVuCanvas.render(m.vuL, m.vuR, getModulePalette('meter'), state.lufsBaseline, state.meterDecay, state.meterSource === 'pre');
       else if (stripVertMeterCanvas) {
         const isL = state.meterMode === 'lufs';
         stripVertMeterCanvas.render(isL ? m.lufs : m.tpL, isL ? m.lufs : m.tpR, state.meterMode, isL ? state.lufsBaseline : state.dbtpCeiling, getModulePalette('meter'), state.meterDecay);
@@ -3633,6 +3780,10 @@ async function init() {
     if (msg.phaseMode) state.phaseMode = msg.phaseMode;
     if (msg.loudnessMode) { state.loudnessMode = msg.loudnessMode; state.safeHeadroom = msg.loudnessMode !== 'manual'; }
     if (msg.targetMode) state.targetMode = msg.targetMode;
+    if (msg.meterSource === 'pre' || msg.meterSource === 'post') {
+      state.meterSource = msg.meterSource;
+      syncStripInlineChips();
+    }
     syncControlsToState(); syncStripUI();
     if (msg.sourceId && state.sourceProfile?.id !== msg.sourceId) selectSourceProfile(msg.sourceId, true);
     if (VIEW_MODE === 'main') { clearTimeout(dspSyncTimer); dspSyncTimer = setTimeout(() => apiPost('/api/dsp/update', buildDspPayload()).catch(() => {}), 25); }
@@ -3662,6 +3813,13 @@ async function init() {
       else if (ev.key === PREFS.tonalSlope || ev.key === PREFS.tonalSlopeVal) applyTonalSlope(lsBool(PREFS.tonalSlope, false), lsNum(PREFS.tonalSlopeVal, -4.5), false);
       else if (ev.key.startsWith('flatline_notch_')) applyNotchSettings({ enabled: lsBool(PREFS.notchEnabled, false), idleMode: lsGet(PREFS.notchIdle, 'ears'), rightIdle: lsGet(PREFS.notchRightIdle, 'status_dot'), trigger: lsGet(PREFS.notchTrigger, 'hover'), contentMode: lsGet(PREFS.notchContentMode, 'both'), spaceMode: lsGet(PREFS.notchSpaceMode, 'flatline_only'), module: lsGet(PREFS.notchMod, 'waveform'), idleWidth: lsNum(PREFS.notchIdleW, 348), expWidth: lsNum(PREFS.notchExpW, 484), expHeight: lsNum(PREFS.notchExpH, 208), replaceVolOsd: lsBool(PREFS.notchReplaceVolOsd, false) }, false, false);
       else if (ev.key === PREFS.meterDecay) applyMeterDecay(lsGet(PREFS.meterDecay, 'normal'), false);
+      else if (ev.key === PREFS.meterSource) applyMeterSource(lsGet(PREFS.meterSource, 'post'), false);
+      else if (ev.key === PREFS.gonioMode) { state.stripGonioMode = normalizeGonioMode(lsGet(PREFS.gonioMode, 'crt')); stripGonioCanvas?.reset?.(); syncStripInlineChips(); }
+      else if (ev.key === PREFS.gonioGran) { state.stripGonioGran = lsGet(PREFS.gonioGran, 'ultra'); syncStripInlineChips(); }
+      else if (ev.key === PREFS.gonioPersist) state.stripGonioPersist = lsNum(PREFS.gonioPersist, 68);
+      else if (ev.key === PREFS.gonioPolar360) { state.stripGonioPolar360 = lsBool(PREFS.gonioPolar360, false); stripGonioCanvas?.reset?.(); syncStripInlineChips(); }
+      else if (ev.key === PREFS.gonioContours) { state.stripGonioContours = lsBool(PREFS.gonioContours, true); syncStripInlineChips(); }
+      else if (ev.key === PREFS.bentoRows) { state.bentoRows = lsJson(PREFS.bentoRows, null); applyStripModulesLayout(false, false); }
       else if (ev.key === PREFS.meteringSplit) { state.meteringSplit = lsJson(PREFS.meteringSplit, { col: 54, row: 58 }); applyStripModulesLayout(false, false); }
       else if (ev.key === PREFS.bentoWeights) { state.bentoWeights = lsJson(PREFS.bentoWeights, {}); applyStripModulesLayout(false, false); }
       else if (ev.key === PREFS.customPresets) { try { const a = JSON.parse(localStorage.getItem(PREFS.customPresets) || '[]'); state.customPresets = Array.isArray(a) ? a : []; } catch { state.customPresets = []; } renderPresetSelectorOptions(); syncStripInlineChips(); }

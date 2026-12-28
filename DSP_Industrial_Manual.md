@@ -2,7 +2,7 @@
 
 > **Document Classification:** Technical Reference, System Architecture & Operator Manual  
 > **System Under Documentation:** FlatLine Pro (`com.flatlinereference.studio`)  
-> **Release Baseline:** `v1.3.21` (Full-Bleed Ghost Edge Controls, 4-Edge Zero-Lag Resizing & All-17-Module Proportion Polish)  
+> **Release Baseline:** `v1.4.0` (OPRA Open Database, Zero-Norm RAW IN Metering, HD 5-Mode Goniometer & Free 2D Reorder)  
 > **Effective Date:** 2026-12-26
 
 ---
@@ -31,8 +31,8 @@
 | **System Name** | FlatLine Pro |
 | **Bundle Identifier** | `com.flatlinereference.studio` |
 | **Package Identifier** | `com.flatlinereference.studio.pkg` |
-| **Software Version** | `1.3.21` (`CFBundleShortVersionString` / `CFBundleVersion`) |
-| **Source Commit / Tag** | `v1.3.21` |
+| **Software Version** | `1.4.0` (`CFBundleShortVersionString` / `CFBundleVersion`) |
+| **Source Commit / Tag** | `v1.4.0` |
 | **Target Platform** | macOS 14.2+ (`arm64-apple-macosx14.2`, Apple Silicon) + Chromium/WebKit Browser |
 | **Release Date** | 2026-12-26 |
 | **Repository** | `https://github.com/flatline-audio/flatline-reference` |

@@ -46,10 +46,23 @@ export const SPEC_VISUAL_STYLES = [
 ].map(([id, name]) => ({ id, name }));
 
 export const GONIOMETER_MODES = [
-  ['classic', 'Phos', '1. Classic Phosphor Lissajous'], ['rings3', '3-Bnd', '2. 3-Band Polar Rings (Sub / Mid / Air)'],
-  ['polar_fan', 'Fan', '3. Spectral Polar Fan'], ['half_radar', 'Radar', '4. Half-Circle Mastering Radar (180°)'],
-  ['heatmap', 'Heat', '5. Persistence Density Heatmap'],
+  ['crt', 'CRT', '1. CRT Phosphor Lissajous'],
+  ['nebula', 'Nebula', '2. Spectral Nebula Cloud'],
+  ['polar', 'Polar', '3. True Polar Vector Histogram'],
+  ['bands3', '3-Bnd', '4. 3-Band Crossover Stereo Field'],
+  ['topo', 'Topo', '5. Topographic Stereo Density Map'],
 ].map(([id, short, name]) => ({ id, short, name }));
+
+export const GONIO_GRAN_PRESETS = [
+  ['ultra', 'UF', 'Ultra-Fine'],
+  ['fine', 'F', 'Fine'],
+  ['balanced', 'B', 'Balanced'],
+  ['coarse', 'C', 'Coarse'],
+].map(([id, short, label]) => ({ id, short, label }));
+
+export function normalizeGonioMode(id) {
+  return ({ classic: 'crt', heatmap: 'nebula', polar_fan: 'polar', half_radar: 'polar', rings3: 'bands3' }[id]) || (GONIOMETER_MODES.some((m) => m.id === id) ? id : 'crt');
+}
 
 export const WAVEFORM_ZOOMS = [
   [2, '2 sec (Transient)'], [5, '5 sec (Standard)'], [15, '15 sec (Phrase)'],
@@ -91,20 +104,21 @@ function mixRgb(c1, c2, f) {
   return `rgb(${Math.round(c1[0] + (c2[0] - c1[0]) * k)}, ${Math.round(c1[1] + (c2[1] - c1[1]) * k)}, ${Math.round(c1[2] + (c2[2] - c1[2]) * k)})`;
 }
 
-export function compute5ZonesFromRta(rtaBins, midPop = 1.30, airPop = 1.15) {
+export function compute5ZonesFromRta(rtaBins, midPop = 1.30, airPop = 1.15, rawNoNorm = false) {
   if (!rtaBins || rtaBins.length < 32) return { sub: 0.2, lowMid: 0.2, mid: 0.2, high: 0.2, air: 0.2 };
   const s = [0, 0, 0, 0, 0], c = [0, 0, 0, 0, 0];
   for (let i = 0; i < 32; i++) {
     const db = isFinite(rtaBins[i]) ? rtaBins[i] : -90;
     const hz = Math.pow(10, RTA_LOG_MIN + ((RTA_LOG_MAX - RTA_LOG_MIN) * i) / 31);
-    const pwr = Math.pow(10, Math.max(-96, db) / 10) * (hz / 950);
+    const pwr = Math.pow(10, Math.max(-96, db) / 10) * (rawNoNorm ? 1.0 : (hz / 950));
     const z = hz < 160 ? 0 : hz < 550 ? 1 : hz < 2600 ? 2 : hz < 9000 ? 3 : 4;
     s[z] += pwr; c[z]++;
   }
+  const mp = rawNoNorm ? 1.0 : midPop, ap = rawNoNorm ? 1.0 : airPop;
   return {
     sub: Math.sqrt(s[0] / Math.max(1, c[0])), lowMid: Math.sqrt(s[1] / Math.max(1, c[1])),
-    mid: Math.sqrt(s[2] / Math.max(1, c[2])) * midPop, high: Math.sqrt(s[3] / Math.max(1, c[3])),
-    air: Math.sqrt(s[4] / Math.max(1, c[4])) * airPop,
+    mid: Math.sqrt(s[2] / Math.max(1, c[2])) * mp, high: Math.sqrt(s[3] / Math.max(1, c[3])),
+    air: Math.sqrt(s[4] / Math.max(1, c[4])) * ap,
   };
 }
 
@@ -116,16 +130,16 @@ export function flatlineProLuminousRGB(z, pastelLum = 0.24, contrast = 1.45) {
   return [r, g, b].map((ch) => Math.round(((ch / mx) * (1 - lift) + lift) * 255));
 }
 
-export function computeBandEnergiesFromRta(rtaBins) {
+export function computeBandEnergiesFromRta(rtaBins, rawNoNorm = false) {
   if (!rtaBins || rtaBins.length < 32) return { lowE: 0, midE: 0, highE: 0, centroid: 0.5, highFrac: 0 };
   let pL = 0, pM = 0, pH = 0;
   for (let i = 0; i < 32; i++) {
     const db = isFinite(rtaBins[i]) ? rtaBins[i] : -100;
     if (db <= -86) continue;
-    const w = RTA_LR4_WEIGHTS[i], pwr = Math.pow(10, db / 10) * w.pinkPowerGain;
+    const w = RTA_LR4_WEIGHTS[i], pwr = Math.pow(10, db / 10) * (rawNoNorm ? 1.0 : w.pinkPowerGain);
     pL += pwr * w.wLow; pM += pwr * w.wMid; pH += pwr * w.wHigh;
   }
-  const lowE = Math.sqrt(pL) * 1.15, midE = Math.sqrt(pM), highE = Math.sqrt(pH) * 0.92;
+  const lowE = Math.sqrt(pL) * (rawNoNorm ? 1.0 : 1.15), midE = Math.sqrt(pM), highE = Math.sqrt(pH) * (rawNoNorm ? 1.0 : 0.92);
   const sum = lowE + midE + highE + 1e-7;
   return { lowE, midE, highE, centroid: (lowE * 0.08 + midE * 0.5 + highE * 0.94) / sum, highFrac: clamp01(highE / sum) };
 }
@@ -319,56 +333,113 @@ export class RtaMeterCanvas extends BaseMeterCanvas {
 
 export class GoniometerCanvas extends BaseMeterCanvas {
   constructor(canvas) {
-    super(canvas, 52, 52);
-    this.trail = [];
-    this.heatPts = [];
-    this._heatHead = 0;
-    this._agcGain = 2.6;
+    super(canvas, 64, 64);
+    this._agcGain = 1.0;
     this._lastSeq = -1;
-    this._px = new Float32Array(256);
-    this._py = new Float32Array(256);
+    this._trailCv = document.createElement('canvas');
+    this._trailCtx = null;
+    this._trailW = 0;
+    this._trailH = 0;
+    this._polarBins = new Float32Array(144);
+    this._polarPeaks = new Float32Array(144);
+    this._polarCur = new Float32Array(144);
+    this._polarCnt = new Uint16Array(144);
+    this._topoGrid = null;
+    this._topoSize = 0;
+    this._topoCv = document.createElement('canvas');
+    this._topoCtx = null;
+    this._topoImg = null;
+    // Preallocated 3-band crossover & slew scratch buffers (zero per-frame GC)
+    this._lowL = new Float32Array(256); this._lowR = new Float32Array(256);
+    this._midL = new Float32Array(256); this._midR = new Float32Array(256);
+    this._hiL = new Float32Array(256); this._hiR = new Float32Array(256);
+    this._deriv = new Float32Array(256);
+    this._lpL1 = 0; this._lpR1 = 0; this._lpL2 = 0; this._lpR2 = 0;
+    this._hpL1 = 0; this._hpR1 = 0;
+    this._lastTs = performance.now();
   }
-  _projX(l, r, sideSc, cx, rad) { return cx + Math.tanh((l - r) * 0.7071 * sideSc) * rad * 0.94; }
-  _projY(l, r, midSc, fold, cy, rad) {
-    const m = Math.tanh((l + r) * 0.7071 * midSc);
-    return cy - (fold ? Math.abs(m) : m) * rad * 0.94;
+  reset() {
+    if (this._trailCtx) {
+      this._trailCtx.save();
+      this._trailCtx.setTransform(1, 0, 0, 1, 0, 0);
+      this._trailCtx.clearRect(0, 0, this._trailCv.width, this._trailCv.height);
+      this._trailCtx.restore();
+    }
+    this._polarBins.fill(0); this._polarPeaks.fill(0);
+    if (this._topoGrid) this._topoGrid.fill(0);
+    this._agcGain = 1.0;
+    this._lpL1 = this._lpR1 = this._lpL2 = this._lpR2 = this._hpL1 = this._hpR1 = 0;
   }
+  _ensureTrail() {
+    const pw = this.canvas.width, ph = this.canvas.height;
+    if (this._trailW !== pw || this._trailH !== ph || !this._trailCtx) {
+      this._trailW = pw; this._trailH = ph;
+      this._trailCv.width = Math.max(1, pw); this._trailCv.height = Math.max(1, ph);
+      this._trailCtx = this._trailCv.getContext('2d');
+    }
+    this._trailCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    return this._trailCtx;
+  }
+  // Pure linear 1:1 M/S mapping (0 dBFS = full scope radius, ZERO Math.tanh distortion!)
+  _projX(l, r, gain, cx, rad) { return cx + Math.max(-1.04, Math.min(1.04, (l - r) * 0.7071 * gain)) * rad; }
+  _projY(l, r, gain, cy, rad) { return cy - Math.max(-1.04, Math.min(1.04, (l + r) * 0.7071 * gain)) * rad; }
+
   render(vecPairs, corr, active, pal, bandEnergies, opts = {}) {
     this._lastArgs = [vecPairs, corr, active, pal, bandEnergies, opts];
-    const p = pal.base, s = Math.min(this.width, this.height), cx = this.width * 0.5;
-    const mode = opts.mode || 'classic', isHalf = mode === 'half_radar';
-    const cy = isHalf ? this.height * 0.86 : this.height * 0.5;
-    const rad = isHalf ? Math.min(this.width * 0.48, this.height * 0.80) : s * 0.47;
-    const be = bandEnergies || { lowE: 0.3, midE: 0.3, highE: 0.3, centroid: 0.5 };
-    const autoGain = opts.autoGain !== false, lufsBaseline = Number(opts.lufsBaseline ?? -14);
+    const p = pal.base, w = this.width, h = this.height, s = Math.min(w, h);
+    const mode = normalizeGonioMode(opts.mode || 'crt');
+    const gran = opts.gran || 'ultra';
+    const persist = Math.max(5, Math.min(95, Number(opts.persist ?? 68)));
+    const rawNoNorm = !!opts.rawNoNorm;
+    const autoGain = !rawNoNorm && opts.autoGain !== false;
+    const polarFull360 = !!opts.polarFull360;
+    const topoContours = opts.topoContours !== false;
+    const isHalf = mode === 'polar' && !polarFull360;
+    const cx = w * 0.5, cy = isHalf ? h * 0.85 : h * 0.5;
+    const rad = isHalf ? Math.min(w * 0.45, h * 0.74) : s * 0.44;
     const hasNewSeq = opts.seq == null || opts.seq !== this._lastSeq;
+    const nPts = active && vecPairs?.length ? Math.min(256, vecPairs.length) : 0;
 
-    if (active && vecPairs?.length) {
-      if (hasNewSeq) {
-        this._lastSeq = opts.seq ?? -1;
-        let blkPk = 1e-4;
-        for (const pair of vecPairs) blkPk = Math.max(blkPk, Math.abs(pair[0] || 0), Math.abs(pair[1] || 0));
-        const baseRef = Math.pow(10, (lufsBaseline - 4) / 20);
-        const tgt = autoGain ? Math.min(9.0, Math.max(1.3, 0.78 / Math.max(blkPk, baseRef * 0.35))) : 0.85 / Math.max(0.08, baseRef);
-        this._agcGain += (tgt - this._agcGain) * 0.14;
-        this.trail.push({ pts: vecPairs, be });
-        if (this.trail.length > 7) this.trail.shift();
+    // Linear scaling only: RAW IN forces strict 1.0x (zero AGC, zero gainDb offset)
+    if (rawNoNorm) {
+      this._agcGain = 1.0;
+    } else if (nPts && hasNewSeq) {
+      let blkPk = 1e-4;
+      for (let i = 0; i < nPts; i++) {
+        const pt = vecPairs[i];
+        blkPk = Math.max(blkPk, Math.abs(pt[0] || 0), Math.abs(pt[1] || 0));
       }
-    } else if (this.trail.length) this.trail.shift();
+      const baseRef = Math.pow(10, (Number(opts.lufsBaseline ?? -14) - 4) / 20);
+      const tgt = autoGain ? Math.min(6.0, Math.max(1.0, 0.84 / Math.max(blkPk, baseRef * 0.35))) : 1.0;
+      this._agcGain += (tgt - this._agcGain) * 0.14;
+    }
+    const totalGain = rawNoNorm ? 1.0 : this._agcGain * Math.pow(10, Number(opts.gainDb ?? 0) / 20);
 
-    const totalGain = this._agcGain * Math.pow(10, Number(opts.gainDb ?? 0) / 20);
-    const eSum = (be.lowE || 0) + (be.midE || 0) + (be.highE || 0) + 1e-6;
-    const lowW = (be.lowE || 0) / eSum, midW = (be.midE || 0) / eSum, hiW = (be.highE || 0) / eSum;
-    const widthFactor = clamp01((1 - (isFinite(corr) ? corr : 1)) * 0.75 + 0.08);
-    const proj = (pt, sideSc = 1, midSc = 1, fold = false) => {
-      const l = (pt[0] || 0) * totalGain, r = (pt[1] || 0) * totalGain;
-      this._tmpX = this._projX(l, r, sideSc, cx, rad);
-      this._tmpY = this._projY(l, r, midSc, fold, cy, rad);
-    };
+    // Run real stereo 3-band crossover & instantaneous slew derivative when new audio arrives
+    if (nPts && hasNewSeq) {
+      this._lastSeq = opts.seq ?? -1;
+      const sr = Number(opts.sampleRate || 48000);
+      const aLo = 1 - Math.exp((-2 * Math.PI * 180) / sr);
+      const aHi = 1 - Math.exp((-2 * Math.PI * 2500) / sr);
+      let prevL = vecPairs[0][0] || 0, prevR = vecPairs[0][1] || 0;
+      for (let i = 0; i < nPts; i++) {
+        const xl = vecPairs[i][0] || 0, xr = vecPairs[i][1] || 0;
+        this._lpL1 += aLo * (xl - this._lpL1); this._lpR1 += aLo * (xr - this._lpR1);
+        this._lpL2 += aLo * (this._lpL1 - this._lpL2); this._lpR2 += aLo * (this._lpR1 - this._lpR2);
+        this._hpL1 += aHi * (xl - this._hpL1); this._hpR1 += aHi * (xr - this._hpR1);
+        const ll = this._lpL2, lr = this._lpR2, hl = xl - this._hpL1, hr = xr - this._hpR1;
+        this._lowL[i] = ll; this._lowR[i] = lr;
+        this._midL[i] = xl - ll - hl; this._midR[i] = xr - lr - hr;
+        this._hiL[i] = hl; this._hiR[i] = hr;
+        this._deriv[i] = clamp01((Math.abs(xl - prevL) + Math.abs(xr - prevR)) * 2.2);
+        prevL = xl; prevR = xr;
+      }
+    }
 
     const ctx = this._begin();
     const d = rad * 0.7071;
-    ctx.strokeStyle = p.grid; ctx.lineWidth = 0.9; ctx.beginPath();
+    ctx.strokeStyle = p.grid; ctx.lineWidth = 0.85;
+    ctx.beginPath();
     if (isHalf) {
       ctx.arc(cx, cy, rad, Math.PI, 0);
       ctx.moveTo(cx - rad, cy); ctx.lineTo(cx + rad, cy);
@@ -381,90 +452,142 @@ export class GoniometerCanvas extends BaseMeterCanvas {
     }
     ctx.stroke();
 
-    ctx.fillStyle = p.muted; ctx.font = `700 ${Math.max(7, Math.min(12, Math.round(s * 0.08)))}px -apple-system, sans-serif`; ctx.globalAlpha = 0.68;
-    ctx.textAlign = 'left'; ctx.fillText('L', 4, s >= 90 ? 12 : 9);
-    ctx.textAlign = 'right'; ctx.fillText('R', this.width - 4, s >= 90 ? 12 : 9);
+    // Inner -6 dB reference ring
+    ctx.setLineDash([2, 4]); ctx.globalAlpha = 0.55; ctx.beginPath();
+    if (isHalf) ctx.arc(cx, cy, rad * 0.5, Math.PI, 0); else ctx.arc(cx, cy, rad * 0.5, 0, Math.PI * 2);
+    ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
 
-    const latest = this.trail[this.trail.length - 1];
-    if (mode === 'rings3' && latest?.pts.length) {
-      const rings = [
-        [1.35 * (0.4 + hiW), 0.75 + hiW * 0.4, '#38bdf8', 1.3, 0.78],
-        [0.95 * (0.4 + midW), 0.78 + midW * 0.35, '#4ade80', 1.65, 0.88],
-        [Math.max(0.18, 0.55 * (0.3 + lowW)), 0.85 + lowW * 0.25, corr < 0 ? pal.clip : '#ff3b52', 2.0, 0.95],
-      ];
-      for (const [ss, ms, col, lw, alpha] of rings) {
-        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.globalAlpha = alpha; ctx.beginPath();
-        for (let i = 0; i < latest.pts.length; i++) {
-          proj(latest.pts[i], ss, ms);
-          i === 0 ? ctx.moveTo(this._tmpX, this._tmpY) : ctx.lineTo(this._tmpX, this._tmpY);
-        }
-        ctx.stroke();
+    ctx.fillStyle = p.muted; ctx.font = `700 ${Math.max(7, Math.min(11, Math.round(s * 0.068)))}px ${MONO_FONT}`; ctx.globalAlpha = 0.68;
+    ctx.textAlign = 'left'; ctx.fillText('L', 4, s >= 84 ? 11 : 9);
+    ctx.textAlign = 'right'; ctx.fillText('R', w - 4, s >= 84 ? 11 : 9);
+
+    const lowRgb = hexToRgb(pal.low || '#ff385c'), midRgb = hexToRgb(pal.mid || '#30e084'), hiRgb = hexToRgb(pal.high || '#38bdf8');
+    const bad = isFinite(corr) && corr < -0.15;
+
+    if (mode === 'polar') {
+      const nBins = { ultra: 144, fine: 72, balanced: 36, coarse: 16 }[gran] || 72;
+      const cur = this._polarCur, cnt = this._polarCnt;
+      cur.fill(0, 0, nBins); cnt.fill(0, 0, nBins);
+      for (let i = 0; i < nPts; i++) {
+        const sVal = ((vecPairs[i][0] || 0) - (vecPairs[i][1] || 0)) * 0.7071 * totalGain;
+        const mVal = ((vecPairs[i][0] || 0) + (vecPairs[i][1] || 0)) * 0.7071 * totalGain;
+        const mag = Math.hypot(sVal, mVal);
+        if (mag < 0.006) continue;
+        const ang = Math.atan2(sVal, isHalf ? Math.abs(mVal) : mVal);
+        const u = isHalf ? clamp01((ang + Math.PI * 0.5) / Math.PI) : (((ang + Math.PI) / (2 * Math.PI)) % 1);
+        const bi = Math.min(nBins - 1, Math.floor(u * nBins));
+        cur[bi] += mag * mag; cnt[bi]++;
       }
-    } else if (mode === 'polar_fan' && active) {
-      const wedges = [
-        ['#c084fc', widthFactor * (0.65 + hiW * 0.95), 0.45 + hiW * 0.85],
-        ['#38bdf8', widthFactor * (0.55 + (midW + hiW) * 0.65), 0.42 + (midW + hiW) * 0.6],
-        ['#4ade80', widthFactor * (0.4 + midW * 0.75), 0.4 + midW * 0.8],
-        ['#fbbf24', widthFactor * (0.28 + (lowW + midW) * 0.45), 0.38 + (lowW + midW) * 0.55],
-        [corr < 0 ? pal.clip : '#ff3b52', Math.max(0.08, widthFactor * (0.2 + lowW * 0.55)), 0.44 + lowW * 0.85],
-      ];
-      for (const [col, spread, lenF] of wedges) {
-        const sp = Math.min(Math.PI * 0.48, Math.max(0.06, spread)), l = rad * clamp01(lenF);
-        ctx.fillStyle = ctx.strokeStyle = col; ctx.globalAlpha = 0.24;
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, l, -Math.PI * 0.5 - sp, -Math.PI * 0.5 + sp); ctx.closePath(); ctx.fill();
-        ctx.globalAlpha = 0.92; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, l, -Math.PI * 0.5 - sp, -Math.PI * 0.5 + sp); ctx.stroke();
+      const fall = 0.04 + (1 - persist / 100) * 0.24;
+      for (let b = 0; b < nBins; b++) {
+        const rms = cnt[b] > 0 ? Math.min(1.02, Math.sqrt(cur[b] / cnt[b]) * (rawNoNorm ? 1.0 : 1.25)) : 0;
+        this._polarBins[b] = rms > this._polarBins[b] ? this._polarBins[b] + (rms - this._polarBins[b]) * 0.52 : this._polarBins[b] * (1 - fall);
+        this._polarPeaks[b] = this._polarBins[b] > this._polarPeaks[b] ? this._polarBins[b] : Math.max(0, this._polarPeaks[b] - 0.006);
       }
-    } else if (mode === 'half_radar' && latest?.pts.length) {
-      const cols = ['#ff3b52', '#fbbf24', '#4ade80', '#38bdf8', '#e879f9'];
-      for (let i = 0; i < latest.pts.length; i++) {
-        proj(latest.pts[i], 1, 1, true);
-        ctx.strokeStyle = corr < 0 ? pal.clip : cols[i % cols.length]; ctx.globalAlpha = 0.72; ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(this._tmpX, this._tmpY); ctx.stroke();
-      }
-    } else if (mode === 'heatmap') {
-      if (hasNewSeq && latest?.pts.length) {
-        const col = corr < 0 ? pal.clip : bandSliceColor(latest.be, pal, 0.95);
-        for (let i = 0; i < latest.pts.length; i += 2) {
-          proj(latest.pts[i]);
-          const x = this._tmpX, y = this._tmpY;
-          if (this.heatPts.length < 160) this.heatPts.push({ x, y, col });
-          else {
-            const slot = this.heatPts[this._heatHead];
-            slot.x = x; slot.y = y; slot.col = col;
-            this._heatHead = (this._heatHead + 1) % 160;
-          }
+      const span = isHalf ? Math.PI : Math.PI * 2, startA = isHalf ? Math.PI : -Math.PI * 1.5, stepA = span / nBins;
+      const gap = nBins >= 72 ? 0.003 : 0.015;
+      for (let b = 0; b < nBins; b++) {
+        const val = this._polarBins[b], pk = this._polarPeaks[b];
+        if (val < 0.006 && pk < 0.01) continue;
+        const a0 = startA + b * stepA + gap * 0.5, a1 = startA + (b + 1) * stepA - gap * 0.5;
+        const nc = isHalf ? Math.abs(b / (nBins - 1) - 0.5) * 2 : Math.abs((b / nBins) * 2 - 1);
+        const col = bad && !isHalf && nc < 0.35 ? pal.clip : freqToPaletteColor(clamp01(1 - nc), pal, val);
+        ctx.fillStyle = col; ctx.globalAlpha = 0.34;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, val * rad, a0, a1); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = col; ctx.globalAlpha = 0.94; ctx.lineWidth = nBins >= 72 ? 1.3 : 1.9;
+        ctx.beginPath(); ctx.arc(cx, cy, val * rad, a0, a1); ctx.stroke();
+        if (pk > 0.02) {
+          ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.62; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.arc(cx, cy, pk * rad, a0, a1); ctx.stroke();
         }
       }
-      const hLen = this.heatPts.length, radMul = s >= 90 ? 2.4 : 1.5;
-      for (let i = 0; i < hLen; i++) {
-        const hp = this.heatPts[(this._heatHead + i) % hLen], age = (i + 1) / hLen;
-        ctx.fillStyle = hp.col; ctx.globalAlpha = age * 0.55;
-        ctx.beginPath(); ctx.arc(hp.x, hp.y, 1.0 + age * radMul, 0, Math.PI * 2); ctx.fill();
-      }
-    } else {
-      const dotR = s >= 90 ? 1.8 : 1.35;
-      const pxBuf = this._px, pyBuf = this._py;
-      for (let f = 0; f < this.trail.length; f++) {
-        const frame = this.trail[f], isLatest = f === this.trail.length - 1, fpts = frame.pts;
-        const nPts = Math.min(fpts.length, pxBuf.length);
-        const col = corr < 0 ? pal.clip : bandSliceColor(frame.be, pal, 0.9);
-        ctx.strokeStyle = col; ctx.globalAlpha = ((f + 1) / this.trail.length) * (isLatest ? 0.95 : 0.48); ctx.lineWidth = isLatest ? 1.85 : 1.1;
-        ctx.beginPath();
-        for (let i = 0; i < nPts; i++) {
-          const l = (fpts[i][0] || 0) * totalGain, r = (fpts[i][1] || 0) * totalGain;
-          const x = this._projX(l, r, 1, cx, rad), y = this._projY(l, r, 1, false, cy, rad);
-          pxBuf[i] = x; pyBuf[i] = y;
-          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-        if (isLatest) {
-          ctx.fillStyle = col; ctx.globalAlpha = 0.9;
-          for (let i = 0; i < nPts; i += 2) {
-            ctx.beginPath(); ctx.arc(pxBuf[i], pyBuf[i], dotR, 0, Math.PI * 2); ctx.fill();
-          }
-        }
-      }
+      ctx.restore(); return;
     }
+
+    if (mode === 'topo') {
+      const G = { ultra: 120, fine: 80, balanced: 48, coarse: 24 }[gran] || 80;
+      if (this._topoSize !== G || !this._topoGrid) {
+        this._topoSize = G; this._topoGrid = new Float32Array(G * G);
+        this._topoCv.width = G; this._topoCv.height = G;
+        this._topoCtx = this._topoCv.getContext('2d'); this._topoImg = this._topoCtx.createImageData(G, G);
+      }
+      const grid = this._topoGrid, decay = 0.88 + (persist / 100) * 0.095;
+      for (let i = 0; i < grid.length; i++) grid[i] *= decay;
+      const half = G * 0.5, dep = 0.55 * (G / 48);
+      for (let i = 0; i < nPts; i++) {
+        const sVal = ((vecPairs[i][0] || 0) - (vecPairs[i][1] || 0)) * 0.7071 * totalGain;
+        const mVal = ((vecPairs[i][0] || 0) + (vecPairs[i][1] || 0)) * 0.7071 * totalGain;
+        const gx = Math.floor(half + sVal * (half - 1)), gy = Math.floor(half - mVal * (half - 1));
+        if (gx >= 0 && gx < G && gy >= 0 && gy < G) grid[gy * G + gx] = Math.min(8, grid[gy * G + gx] + dep);
+      }
+      const data = this._topoImg.data;
+      for (let i = 0; i < grid.length; i++) {
+        const v = clamp01(Math.log1p(grid[i] * 2.1) / 2.2), off = i * 4;
+        if (v < 0.04) { data[off + 3] = 0; continue; }
+        let c;
+        if (v < 0.5) { const k = v * 2; c = [lowRgb[0] + (midRgb[0] - lowRgb[0]) * k, lowRgb[1] + (midRgb[1] - lowRgb[1]) * k, lowRgb[2] + (midRgb[2] - lowRgb[2]) * k]; }
+        else { const k = (v - 0.5) * 2; c = [midRgb[0] + (hiRgb[0] - midRgb[0]) * k, midRgb[1] + (hiRgb[1] - midRgb[1]) * k, midRgb[2] + (hiRgb[2] - midRgb[2]) * k]; }
+        if (topoContours && ((v > 0.34 && v < 0.37) || (v > 0.62 && v < 0.65) || (v > 0.86 && v < 0.89))) c = [255, 255, 255];
+        data[off] = Math.round(c[0]); data[off + 1] = Math.round(c[1]); data[off + 2] = Math.round(c[2]); data[off + 3] = Math.round(v * 235);
+      }
+      this._topoCtx.putImageData(this._topoImg, 0, 0);
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
+      ctx.imageSmoothingEnabled = G >= 48;
+      ctx.drawImage(this._topoCv, cx - rad, cy - rad, rad * 2, rad * 2);
+      ctx.restore(); ctx.restore(); return;
+    }
+
+    // Offscreen exponential phosphor persistence modes: CRT, Nebula, 3-Band Crossover Field
+    const tCtx = this._ensureTrail();
+    const fade = 0.04 + (1 - persist / 100) * 0.34;
+    tCtx.save();
+    tCtx.globalCompositeOperation = 'destination-out';
+    tCtx.fillStyle = `rgba(0,0,0,${fade.toFixed(3)})`;
+    tCtx.fillRect(0, 0, w, h);
+    tCtx.restore();
+
+    if (nPts) {
+      tCtx.save();
+      tCtx.globalCompositeOperation = 'lighter';
+      if (mode === 'nebula') {
+        const cfg = { ultra: [0.9, 1, 0.42], fine: [1.35, 1, 0.45], balanced: [2.1, 2, 0.50], coarse: [3.6, 4, 0.58] }[gran] || [0.9, 1, 0.42];
+        for (let i = 0; i < nPts; i += cfg[1]) {
+          const l = vecPairs[i][0] || 0, r = vecPairs[i][1] || 0;
+          const x = this._projX(l, r, totalGain, cx, rad), y = this._projY(l, r, totalGain, cy, rad);
+          const col = bad ? pal.clip : mixRgb(this._deriv[i] < 0.5 ? lowRgb : midRgb, this._deriv[i] < 0.5 ? midRgb : hiRgb, this._deriv[i] < 0.5 ? this._deriv[i] * 2 : (this._deriv[i] - 0.5) * 2);
+          tCtx.fillStyle = col; tCtx.globalAlpha = cfg[2];
+          if (cfg[0] <= 1.2) tCtx.fillRect(x, y, cfg[0] * 1.4, cfg[0] * 1.4);
+          else { tCtx.beginPath(); tCtx.arc(x, y, cfg[0], 0, Math.PI * 2); tCtx.fill(); }
+        }
+      } else if (mode === 'bands3') {
+        const cfg = { ultra: [0.75, 1, 0.72, false], fine: [1.25, 1, 0.76, false], balanced: [2.0, 2, 0.80, true], coarse: [3.0, 4, 0.85, true] }[gran] || [0.75, 1, 0.72, false];
+        for (const [bL, bR, col, lwMul] of [[this._hiL, this._hiR, pal.high || '#38bdf8', 0.9], [this._midL, this._midR, pal.mid || '#30e084', 1.0], [this._lowL, this._lowR, pal.low || '#ff385c', 1.15]]) {
+          tCtx.strokeStyle = col; tCtx.lineWidth = cfg[0] * lwMul; tCtx.globalAlpha = cfg[2]; tCtx.beginPath();
+          for (let i = 0; i < nPts; i += cfg[1]) {
+            const x = this._projX(bL[i], bR[i], totalGain, cx, rad), y = this._projY(bL[i], bR[i], totalGain, cy, rad);
+            i === 0 ? tCtx.moveTo(x, y) : tCtx.lineTo(x, y);
+          }
+          tCtx.stroke();
+          if (cfg[3]) { tCtx.fillStyle = col; tCtx.globalAlpha = 0.09; tCtx.closePath(); tCtx.fill(); }
+        }
+      } else {
+        // CRT Phosphor Lissajous
+        const cfg = { ultra: [0.65, 1], fine: [1.05, 1], balanced: [1.75, 2], coarse: [2.7, 4] }[gran] || [0.65, 1];
+        const beamCol = bad ? pal.clip : (pal.high || '#67e8f9');
+        tCtx.lineCap = 'round'; tCtx.lineJoin = 'round';
+        tCtx.beginPath();
+        for (let i = 0; i < nPts; i += cfg[1]) {
+          const l = vecPairs[i][0] || 0, r = vecPairs[i][1] || 0;
+          const x = this._projX(l, r, totalGain, cx, rad), y = this._projY(l, r, totalGain, cy, rad);
+          i === 0 ? tCtx.moveTo(x, y) : tCtx.lineTo(x, y);
+        }
+        tCtx.strokeStyle = beamCol; tCtx.lineWidth = cfg[0] * 2.4; tCtx.globalAlpha = 0.16; tCtx.stroke();
+        tCtx.strokeStyle = bad ? '#fecdd3' : '#e0f2fe'; tCtx.lineWidth = cfg[0]; tCtx.globalAlpha = 0.68; tCtx.stroke();
+      }
+      tCtx.restore();
+    }
+    ctx.globalAlpha = 1;
+    ctx.drawImage(this._trailCv, 0, 0, w, h);
     ctx.restore();
   }
 }
@@ -501,8 +624,9 @@ export class WaveformCanvas extends BaseMeterCanvas {
     const raw = active && Array.isArray(sampleInfo.wfSlices) && sampleInfo.wfSlices.length ? sampleInfo.wfSlices : null;
     if (hasNewSeq && (raw || active)) {
       this._lastSeq = sampleInfo.seq ?? -1;
-      const z = compute5ZonesFromRta(opts.rtaBins || null, Number(opts.midPop ?? 1.3), 1.15);
-      const tgtRgb = flatlineProLuminousRGB(z, Number(opts.pastelLum ?? 0.24), Number(opts.contrast ?? 1.45));
+      const rawNoNorm = !!opts.rawNoNorm;
+      const z = compute5ZonesFromRta(opts.rtaBins || null, Number(opts.midPop ?? 1.3), 1.15, rawNoNorm);
+      const tgtRgb = flatlineProLuminousRGB(z, rawNoNorm ? 0.08 : Number(opts.pastelLum ?? 0.24), rawNoNorm ? 1.0 : Number(opts.contrast ?? 1.45));
       const zTot = z.sub + z.lowMid + z.mid + z.high + z.air + 1e-9;
       const loF = (z.sub + z.lowMid * 0.45) / zTot, mdF = (z.lowMid * 0.55 + z.mid) / zTot, hiF = (z.high + z.air) / zTot;
       const elapsedMs = this._lastSlicePushTs > 0 ? Math.min(80, Math.max(4, now - this._lastSlicePushTs)) : 16.67;
@@ -528,13 +652,14 @@ export class WaveformCanvas extends BaseMeterCanvas {
   }
   render(sampleInfo, active, pal, bandEnergies, opts = {}) {
     this._lastArgs = [sampleInfo, active, pal, bandEnergies, opts];
-    const trimDb = Number(opts.trimDb ?? 0), zoomSec = Number(opts.zoomSec ?? 3);
+    const rawNoNorm = !!opts.rawNoNorm;
+    const trimDb = rawNoNorm ? 0 : Number(opts.trimDb ?? 0), zoomSec = Number(opts.zoomSec ?? 3);
     const channelMode = opts.channels || 'stereo', hdShape = opts.shape || 'bipolar_hd';
     const now = this.ingest(sampleInfo, active, opts);
 
     const ctx = this._begin(false, '#000000'), w = this.width, h = this.height;
     const dual = channelMode === 'stereo' || channelMode === 'ms', winMs = zoomSec * 1000;
-    const tStart = now - 45 - winMs, trimMul = Math.pow(10, trimDb / 20);
+    const tStart = now - 45 - winMs, trimMul = rawNoNorm ? 1.0 : Math.pow(10, trimDb / 20);
     ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, Math.round(h * 0.5) + 0.5); ctx.lineTo(w, Math.round(h * 0.5) + 0.5); ctx.stroke();
 
@@ -580,7 +705,8 @@ export class WaveformCanvas extends BaseMeterCanvas {
         } else {
           r = Math.round(rS / cnt) & ~3; g = Math.round(gS / cnt) & ~3; b = Math.round(bS / cnt) & ~3;
         }
-        const aRmsL = Math.min(1, (rmsL / cnt) * 1.45 * trimMul), aRmsR = Math.min(1, (rmsR / cnt) * 1.45 * trimMul);
+        const rmsBoost = rawNoNorm ? 1.0 : 1.45;
+        const aRmsL = Math.min(1, (rmsL / cnt) * rmsBoost * trimMul), aRmsR = Math.min(1, (rmsR / cnt) * rmsBoost * trimMul);
         const drawBand = (col, y0, hh) => { if (col !== lastFill) { ctx.fillStyle = col; lastFill = col; } ctx.fillRect(x, y0, 1.15, Math.max(1, hh)); };
         const drawCol = (cy, maxH, mn, mx, rms, sidePk = 0) => {
           const top = Math.min(1, Math.max(-1, mx * trimMul)), bot = Math.min(1, Math.max(-1, mn * trimMul));
@@ -708,12 +834,12 @@ export class StereoVuCanvas extends BaseMeterCanvas {
     this._holdUntilR = 0;
     this._lastTs = performance.now();
   }
-  render(vuL, vuR, pal, refBaselineDb = -14, decaySpeed = 'normal') {
-    this._lastArgs = [vuL, vuR, pal, refBaselineDb, decaySpeed];
+  render(vuL, vuR, pal, refBaselineDb = -14, decaySpeed = 'normal', rawNoNorm = false) {
+    this._lastArgs = [vuL, vuR, pal, refBaselineDb, decaySpeed, rawNoNorm];
     const now = performance.now();
     const dt = this._dt(now);
     const dp = METER_DECAY_PRESETS[decaySpeed] || METER_DECAY_PRESETS.normal;
-    const offset = Math.abs(refBaselineDb || -14);
+    const offset = rawNoNorm ? 0 : Math.abs(refBaselineDb || -14);
     const tL = Math.max(-20, Math.min(3, (isFinite(vuL) ? vuL : -90) + offset));
     const tR = Math.max(-20, Math.min(3, (isFinite(vuR) ? vuR : -90) + offset));
     const aAtk = dtAlpha(0.55, dt), aRel = dtAlpha(dp.smoothFall, dt);

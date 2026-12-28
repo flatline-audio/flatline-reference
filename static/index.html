@@ -27,7 +27,7 @@
       <div class="brand-group">
         <button id="sidebar-toggle-btn" class="btn btn-icon"
           data-help-title="Open Library & Presets"
-          data-help="Opens the floating Spotlight Library for 8,850+ AutoEq headphones, Target Simulation, and Saved Presets."
+          data-help="Opens the floating Spotlight Library for 12,500+ OPRA headphone profiles, Target Simulation, and Saved Presets."
           data-help-tip="Shortcut: ⌘K or S">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         </button>
@@ -88,7 +88,7 @@
       <div id="spotlight-backdrop" class="spotlight-backdrop hidden">
         <aside id="sidebar" class="sidebar spotlight-card">
           <div class="sidebar-tabs" role="tablist">
-            <button class="tab-btn active" data-tab="source" data-help-title="Your Worn Headphones" data-help="Search 8,850+ measured AutoEq profiles and pick the exact headphone or IEM you're wearing to flatten its native coloration.">Headphones</button>
+            <button class="tab-btn active" data-tab="source" data-help-title="Your Worn Headphones" data-help="Search 12,500+ open OPRA headphone &amp; IEM profiles (CC BY-SA 4.0) or import custom .txt curves to flatten your headphone's native coloration.">Headphones</button>
             <button class="tab-btn" data-tab="simulate" data-help-title="Target & Headphone Simulation" data-help="Choose a pure Flat 0 dB reference, a studio tilt curve, or simulate another headphone's exact acoustic tuning.">Target / Sim</button>
             <button class="tab-btn" data-tab="presets" data-help-title="Saved Preset Memory" data-help="Save and recall complete setups including your headphone, target/simulation, Headroom Mode, and unlimited Parametric EQ bands.">Presets</button>
             <button id="close-spotlight-btn" class="btn btn-ghost spotlight-esc" type="button" title="Close Library (Esc)">Esc</button>
@@ -98,7 +98,7 @@
             <div class="pane-header">
               <div class="search-box">
                 <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                <input id="source-search" class="search-input" type="search" placeholder="Search 8,850+ AutoEq models…" />
+                <input id="source-search" class="search-input" type="search" placeholder="Search 12,500+ OPRA models…" />
               </div>
               <div class="filter-pills" id="source-form-pills">
                 <button class="pill-btn active" data-form="all">All</button>
@@ -142,6 +142,15 @@
             </div>
             <div id="presets-list" class="list-scroll"></div>
           </section>
+
+          <footer class="opra-attr-bar" aria-label="OPRA database attribution">
+            <a href="https://github.com/opra-project/OPRA" target="_blank" rel="noopener" class="opra-attr-logo-link" title="OPRA — Open Profiles for Revealing Audio">
+              <img src="/static/opra_logo.png" alt="OPRA" class="opra-attr-logo" />
+            </a>
+            <div class="opra-attr-text">
+              <span>Profiles by <a href="https://github.com/opra-project/OPRA" target="_blank" rel="noopener">OPRA</a> (community headphone EQ directory) · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></span>
+            </div>
+          </footer>
         </aside>
       </div>
 
@@ -472,6 +481,7 @@
       <button id="strip-del-preset-btn" class="btn strip-preset-mini-btn hidden" type="button" title="Delete Active Custom Preset">×</button>
       <button id="strip-profile-btn" class="btn strip-profile-pill" type="button" title="Switch Headphone Profile or Saved Preset"><span id="strip-profile-label" class="strip-profile-text">Shure SE215</span><span class="strip-caret">▾</span></button>
       <button id="strip-bypass-btn" class="btn btn-master active strip-bypass-btn" type="button" title="Toggle Calibration ON/OFF">ON</button>
+      <button id="strip-meter-src-btn" class="btn strip-eq-toggle-btn" type="button" title="Toggle Meter Source: POST CAL (after EQ/Cal) vs RAW IN (pure 1:1 unnormalized input)">POST</button>
       <button id="strip-modules-btn" class="btn btn-icon strip-icon-btn" type="button" title="Toggle Metering Window Modules">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
       </button>

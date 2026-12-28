@@ -255,8 +255,9 @@ class SystemAudioEngine:
         self._zi: Optional[np.ndarray] = None
         self._phase_mode = "natural"
         self._mono_check = False
+        self._meter_pre = False
         self._preamp_lin, self._headroom_db = 1.0, 0.0
-        self._active_cfg = (self._sos, self._preamp_lin, self._phase_mode, self._mono_check)
+        self._active_cfg = (self._sos, self._preamp_lin, self._phase_mode, self._mono_check, self._meter_pre)
         # 2x oversampling 2D FIR filter states (taps-1, 2)
         self._up_zi = np.zeros((len(_HALFBAND_15) - 1, 2), dtype=np.float64)
         self._dn_zi = np.zeros((len(_HALFBAND_15) - 1, 2), dtype=np.float64)
@@ -309,8 +310,9 @@ class SystemAudioEngine:
             self._config, old_n, new_n = config, self._sos.shape[0], sos.shape[0]
             self._sos, self._phase_mode = sos, built["phase_mode"]
             self._mono_check = bool(config.get("mono_check", False))
+            self._meter_pre = (config.get("meter_source") or "post").lower() == "pre"
             self._preamp_lin, self._headroom_db = preamp_lin, built["headroom_db"]
-            self._active_cfg = (self._sos, self._preamp_lin, self._phase_mode, self._mono_check)
+            self._active_cfg = (self._sos, self._preamp_lin, self._phase_mode, self._mono_check, self._meter_pre)
             self._zi = None if new_n == 0 else (self._zi if self._zi is not None and old_n == new_n else np.zeros((new_n, 2, 2), dtype=np.float64))
         return _dsp_summary(built)
 
@@ -335,7 +337,7 @@ class SystemAudioEngine:
         def callback(indata, outdata, frames, time_info, status):
             x = np.repeat(indata[:, :1], 2, axis=1).astype(np.float64) if indata.shape[1] == 1 else indata[:, :2].astype(np.float64)
             in_l, in_r = float(np.max(np.abs(x[:, 0]))), float(np.max(np.abs(x[:, 1])))
-            sos, preamp, pmode, is_mono = self._active_cfg
+            sos, preamp, pmode, is_mono, is_meter_pre = self._active_cfg
             zi = self._zi
             if sos.shape[0] > 0:
                 if zi is None or zi.shape[0] != sos.shape[0]:
@@ -369,11 +371,12 @@ class SystemAudioEngine:
             self._in_peak_r = 20.0 * math.log10(max(in_r, 1e-5))
             self._out_peak_l = 20.0 * math.log10(max(out_l, 1e-5))
             self._out_peak_r = 20.0 * math.log10(max(out_r, 1e-5))
-            yl, yr = y[:, 0], y[:, 1]
-            nf = max(1, len(yl))
-            sum_ll = float(np.dot(yl, yl))
-            sum_rr = float(np.dot(yr, yr))
-            sum_lr = float(np.dot(yl, yr))
+            # Tap-point multiplexer: RAW IN taps untouched x strictly before EQ/cal/headroom/trim/mono/clamp
+            ml, mr = (x[:, 0], x[:, 1]) if is_meter_pre else (y[:, 0], y[:, 1])
+            nf = max(1, len(ml))
+            sum_ll = float(np.dot(ml, ml))
+            sum_rr = float(np.dot(mr, mr))
+            sum_lr = float(np.dot(ml, mr))
             denom = math.sqrt(sum_ll * sum_rr)
             if denom > 1e-9:
                 c_inst = max(-1.0, min(1.0, sum_lr / denom))
@@ -386,7 +389,7 @@ class SystemAudioEngine:
             self._vu_env_l += (ms_l - self._vu_env_l) * vu_alpha
             self._vu_env_r += (ms_r - self._vu_env_r) * vu_alpha
             self._lufs_ms += ((ms_l + ms_r) - self._lufs_ms) * lufs_alpha
-            bl, br = yl.astype(np.float32), yr.astype(np.float32)
+            bl, br = ml.astype(np.float32), mr.astype(np.float32)
             mono = 0.5 * (bl + br)
             n = len(mono)
             buf_n = len(self._fft_buf)
@@ -453,7 +456,7 @@ class SystemAudioEngine:
             self._fft_bins = [round(float(v), 1) for v in np.interp(self._fft_freqs, freqs, spec_db)]
             self._rta_bins = [round(float(v), 1) for v in np.interp(self._rta_freqs, freqs, spec_db)]
             tail_l, tail_r = self._fft_buf_l[-256:], self._fft_buf_r[-256:]
-            self._vec_pairs = [[round(float(tail_l[k * 8]), 3), round(float(tail_r[k * 8]), 3)] for k in range(32)]
+            self._vec_pairs = [[round(float(tail_l[k]), 3), round(float(tail_r[k]), 3)] for k in range(256)]
             wl = self._fft_buf_l[-1536:].reshape(12, 128)
             wr = self._fft_buf_r[-1536:].reshape(12, 128)
             self._wf_slices = [
@@ -613,6 +616,7 @@ class NativeTapEngine:
                 "fir": built["fir"].tolist() if built["fir"] is not None else [],
                 "preamp_lin": 10.0 ** (built["preamp_db"] / 20.0),
                 "mono_check": bool(config.get("mono_check", False)),
+                "meter_source": "pre" if (config.get("meter_source") or "post").lower() == "pre" else "post",
             }
             try:
                 self._proc.stdin.write(json.dumps(payload) + "\n")
