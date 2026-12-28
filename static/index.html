@@ -105,7 +105,7 @@
                 <button class="pill-btn" data-form="over-ear">Over-Ear</button>
                 <button class="pill-btn" data-form="in-ear">In-Ear</button>
                 <button class="pill-btn" data-form="earbud">Earbud</button>
-                <button id="import-profile-btn" class="pill-btn" style="margin-left:auto;color:var(--accent);" data-help-title="Import Custom EQ (.txt)" data-help="Import any EqualizerAPO, Squiglink, or AutoEq ParametricEQ .txt file into your permanent headphone library.">+ Import</button>
+                <button id="import-profile-btn" class="pill-btn" style="margin-left:auto;color:var(--accent);" data-help-title="Import Custom EQ (.txt)" data-help="Import any standard Parametric EQ (.txt) profile into your permanent headphone library.">+ Import</button>
                 <input id="import-profile-input" type="file" accept=".txt,text/plain" class="hidden" />
               </div>
             </div>
@@ -295,7 +295,7 @@
     <footer class="dock horizon-dock">
       <div class="segmented dock-engine-seg" role="group" aria-label="Audio Engine Mode">
         <button id="mode-standalone" class="seg-btn active" data-help-title="Standalone Player Mode" data-help="Play local FLAC, WAV, MP3, or built-in studio test signals directly inside the app.">Standalone</button>
-        <button id="mode-system" class="seg-btn" data-help-title="System-Wide macOS CoreAudio Mode" data-help="Calibrate Spotify, Apple Music, YouTube, and all Mac audio in real time using Direct CoreAudio Tap or BlackHole.">
+        <button id="mode-system" class="seg-btn" data-help-title="System-Wide macOS CoreAudio Mode" data-help="Calibrate all Mac system audio in real time using Direct CoreAudio Tap or Manual Loopback.">
           <span id="sys-dot" class="chain-dot" style="background:var(--text-muted)"></span>System macOS
         </button>
       </div>
@@ -319,12 +319,12 @@
 
       <div class="dock-section hidden" id="system-dock">
         <div class="dock-row">
-          <button id="sys-toggle-btn" class="btn btn-primary" data-help-title="System-Wide CoreAudio DSP" data-help="Starts or stops the 64-bit real-time CoreAudio processor. Direct Tap requires no BlackHole driver — just pick your headphones or DAC.">Start DSP</button>
-          <select id="sys-capture-mode" class="select-clean" style="max-width:118px;" data-help-title="System Capture Mode" data-help="Direct Tap captures all Mac audio natively with zero virtual driver. Manual / BlackHole lets you route a specific input device.">
-            <option value="tap">Direct Tap</option><option value="manual">Manual / BlackHole</option>
+          <button id="sys-toggle-btn" class="btn btn-primary" data-help-title="System-Wide CoreAudio DSP" data-help="Starts or stops the 64-bit real-time CoreAudio processor. Direct Tap requires no virtual audio driver — just pick your headphones or DAC.">Start DSP</button>
+          <select id="sys-capture-mode" class="select-clean" style="max-width:118px;" data-help-title="System Capture Mode" data-help="Direct Tap captures all Mac audio natively with zero virtual driver. Manual Loopback lets you route a specific virtual input device.">
+            <option value="tap">Direct Tap</option><option value="manual">Manual Loopback</option>
           </select>
           <select id="sys-tap-out-select" class="select-clean" data-help-title="Output Audio Interface" data-help="Pick any connected headphones, Bluetooth IEMs, USB DAC, or studio interface. macOS Sound Settings stay untouched."></select>
-          <select id="sys-in-select" class="select-clean hidden" data-help-title="Manual Input Device" data-help="Select BlackHole 2ch or a virtual loopback input device."></select>
+          <select id="sys-in-select" class="select-clean hidden" data-help-title="Manual Input Device" data-help="Select a virtual loopback input device."></select>
           <span id="sys-manual-arrow" class="hidden" style="color:var(--text-muted)">→</span>
           <select id="sys-out-select" class="select-clean hidden" data-help-title="Hardware Output Device" data-help="Select the physical headphones, earphones, or USB DAC you are listening on."></select>
           <button id="sys-refresh-btn" class="btn btn-ghost" style="padding:3px 6px;" data-help-title="Refresh macOS Devices" data-help="Re-scan CoreAudio after plugging in new headphones, Bluetooth IEMs, or a DAC.">↻</button>
@@ -337,7 +337,7 @@
       <div class="dock-vdiv"></div>
 
       <div class="dsp-controls-grid">
-        <button id="cal-toggle" class="led-switch on" data-help-title="Headphone Calibration Stage" data-help="Enables or bypasses your AutoEq flattening & headphone simulation while keeping custom Parametric EQ bands active."><span class="led-dot"></span>Cal</button>
+        <button id="cal-toggle" class="led-switch on" data-help-title="Headphone Calibration Stage" data-help="Enables or bypasses your OPRA calibration & headphone simulation while keeping custom Parametric EQ bands active."><span class="led-dot"></span>Cal</button>
         <div class="knob-group" data-help-title="Calibration Dry / Wet Mix" data-help="Blends smoothly from 0% (uncalibrated native headphone) to 100% (full flat or simulated target)." data-help-tip="Double-click to reset to 100%">
           <div class="knob-header"><span>Mix</span><button id="drywet-val" class="mono knob-val editable-num" type="button" title="Click to type exact %">100%</button></div>
           <input id="drywet-slider" class="slider-med" type="range" min="0" max="100" step="1" value="100" />
@@ -428,11 +428,11 @@
     <div class="modal">
       <div class="modal-title"><span>macOS System-Wide Audio Routing</span><button id="close-guide-modal" class="icon-btn">✕</button></div>
       <div class="modal-body">
-        <p style="margin:0;">To calibrate <strong>Spotify, Apple Music, YouTube, and every app</strong> on your Mac:</p>
+        <p style="margin:0;">To calibrate <strong>all system audio</strong> on your Mac using Manual Loopback:</p>
         <ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;">
-          <li>Install <strong>BlackHole 2ch</strong> via Terminal:<div class="code-block" style="margin-top:4px;">brew install blackhole-2ch</div></li>
+          <li>Install a 2-channel virtual loopback audio driver.</li>
           <li>Allow <strong>Microphone</strong> permission in macOS <strong>System Settings → Privacy &amp; Security → Microphone</strong>.</li>
-          <li>Set macOS <strong>Sound → Output</strong> to <strong>BlackHole 2ch</strong>, then select <strong>IN: BlackHole 2ch → OUT: Your Headphones</strong> and press <strong>Start DSP</strong>.</li>
+          <li>Set macOS <strong>Sound → Output</strong> to your virtual loopback device, then select <strong>IN: Loopback → OUT: Your Headphones</strong> and press <strong>Start DSP</strong>.</li>
         </ol>
       </div>
       <div class="modal-footer"><button id="ok-guide-btn" class="btn btn-primary">Got it</button></div>
